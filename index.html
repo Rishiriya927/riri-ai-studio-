@@ -1098,16 +1098,17 @@ async function generateAudio() {
       }
     );
 
-    if (!data.audioUrl || typeof data.audioUrl !== "string") {
-      throw new Error("Audio URL was not returned by backend.");
-    }
+   const audioUrl = data.audioDataUrl || data.audioUrl;
 
-    const player = document.createElement("audio");
+if (!audioUrl || typeof audioUrl !== "string") {
+    throw new Error("Audio URL was not returned by backend.");
+}
+
+   player.src = audioUrl;
     player.controls = true;
-    player.src = data.audioUrl;
-
+ 
     const link = document.createElement("a");
-    link.href = data.audioUrl;
+    link.href = audioUrl;
     link.download = "riri-dialogue.mp3";
     link.target = "_blank";
     link.textContent = "Download MP3";
