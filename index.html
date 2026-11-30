@@ -252,8 +252,8 @@ footer { text-align:center;color:var(--muted);padding:25px; }
     <select id="audioCharacter" onchange="setCharacterVoice()">
       <option value="Baxter">Baxter</option>
       <option value="Shayra">Shayra</option>
-      <option value="Narrator">Narrator</option>
       <option value="Custom">Custom</option>
+      <option value="Narrator">Narrator (Trailer Voice)</option>
     </select>
 
     <label>Voice</label>
@@ -267,6 +267,12 @@ footer { text-align:center;color:var(--muted);padding:25px; }
       <option value="Olivia">Olivia - Female</option>
       <option value="Sarah">Sarah - Female</option>
     </select>
+
+    <div id="narratorProfile" style="display:none">
+      <label>Narrator Voice Description</label>
+      <textarea id="narratorDescription" maxlength="1200">An extremely deep, thunderous, mature male voice, aged 75–85. Powerful chest resonance, heavy bass, slightly rough and intimidating texture. Controlled anger, dark menace, fearless confidence and commanding authority. Loud, forceful cinematic delivery with dramatic pauses. Clear American English pronunciation. No robotic tone, no cheerful commercial voice.</textarea>
+      <p class="small-note">This is the narrator's saved creative profile. The actual generated voice is selected securely in Cloudflare using AUDIO_VOICE_NARRATOR; this description alone does not change the provider voice.</p>
+    </div>
 
     <label>Dialogue (Hindi / English)</label>
     <textarea id="audioText" maxlength="2000"
@@ -716,16 +722,30 @@ async function generate(type) {
 // RiRi Audio Studio
 function setCharacterVoice() {
   const character = $("audioCharacter").value;
+  const narratorMode = character === "Narrator";
+  $("narratorProfile").style.display = narratorMode ? "block" : "none";
+  $("audioVoice").disabled = narratorMode;
   if (character === "Baxter") $("audioVoice").value = "Dennis";
   else if (character === "Shayra") $("audioVoice").value = "Priya";
+  if (narratorMode) {
+    const savedDescription = localStorage.getItem("riri_narrator_description");
+    if (savedDescription) $("narratorDescription").value = savedDescription;
+  }
+}
+
+function saveNarratorProfile() {
+  const field = $("narratorDescription");
+  if (field) localStorage.setItem("riri_narrator_description", field.value.trim());
 }
 
 async function generateAudio() {
   const backend = $("backend").value.trim().replace(/\/+$/, "");
   const pass = $("studioPass").value;
   const dialogue = $("audioText").value.trim();
+  const character = $("audioCharacter").value;
   const voiceId = $("audioVoice").value;
-const speakingRate = Number($("audioRate").value);
+  const speakingRate = Number($("audioRate").value);
+  if (character === "Narrator") saveNarratorProfile();
   const button = $("audioButton");
   const status = $("audioStatus");
   const output = $("audioOutput");
@@ -752,9 +772,9 @@ const speakingRate = Number($("audioRate").value);
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           text: dialogue,
+          character,
           voiceId,
-          speakingRate,
-          character: $("audioCharacter").value,
+          speakingRate
         })
       }
     );
@@ -847,6 +867,7 @@ function importBackup(event) {
 // Initial display
 renderCharacters();
 renderScenes();
+setCharacterVoice();
 
 const savedProject = read("riri_project", null);
 if (savedProject && savedProject.name) {
