@@ -725,7 +725,7 @@ async function generateAudio() {
   const pass = $("studioPass").value;
   const dialogue = $("audioText").value.trim();
   const voiceId = $("audioVoice").value;
-  const speakingRate, = Number($("audioRate").value);
+const speakingRate = Number($("audioRate").value);
   const button = $("audioButton");
   const status = $("audioStatus");
   const output = $("audioOutput");
@@ -753,7 +753,7 @@ async function generateAudio() {
         body: JSON.stringify({
           text: dialogue,
           voiceId,
-          speakingRate
+          speakingRate,
           character: $("audioCharacter").value,
         })
       }
