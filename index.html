@@ -252,6 +252,7 @@ footer { text-align:center;color:var(--muted);padding:25px; }
     <select id="audioCharacter" onchange="setCharacterVoice()">
       <option value="Baxter">Baxter</option>
       <option value="Shayra">Shayra</option>
+      <option value="Narrator">Narrator</option>
       <option value="Custom">Custom</option>
     </select>
 
@@ -753,6 +754,7 @@ async function generateAudio() {
           text: dialogue,
           voiceId,
           speakingRate
+          character: $("audioCharacter").value,
         })
       }
     );
