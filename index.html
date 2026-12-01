@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -123,6 +124,8 @@ footer { text-align:center;color:var(--muted);padding:25px; }
   
   <button data-page="audio">Audio Studio</button>
   <button data-page="movie">Movie Editor</button>
+  <button data-page="credits">Credit Manager</button>
+  <button data-page="owner">Owner Security</button>
   <button data-page="settings">Settings</button>
 </nav>
 
@@ -310,6 +313,40 @@ footer { text-align:center;color:var(--muted);padding:25px; }
 
     <button class="gold" onclick="saveText('movieTitle','movieNotes','movieStatus','Movie plan saved')">Save Movie Plan</button>
     <p id="movieStatus" class="muted"></p>
+  </div>
+</section>
+
+<section id="credits" class="page">
+  <div class="card">
+    <h2>Provider Credit Manager</h2>
+    <p class="muted">Shows the real Magic Hour API account balance. RiRi cannot create or claim provider credits automatically.</p>
+    <button class="gold" onclick="refreshMagicHourCredits()">Refresh Magic Hour Balance</button>
+    <div id="creditStatus" class="status">Enter your Studio Pass in AI Generation, then refresh the balance.</div>
+    <div class="grid">
+      <div class="card"><h3>Available Credits</h3><p id="magicCredits">Not checked</p></div>
+      <div class="card"><h3>Account Tier</h3><p id="magicTier">Not checked</p></div>
+    </div>
+    <p class="small-note">Balance is read from Magic Hour through your Cloudflare Worker. It is not the same as Cloudflare Workers AI daily usage. Any free-credit claim, if offered by the provider, must be completed on the provider's official account page.</p>
+  </div>
+</section>
+
+<section id="owner" class="page">
+  <div class="card">
+    <h2>Owner Security Dashboard</h2>
+    <label>Owner Pass</label>
+    <input id="ownerPass" type="password" autocomplete="off" placeholder="Enter Cloudflare OWNER_PASS">
+    <button class="gold" onclick="loadOwnerDashboard()">Load Security Report</button>
+    <div id="ownerStatus" class="status">Owner report is private. Enter your Owner Pass to load it.</div>
+    <div class="grid">
+      <div class="card"><h3>Today's Generation Requests</h3><p id="ownerToday">—</p></div>
+      <div class="card"><h3>Recent Images</h3><p id="ownerImages">—</p></div>
+      <div class="card"><h3>Recent Videos</h3><p id="ownerVideos">—</p></div>
+      <div class="card"><h3>Recent Audio</h3><p id="ownerAudio">—</p></div>
+      <div class="card"><h3>Failed Authentication</h3><p id="ownerFailed">—</p></div>
+    </div>
+    <h3>Recent Security / Generation Events</h3>
+    <div id="ownerEvents" class="small-note">No report loaded.</div>
+    <p class="small-note">Counts are request/event records, not provider credit usage or a complete audit guarantee. KV storage is best-effort and may be eventually consistent. Owner Pass is kept only in this page's memory and is not saved to local storage.</p>
   </div>
 </section>
 
@@ -805,6 +842,55 @@ async function generateAudio() {
     status.textContent = "Audio Error: " + (error?.message || "Audio generation failed.");
   } finally {
     button.disabled = false;
+  }
+}
+
+// Provider Credit Manager: reads the actual provider balance only.
+async function refreshMagicHourCredits() {
+  const backend = $("backend").value.trim().replace(/\/+$/, "");
+  const pass = $("studioPass").value;
+  const status = $("creditStatus");
+  if (!backend || !pass) { status.textContent = "Enter Backend URL and Studio Pass in AI Generation first."; return; }
+  status.textContent = "Checking Magic Hour account...";
+  try {
+    const data = await apiRequest(backend + "/api/magichour-account", pass, { method: "GET" });
+    $("magicCredits").textContent = data.credits ?? "Not provided by API";
+    $("magicTier").textContent = data.tier ?? "Not provided by API";
+    status.textContent = "Balance refreshed from Magic Hour at " + new Date().toLocaleString() + ".";
+  } catch (error) {
+    status.textContent = "Balance check failed: " + error.message;
+  }
+}
+
+// Owner dashboard uses a separate Owner Pass; it is never stored.
+async function loadOwnerDashboard() {
+  const backend = $("backend").value.trim().replace(/\/+$/, "");
+  const pass = $("ownerPass").value;
+  const status = $("ownerStatus");
+  if (!backend || !pass) { status.textContent = "Enter Backend URL and Owner Pass."; return; }
+  status.textContent = "Loading private security report...";
+  try {
+    const response = await fetch(backend + "/api/owner/summary", { method: "GET", headers: { "X-Owner-Pass": pass } });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || "Owner report request failed.");
+    $("ownerToday").textContent = data.todayGenerationRequests ?? 0;
+    const counts = data.recentEventCounts || {};
+    $("ownerImages").textContent = counts.image ?? 0;
+    $("ownerVideos").textContent = counts.video ?? 0;
+    $("ownerAudio").textContent = counts.audio ?? 0;
+    $("ownerFailed").textContent = counts.failedAuth ?? 0;
+    const events = Array.isArray(data.recentEvents) ? data.recentEvents : [];
+    const list = $("ownerEvents");
+    list.replaceChildren();
+    if (!events.length) { list.textContent = "No events recorded yet."; }
+    else events.slice(0, 30).forEach(event => {
+      const row = document.createElement("p");
+      row.textContent = `${event.time || "Time unavailable"} — ${event.type || "event"} — ${event.route || ""}`;
+      list.append(row);
+    });
+    status.textContent = "Private report loaded for " + (data.date || "today") + ".";
+  } catch (error) {
+    status.textContent = "Owner report failed: " + error.message;
   }
 }
 
