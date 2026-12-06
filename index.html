@@ -344,6 +344,32 @@ footer { text-align:center;color:var(--muted);padding:25px; }
       <div class="card"><h3>Recent Audio</h3><p id="ownerAudio">—</p></div>
       <div class="card"><h3>Failed Authentication</h3><p id="ownerFailed">—</p></div>
     </div>
+    <hr>
+    <h2>Baxter Production Wallet</h2>
+    <p class="muted">Owner-only unlimited internal production balance. External provider / GPU charges remain separate.</p>
+    <button class="gold" onclick="loadBaxterWallet()">Load Baxter Wallet</button>
+    <div id="baxterWalletStatus" class="status">Load the wallet using your Owner Pass.</div>
+    <div class="grid">
+      <div class="card"><h3>Internal Credits</h3><p id="baxterInternalCredits">—</p></div>
+      <div class="card"><h3>Production Jobs</h3><p id="baxterJobCount">—</p></div>
+      <div class="card"><h3>Successful Jobs</h3><p id="baxterSuccessCount">—</p></div>
+      <div class="card"><h3>Failed Jobs</h3><p id="baxterFailedCount">—</p></div>
+      <div class="card"><h3>Recorded Provider Cost</h3><p id="baxterProviderCost">—</p></div>
+    </div>
+    <h3>Add Production Record</h3>
+    <label>Generation Type</label>
+    <select id="baxterRecordType"><option value="image">Image</option><option value="video">Video</option><option value="audio">Audio / Voice</option><option value="music">Music</option><option value="editing">Editing</option></select>
+    <label>Job Status</label>
+    <select id="baxterRecordStatus"><option value="success">Success</option><option value="failed">Failed</option></select>
+    <label>Provider Name</label>
+    <input id="baxterRecordProvider" placeholder="e.g. Magic Hour, Cloudflare, ElevenLabs">
+    <label>Actual Provider Cost (INR)</label>
+    <input id="baxterRecordCost" type="number" min="0" step="0.01" value="0">
+    <label>Description</label>
+    <input id="baxterRecordDescription" maxlength="160" placeholder="e.g. Baxter Scene 1 test clip">
+    <button class="gold" onclick="saveBaxterRecord()">Save Production Record</button>
+    <h3>Baxter Production History</h3>
+    <div id="baxterWalletHistory" class="small-note">No wallet data loaded.</div>
     <h3>Recent Security / Generation Events</h3>
     <div id="ownerEvents" class="small-note">No report loaded.</div>
     <p class="small-note">Counts are request/event records, not provider credit usage or a complete audit guarantee. KV storage is best-effort and may be eventually consistent. Owner Pass is kept only in this page's memory and is not saved to local storage.</p>
@@ -891,6 +917,69 @@ async function loadOwnerDashboard() {
     status.textContent = "Private report loaded for " + (data.date || "today") + ".";
   } catch (error) {
     status.textContent = "Owner report failed: " + error.message;
+  }
+}
+
+// Baxter Production Wallet — all requests use the separate Owner Pass.
+async function loadBaxterWallet() {
+  const backend = $("backend").value.trim().replace(/\/+$/, "");
+  const pass = $("ownerPass").value;
+  const status = $("baxterWalletStatus");
+  if (!backend || !pass) { status.textContent = "Enter Backend URL and Owner Pass first."; return; }
+  status.textContent = "Loading Baxter Production Wallet...";
+  try {
+    const response = await fetch(backend + "/api/owner/baxter-wallet", {
+      method: "GET", headers: { "X-Owner-Pass": pass }
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || "Wallet request failed");
+    $("baxterInternalCredits").textContent = data.internalCredits || "UNLIMITED";
+    $("baxterJobCount").textContent = data.generationCount ?? 0;
+    $("baxterSuccessCount").textContent = data.successfulJobs ?? 0;
+    $("baxterFailedCount").textContent = data.failedJobs ?? 0;
+    $("baxterProviderCost").textContent = "₹" + Number(data.totalProviderCostINR || 0).toFixed(2);
+    const history = $("baxterWalletHistory");
+    history.replaceChildren();
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    if (!entries.length) history.textContent = "No production records yet.";
+    else entries.forEach(item => {
+      const row = document.createElement("p");
+      row.textContent = `${item.createdAt || ""} — ${item.type} — ${item.status} — ${item.provider} — ₹${Number(item.providerCostINR || 0).toFixed(2)} — ${item.description || ""}`;
+      history.append(row);
+    });
+    status.textContent = "Baxter Wallet loaded. Internal credits are unlimited; provider costs are tracked separately.";
+  } catch (error) {
+    status.textContent = "Wallet load failed: " + error.message;
+  }
+}
+
+async function saveBaxterRecord() {
+  const backend = $("backend").value.trim().replace(/\/+$/, "");
+  const pass = $("ownerPass").value;
+  const status = $("baxterWalletStatus");
+  if (!backend || !pass) { status.textContent = "Enter Backend URL and Owner Pass first."; return; }
+  const cost = Number($("baxterRecordCost").value);
+  if (!Number.isFinite(cost) || cost < 0) { status.textContent = "Enter a valid non-negative provider cost."; return; }
+  status.textContent = "Saving production record...";
+  try {
+    const response = await fetch(backend + "/api/owner/baxter-wallet/record", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Owner-Pass": pass },
+      body: JSON.stringify({
+        type: $("baxterRecordType").value,
+        status: $("baxterRecordStatus").value,
+        provider: $("baxterRecordProvider").value.trim() || "Not specified",
+        providerCostINR: cost,
+        description: $("baxterRecordDescription").value.trim()
+      })
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) throw new Error(data.error || "Record save failed");
+    $("baxterRecordDescription").value = "";
+    status.textContent = "Production record saved. Internal credits deducted: 0.";
+    await loadBaxterWallet();
+  } catch (error) {
+    status.textContent = "Record save failed: " + error.message;
   }
 }
 
