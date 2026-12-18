@@ -123,6 +123,7 @@ footer { text-align:center;color:var(--muted);padding:25px; }
   <button data-page="generation">AI Generation</button>
   
   <button data-page="audio">Audio Studio</button>
+  <button data-page="music">Music Studio</button>
   <button data-page="movie">Movie Editor</button>
   <button data-page="credits">Credit Manager</button>
   <button data-page="owner">Owner Security</button>
@@ -204,6 +205,19 @@ footer { text-align:center;color:var(--muted);padding:25px; }
 
     <label>Generation Prompt</label>
     <textarea id="prompt" placeholder="Describe the character, action, setting, camera and visual style..."></textarea>
+
+    <label>Visual Style</label>
+    <select id="visualStyle">
+      <option value="Cinematic 3D Animation">Cinematic 3D Animation</option>
+      <option value="Pixar-inspired 3D family animation">Pixar-inspired 3D Animation</option>
+      <option value="Photorealistic live-action cinema">Realistic Photorealistic</option>
+      <option value="Anime film style">Anime</option>
+      <option value="American animated adventure cartoon">American Cartoon</option>
+      <option value="Epic fantasy film style">Fantasy Film</option>
+      <option value="Dark cinematic fantasy">Dark Cinematic</option>
+      <option value="Bollywood movie style">Bollywood Movie Style</option>
+    </select>
+    <p class="small-note">The selected style is added to the generation prompt as visual guidance. The final result still depends on the connected image/video provider.</p>
 
     <div class="grid">
       <div>
@@ -299,6 +313,71 @@ footer { text-align:center;color:var(--muted);padding:25px; }
   
   
 
+
+<section id="music" class="page">
+  <div class="card">
+    <h2>RiRi Music Studio</h2>
+    <p class="muted">Create song concepts, lyrics briefs, instrumental briefs and album tracklists. This planner saves locally; AI music generation is not connected yet.</p>
+
+    <h3>Song Creator</h3>
+    <label>Song Title</label>
+    <input id="musicTitle" placeholder="e.g. The Forgotten Kingdom">
+
+    <div class="grid">
+      <div>
+        <label>Language</label>
+        <select id="musicLanguage">
+          <option>English</option><option>Hindi</option><option>Hindi + English</option>
+        </select>
+      </div>
+      <div>
+        <label>Music Type</label>
+        <select id="musicType">
+          <option>Epic cinematic soundtrack</option>
+          <option>Emotional orchestral</option>
+          <option>Adventure theme</option>
+          <option>Dark fantasy score</option>
+          <option>Romantic song</option>
+          <option>Pop song</option>
+          <option>Rock song</option>
+          <option>Instrumental background music</option>
+        </select>
+      </div>
+      <div>
+        <label>Mood</label>
+        <select id="musicMood">
+          <option>Powerful and inspiring</option><option>Mysterious</option>
+          <option>Emotional</option><option>Romantic</option>
+          <option>Dark and suspenseful</option><option>Playful</option>
+        </select>
+      </div>
+      <div>
+        <label>Vocals</label>
+        <select id="musicVocals">
+          <option>Male vocals</option><option>Female vocals</option>
+          <option>Duet</option><option>Instrumental only</option>
+          <option>Choir</option>
+        </select>
+      </div>
+    </div>
+
+    <label>Story / Theme / Lyrics</label>
+    <textarea id="musicBrief" placeholder="Describe the song story, characters, emotion, lyrics or instruments..."></textarea>
+    <button class="gold" onclick="saveMusicSong()">Save Song Brief</button>
+    <button onclick="copyMusicPrompt()">Copy AI Music Prompt</button>
+    <p id="musicStatus" class="status">Song brief not saved yet.</p>
+
+    <hr>
+    <h3>Album Creator</h3>
+    <label>Album Name</label>
+    <input id="albumName" placeholder="e.g. Baxter Adventure: Original Soundtrack">
+    <label>Tracklist (one track per line)</label>
+    <textarea id="albumTracks" placeholder="1. The Forgotten Kingdom\n2. Baxter's Theme\n3. Shayra's Light"></textarea>
+    <button class="gold" onclick="saveMusicAlbum()">Save Album Plan</button>
+    <p id="albumStatus" class="status">Album plan not saved yet.</p>
+    <p class="small-note">Important: this section does not create sung vocals or MP3 music yet. Your existing Audio Studio generates spoken dialogue through the connected voice service. A separate licensed AI music API and Worker endpoint are required for actual songs and instrumental tracks.</p>
+  </div>
+</section>
 
 <section id="movie" class="page">
   <div class="card">
@@ -670,6 +749,8 @@ async function generate(type) {
   const backend = $("backend").value.trim().replace(/\/+$/, "");
   const pass = $("studioPass").value;
   let promptText = $("prompt").value.trim();
+  const selectedStyle = $("visualStyle")?.value || "Cinematic 3D Animation";
+  promptText += ` Visual style: ${selectedStyle}.`;
 
   if (!backend || !pass || !promptText) {
     alert("Enter backend URL, Studio Pass and prompt.");
@@ -981,6 +1062,52 @@ async function saveBaxterRecord() {
   } catch (error) {
     status.textContent = "Record save failed: " + error.message;
   }
+}
+
+// Music Studio planner — saves briefs locally; no music provider is connected yet.
+function buildMusicPrompt() {
+  return [
+    "Create an original music composition.",
+    "Title: " + $("musicTitle").value.trim(),
+    "Language: " + $("musicLanguage").value,
+    "Music type: " + $("musicType").value,
+    "Mood: " + $("musicMood").value,
+    "Vocals: " + $("musicVocals").value,
+    "Creative brief: " + $("musicBrief").value.trim(),
+    "Use original melody and arrangement; do not imitate a specific existing song or artist."
+  ].join("\\n");
+}
+function saveMusicSong() {
+  const song = {
+    title: $("musicTitle").value.trim(),
+    language: $("musicLanguage").value,
+    type: $("musicType").value,
+    mood: $("musicMood").value,
+    vocals: $("musicVocals").value,
+    brief: $("musicBrief").value.trim(),
+    prompt: buildMusicPrompt()
+  };
+  if (!song.title) { $("musicStatus").textContent = "Enter a song title first."; return; }
+  write("riri_music_song", song);
+  $("musicStatus").textContent = "Song brief saved in this browser. It has not generated an audio file.";
+}
+async function copyMusicPrompt() {
+  const prompt = buildMusicPrompt();
+  try {
+    await navigator.clipboard.writeText(prompt);
+    $("musicStatus").textContent = "AI music prompt copied. Paste it into a music-generation provider.";
+  } catch {
+    $("musicStatus").textContent = prompt + "\\nClipboard access was blocked; copy the text above manually.";
+  }
+}
+function saveMusicAlbum() {
+  const album = {
+    name: $("albumName").value.trim(),
+    tracks: $("albumTracks").value.split("\\n").map(x => x.trim()).filter(Boolean)
+  };
+  if (!album.name) { $("albumStatus").textContent = "Enter an album name first."; return; }
+  write("riri_music_album", album);
+  $("albumStatus").textContent = "Album plan saved in this browser (" + album.tracks.length + " tracks). No audio tracks have been generated.";
 }
 
 // Backup export
