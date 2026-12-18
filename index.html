@@ -418,7 +418,34 @@ footer { text-align:center;color:var(--muted);padding:25px; }
     <textarea id="albumTracks" placeholder="1. The Forgotten Kingdom\n2. Baxter's Theme\n3. Shayra's Light"></textarea>
     <button class="gold" onclick="saveMusicAlbum()">Save Album Plan</button>
     <p id="albumStatus" class="status">Album plan not saved yet.</p>
-    <p class="small-note">Free Mode does not generate songs inside RiRi. Import downloaded audio and matching music videos here. Media is stored locally in this browser; keep separate backups before clearing browser data. Album Creator stores the album name and tracklist plan.</p>
+
+    <hr>
+    <h3>Lyrics Manager — Udio / Suno Parts</h3>
+    <p class="small-note">Lyrics ko chhote parts mein save karein. Udio ke 53-word limit ko dhyan mein rakhkar har part 53 words ya usse kam rakhein. RiRi lyrics ko organize aur copy karta hai; provider par automatic upload/generation nahi karta.</p>
+    <label>Song Title</label>
+    <input id="lyricsSongTitle" placeholder="e.g. Akhiyan Ch Vasdi Ae">
+    <div class="grid">
+      <div>
+        <label>Part Number</label>
+        <select id="lyricsPartNumber"><option value="1">Part 1</option><option value="2">Part 2</option><option value="3">Part 3</option><option value="4">Part 4</option><option value="5">Part 5</option><option value="6">Part 6</option><option value="7">Part 7</option><option value="8">Part 8</option></select>
+      </div>
+      <div>
+        <label>Vocal Section</label>
+        <select id="lyricsVocalRole"><option>Female</option><option>Male</option><option>Duet</option><option>Instrumental</option></select>
+      </div>
+    </div>
+    <label>Lyrics (maximum 53 words per part)</label>
+    <textarea id="lyricsPartText" rows="5" placeholder="Paste one lyrics part here..."></textarea>
+    <p id="lyricsWordCount" class="status">0 / 53 words</p>
+    <div class="grid">
+      <button class="gold" type="button" onclick="saveLyricsPart()">Save Lyrics Part</button>
+      <button type="button" onclick="copyLyricsPart()">Copy Current Part</button>
+    </div>
+    <p id="lyricsManagerStatus" class="status">No lyrics part selected.</p>
+    <h3>Saved Lyrics Parts</h3>
+    <div id="lyricsPartsList" class="output"></div>
+
+    <p class="small-note">Free Mode does not generate songs inside RiRi. Import downloaded audio and matching music videos here. Media and lyrics are stored locally in this browser; keep separate backups before clearing browser data. Album Creator stores the album name and tracklist plan.</p>
   </div>
 </section>
 
@@ -1159,6 +1186,73 @@ function saveMusicAlbum() {
   $("albumStatus").textContent = "Album plan saved in this browser (" + album.tracks.length + " tracks).";
 }
 
+// Lyrics Manager: stores separate song parts locally, with a 53-word guard.
+function getLyricsParts() { return read("riri_music_lyrics_parts", []); }
+function countLyricsWords(value) { return value.trim() ? value.trim().split(/\s+/).length : 0; }
+function updateLyricsWordCount() {
+  const count = countLyricsWords($("lyricsPartText").value);
+  $("lyricsWordCount").textContent = count + " / 53 words" + (count > 53 ? " — limit exceeded" : "");
+}
+function saveLyricsPart() {
+  const songTitle = $("lyricsSongTitle").value.trim();
+  const partNumber = Number($("lyricsPartNumber").value);
+  const role = $("lyricsVocalRole").value;
+  const lyrics = $("lyricsPartText").value.trim();
+  const count = countLyricsWords(lyrics);
+  if (!songTitle) { $("lyricsManagerStatus").textContent = "Enter a song title first."; return; }
+  if (!lyrics) { $("lyricsManagerStatus").textContent = "Paste lyrics for this part first."; return; }
+  if (count > 53) { $("lyricsManagerStatus").textContent = "This part has " + count + " words. Reduce it to 53 words or fewer."; return; }
+  const parts = getLyricsParts();
+  const existing = parts.findIndex(x => x.songTitle.toLowerCase() === songTitle.toLowerCase() && x.partNumber === partNumber);
+  const item = { songTitle, partNumber, role, lyrics, wordCount: count, updatedAt: new Date().toISOString() };
+  if (existing >= 0) parts[existing] = item; else parts.push(item);
+  parts.sort((a,b) => a.songTitle.localeCompare(b.songTitle) || a.partNumber-b.partNumber);
+  write("riri_music_lyrics_parts", parts);
+  $("lyricsManagerStatus").textContent = "Part " + partNumber + " saved for “" + songTitle + "” (" + count + " words).";
+  renderLyricsParts();
+}
+async function copyLyricsPart() {
+  const lyrics = $("lyricsPartText").value.trim();
+  if (!lyrics) { $("lyricsManagerStatus").textContent = "There are no lyrics to copy."; return; }
+  try { await navigator.clipboard.writeText(lyrics); $("lyricsManagerStatus").textContent = "Lyrics part copied. Paste it into your music provider."; }
+  catch { $("lyricsManagerStatus").textContent = "Clipboard blocked. Select the lyrics and copy manually."; }
+}
+async function copySavedLyricsPart(index) {
+  const item = getLyricsParts()[index]; if (!item) return;
+  try { await navigator.clipboard.writeText(item.lyrics); $("lyricsManagerStatus").textContent = "Copied Part " + item.partNumber + "."; }
+  catch { $("lyricsManagerStatus").textContent = "Clipboard blocked. Open the part and copy manually."; }
+}
+function loadLyricsPart(index) {
+  const item = getLyricsParts()[index]; if (!item) return;
+  $("lyricsSongTitle").value = item.songTitle;
+  $("lyricsPartNumber").value = String(item.partNumber);
+  $("lyricsVocalRole").value = item.role;
+  $("lyricsPartText").value = item.lyrics;
+  updateLyricsWordCount();
+  $("lyricsManagerStatus").textContent = "Loaded “" + item.songTitle + "” — Part " + item.partNumber + ".";
+}
+function deleteLyricsPart(index) {
+  const parts = getLyricsParts(); const item = parts[index]; if (!item) return;
+  if (!confirm("Delete Part " + item.partNumber + " of “" + item.songTitle + "”?")) return;
+  parts.splice(index, 1); write("riri_music_lyrics_parts", parts); renderLyricsParts();
+  $("lyricsManagerStatus").textContent = "Lyrics part deleted from this browser.";
+}
+function renderLyricsParts() {
+  const host = $("lyricsPartsList"); if (!host) return;
+  host.replaceChildren(); const parts = getLyricsParts();
+  if (!parts.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No saved lyrics parts yet."; host.append(p); return; }
+  parts.forEach((item, index) => {
+    const card = document.createElement("div"); card.className = "card";
+    const heading = document.createElement("h4"); heading.textContent = item.songTitle + " — Part " + item.partNumber;
+    const meta = document.createElement("p"); meta.className = "small-note"; meta.textContent = item.role + " vocals · " + item.wordCount + " words";
+    const body = document.createElement("p"); body.textContent = item.lyrics;
+    const load = document.createElement("button"); load.type = "button"; load.textContent = "Load"; load.addEventListener("click", () => loadLyricsPart(index));
+    const copy = document.createElement("button"); copy.type = "button"; copy.textContent = "Copy"; copy.addEventListener("click", () => copySavedLyricsPart(index));
+    const del = document.createElement("button"); del.type = "button"; del.textContent = "Delete"; del.addEventListener("click", () => deleteLyricsPart(index));
+    card.append(heading, meta, body, load, document.createTextNode(" "), copy, document.createTextNode(" "), del); host.append(card);
+  });
+}
+
 const MUSIC_DB_NAME = "RiRiMusicLibrary";
 const MUSIC_DB_VERSION = 1;
 const MUSIC_STORE = "tracks";
@@ -1399,6 +1493,8 @@ renderCharacters();
 renderScenes();
 setCharacterVoice();
 renderMusicLibrary();
+renderLyricsParts();
+$("lyricsPartText")?.addEventListener("input", updateLyricsWordCount);
 
 const savedProject = read("riri_project", null);
 if (savedProject && savedProject.name) {
