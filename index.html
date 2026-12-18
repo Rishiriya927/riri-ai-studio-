@@ -327,7 +327,7 @@ footer { text-align:center;color:var(--muted);padding:25px; }
       <div>
         <label>Language</label>
         <select id="musicLanguage">
-          <option>English</option><option>Hindi</option><option>Hindi + English</option>
+          <option>English</option><option>Hindi</option><option>Hindi + English</option><option>Punjabi (ਪੰਜਾਬੀ)</option><option>Pakistani Urdu (اردو)</option><option>Punjabi + Urdu</option>
         </select>
       </div>
       <div>
@@ -338,6 +338,11 @@ footer { text-align:center;color:var(--muted);padding:25px; }
           <option>Adventure theme</option>
           <option>Dark fantasy score</option>
           <option>Romantic song</option>
+          <option>Sad Pakistani romantic (ghazal / OST style)</option>
+          <option>Pakistani Urdu ghazal</option>
+          <option>Punjabi sad love song</option>
+          <option>Punjabi folk romantic</option>
+          <option>Pakistani drama OST</option>
           <option>Pop song</option>
           <option>Rock song</option>
           <option>Instrumental background music</option>
@@ -347,7 +352,8 @@ footer { text-align:center;color:var(--muted);padding:25px; }
         <label>Mood</label>
         <select id="musicMood">
           <option>Powerful and inspiring</option><option>Mysterious</option>
-          <option>Emotional</option><option>Romantic</option>
+          <option>Emotional</option><option>Heartbroken / deeply sad</option><option>Romantic</option>
+          <option>Longing / separation (judai)</option><option>Hopeful after heartbreak</option>
           <option>Dark and suspenseful</option><option>Playful</option>
         </select>
       </div>
@@ -444,6 +450,42 @@ footer { text-align:center;color:var(--muted);padding:25px; }
     <p id="lyricsManagerStatus" class="status">No lyrics part selected.</p>
     <h3>Saved Lyrics Parts</h3>
     <div id="lyricsPartsList" class="output"></div>
+
+    <hr>
+    <h3>Shayari Studio — Instagram / YouTube Reels</h3>
+    <p class="small-note">Punjabi, Pakistani Urdu aur Hindi shayari ke liye reel-writing prompt banayein. Shayari likhkar save karein, aur uske saath matching cinematic reel-video prompt copy karein.</p>
+    <label>Shayari / Reel Title</label>
+    <input id="shayariTitle" placeholder="e.g. Adhoori Mohabbat">
+    <div class="grid">
+      <div>
+        <label>Language</label>
+        <select id="shayariLanguage"><option>Punjabi (Gurmukhi)</option><option>Punjabi (Roman)</option><option>Pakistani Urdu (اردو)</option><option>Urdu (Roman)</option><option>Hindi</option><option>Hinglish</option></select>
+      </div>
+      <div>
+        <label>Shayari Style</label>
+        <select id="shayariStyle"><option>Sad / heartbreak</option><option>Romantic</option><option>Judai / longing</option><option>Deep life thoughts</option><option>Attitude</option><option>Motivational</option><option>Ghazal-inspired</option></select>
+      </div>
+      <div>
+        <label>Reel Duration</label>
+        <select id="shayariDuration"><option>15 seconds</option><option>30 seconds</option><option>45 seconds</option><option>60 seconds</option></select>
+      </div>
+      <div>
+        <label>Visual Mood</label>
+        <select id="shayariVisual"><option>Rainy night, lonely cinematic look</option><option>Romantic sunset and soft lights</option><option>Moonlight, empty street and loneliness</option><option>Luxury cinematic portrait</option><option>Nature, mountains and mist</option><option>Black and white emotional close-up</option></select>
+      </div>
+    </div>
+    <label>Topic / Feeling</label>
+    <input id="shayariTopic" placeholder="e.g. kisi ki yaad, adhura pyar, bewafai, umeed">
+    <label>Your Shayari Text</label>
+    <textarea id="shayariText" rows="5" placeholder="Apni 2–4 lines ki shayari yahan likhein ya AI se likhwa kar paste karein..."></textarea>
+    <div class="grid">
+      <button class="gold" type="button" onclick="saveShayari()">Save Shayari</button>
+      <button type="button" onclick="copyShayariWritingPrompt()">Copy Shayari Writing Prompt</button>
+      <button type="button" onclick="copyShayariReelPrompt()">Copy Reel Video Prompt</button>
+    </div>
+    <p id="shayariStatus" class="status">Your shayari will be saved in this browser.</p>
+    <h3>Saved Shayari</h3>
+    <div id="shayariLibrary" class="output"></div>
 
     <p class="small-note">Free Mode does not generate songs inside RiRi. Import downloaded audio and matching music videos here. Media and lyrics are stored locally in this browser; keep separate backups before clearing browser data. Album Creator stores the album name and tracklist plan.</p>
   </div>
@@ -1134,6 +1176,64 @@ async function saveBaxterRecord() {
   }
 }
 
+// Shayari Studio — locally saves original text and builds copy-ready creative prompts.
+function getShayariItems() { return read("riri_shayari_library", []); }
+function buildShayariWritingPrompt() {
+  return [
+    "Write original, emotionally powerful short-form shayari for a social-media reel.",
+    "Language: " + $("shayariLanguage").value,
+    "Style: " + $("shayariStyle").value,
+    "Topic / feeling: " + $("shayariTopic").value.trim(),
+    "Duration: " + $("shayariDuration").value,
+    "Write 2–4 memorable lines with natural rhyme and a strong emotional final line. Use culturally natural vocabulary. Do not imitate a known poet or copy published poetry."
+  ].join("\n");
+}
+function buildShayariReelPrompt() {
+  return [
+    "Create a vertical 9:16 cinematic social-media reel, duration " + $("shayariDuration").value + ".",
+    "Visual direction: " + $("shayariVisual").value + ".",
+    "Language / text: " + $("shayariLanguage").value + ".",
+    "Shayari theme: " + $("shayariTopic").value.trim() + ".",
+    "Display the supplied shayari as elegant, correctly spelled subtitles, one line at a time, with safe margins. Keep the visuals emotionally expressive, realistic and uncluttered.",
+    "Shayari: " + $("shayariText").value.trim(),
+    "Use original instrumental background music, gentle camera movement, cinematic lighting, and no watermark or unrelated text."
+  ].join("\n");
+}
+async function copyShayariWritingPrompt() {
+  const prompt = buildShayariWritingPrompt();
+  try { await navigator.clipboard.writeText(prompt); $("shayariStatus").textContent = "Shayari writing prompt copied. Paste it into your AI writing tool."; }
+  catch { $("shayariStatus").textContent = prompt + "\nClipboard blocked; copy manually."; }
+}
+async function copyShayariReelPrompt() {
+  const prompt = buildShayariReelPrompt();
+  try { await navigator.clipboard.writeText(prompt); $("shayariStatus").textContent = "Reel video prompt copied. Paste it into your video generator."; }
+  catch { $("shayariStatus").textContent = prompt + "\nClipboard blocked; copy manually."; }
+}
+function saveShayari() {
+  const title = $("shayariTitle").value.trim();
+  const text = $("shayariText").value.trim();
+  if (!title || !text) { $("shayariStatus").textContent = "Enter a title and shayari text first."; return; }
+  const items = getShayariItems();
+  items.unshift({ title, language: $("shayariLanguage").value, style: $("shayariStyle").value, duration: $("shayariDuration").value, topic: $("shayariTopic").value.trim(), visual: $("shayariVisual").value, text, savedAt: new Date().toISOString() });
+  write("riri_shayari_library", items.slice(0, 100));
+  $("shayariStatus").textContent = "Shayari saved in this browser.";
+  renderShayariLibrary();
+}
+function renderShayariLibrary() {
+  const host = $("shayariLibrary"); if (!host) return;
+  host.replaceChildren(); const items = getShayariItems();
+  if (!items.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No saved shayari yet."; host.append(p); return; }
+  items.forEach((item, index) => {
+    const card = document.createElement("div"); card.className = "card";
+    const heading = document.createElement("h4"); heading.textContent = item.title + " — " + item.language;
+    const body = document.createElement("p"); body.textContent = item.text;
+    const meta = document.createElement("p"); meta.className = "muted"; meta.textContent = item.style + " · " + item.duration;
+    const load = document.createElement("button"); load.textContent = "Load"; load.onclick = () => { $("shayariTitle").value=item.title; $("shayariLanguage").value=item.language; $("shayariStyle").value=item.style; $("shayariDuration").value=item.duration; $("shayariTopic").value=item.topic; $("shayariVisual").value=item.visual; $("shayariText").value=item.text; $("shayariStatus").textContent="Shayari loaded."; };
+    const del = document.createElement("button"); del.textContent = "Delete"; del.onclick = () => { const all=getShayariItems(); all.splice(index,1); write("riri_shayari_library",all); renderShayariLibrary(); $("shayariStatus").textContent="Shayari deleted."; };
+    card.append(heading, body, meta, load, del); host.append(card);
+  });
+}
+
 // RiRi Music Studio — free-first prompt builder and IndexedDB audio library.
 function buildMusicPrompt() {
   return [
@@ -1142,6 +1242,7 @@ function buildMusicPrompt() {
     "Language: " + $("musicLanguage").value,
     "Music type: " + $("musicType").value,
     "Mood: " + $("musicMood").value,
+    "Regional sound direction: Use authentic Punjabi / Pakistani Urdu phrasing and instrumentation appropriate to the selected language and style; emotional Pakistani drama OST / ghazal influence when selected, without copying any existing song or artist.",
     "Vocals: " + $("musicVocals").value,
     "Generation mode: " + ($("musicMode")?.value || "song"),
     "Target duration: " + ($("musicDuration")?.value || "2–3 minutes"),
@@ -1503,6 +1604,9 @@ if (savedProject && savedProject.name) {
 
 document.addEventListener("DOMContentLoaded", () => { renderMusicLibrary(); });
 
+
+// Populate locally saved shayari when the Music Studio is opened.
+document.addEventListener("DOMContentLoaded", renderShayariLibrary);
 </script>
 
 </body>
