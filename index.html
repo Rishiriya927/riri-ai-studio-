@@ -368,6 +368,45 @@ footer { text-align:center;color:var(--muted);padding:25px; }
     <p id="musicStatus" class="status">Song brief not saved yet.</p>
 
     <hr>
+    <h3>Free-First Music Engine</h3>
+    <p class="small-note">RiRi does not generate music by itself in this mode. Build a prompt, open a free-tier provider, then import the audio file you create. Provider limits and licensing apply.</p>
+    <div class="grid">
+      <div>
+        <label>Generation Mode</label>
+        <select id="musicMode">
+          <option value="song">Full song with vocals</option>
+          <option value="instrumental">Instrumental / background score</option>
+        </select>
+      </div>
+      <div>
+        <label>Target Duration</label>
+        <select id="musicDuration">
+          <option>30–60 seconds</option><option>1–2 minutes</option>
+          <option>2–3 minutes</option><option>3–5 minutes</option>
+          <option>Loop / ambience</option>
+        </select>
+      </div>
+    </div>
+    <div class="grid">
+      <button type="button" onclick="openMusicProvider('suno')">Open Suno</button>
+      <button type="button" onclick="openMusicProvider('udio')">Open Udio</button>
+    </div>
+    <label>Generated Audio File (MP3 / WAV / M4A / OGG)</label>
+    <input id="musicFile" type="file" accept="audio/*">
+    <button class="gold" type="button" onclick="importMusicAudio()">Import Audio to RiRi</button>
+    <div id="musicImportStatus" class="status">No audio imported yet.</div>
+    <h3>RiRi Music Library</h3>
+    <div id="musicLibrary" class="output"></div>
+    <h3>Quick Cinematic Score Prompts</h3>
+    <div class="grid">
+      <button type="button" onclick="useScorePreset('ancient-forest')">Ancient Forest Mystery</button>
+      <button type="button" onclick="useScorePreset('dark-kingdom')">Dark Kingdom</button>
+      <button type="button" onclick="useScorePreset('hero-theme')">Baxter Hero Theme</button>
+      <button type="button" onclick="useScorePreset('battle')">Epic Battle</button>
+      <button type="button" onclick="useScorePreset('shayra')">Shayra's Light</button>
+      <button type="button" onclick="useScorePreset('roxy')">Roxy Adventure</button>
+    </div>
+    <hr>
     <h3>Album Creator</h3>
     <label>Album Name</label>
     <input id="albumName" placeholder="e.g. Baxter Adventure: Original Soundtrack">
@@ -1073,6 +1112,8 @@ function buildMusicPrompt() {
     "Music type: " + $("musicType").value,
     "Mood: " + $("musicMood").value,
     "Vocals: " + $("musicVocals").value,
+    "Generation mode: " + ($("musicMode")?.value || "song"),
+    "Target duration: " + ($("musicDuration")?.value || "2–3 minutes"),
     "Creative brief: " + $("musicBrief").value.trim(),
     "Use original melody and arrangement; do not imitate a specific existing song or artist."
   ].join("\\n");
@@ -1084,6 +1125,8 @@ function saveMusicSong() {
     type: $("musicType").value,
     mood: $("musicMood").value,
     vocals: $("musicVocals").value,
+    mode: $("musicMode")?.value || "song",
+    duration: $("musicDuration")?.value || "2–3 minutes",
     brief: $("musicBrief").value.trim(),
     prompt: buildMusicPrompt()
   };
@@ -1108,6 +1151,121 @@ function saveMusicAlbum() {
   if (!album.name) { $("albumStatus").textContent = "Enter an album name first."; return; }
   write("riri_music_album", album);
   $("albumStatus").textContent = "Album plan saved in this browser (" + album.tracks.length + " tracks). No audio tracks have been generated.";
+}
+
+// Free-first RiRi Music Engine: provider hand-off + local audio library
+const MUSIC_LIBRARY_KEY = "riri_music_library_v1";
+function openMusicProvider(provider) {
+  const urls = { suno: "https://suno.com/", udio: "https://www.udio.com/" };
+  const url = urls[provider];
+  if (!url) return;
+  window.open(url, "_blank", "noopener,noreferrer");
+  $("musicImportStatus").textContent =
+    "Opened " + provider + ". Create your track there, download the audio if your plan permits, then import it here.";
+}
+function useScorePreset(kind) {
+  const presets = {
+    "ancient-forest": ["Ancient Forest Mystery", "Instrumental background music", "Mysterious", "Instrumental only",
+      "Create a 60-second original cinematic ambience for an ancient North American forest. Whispering wind, distant wooden flutes, low strings, subtle tribal-inspired percussion, mysterious and magical. No vocals, no imitation of existing music."],
+    "dark-kingdom": ["Dark Kingdom", "Dark fantasy score", "Dark and suspenseful", "Choir",
+      "Create a dark fantasy film score for a forgotten kingdom. Deep drones, ominous low brass, tense strings, restrained wordless choir and slow cinematic percussion. Build suspense; original composition."],
+    "hero-theme": ["Baxter Hero Theme", "Adventure theme", "Powerful and inspiring", "Choir",
+      "Create an uplifting, fearless hero theme for Baxter, a clever honey badger adventurer. Bold orchestral brass, energetic strings, cinematic drums and a memorable original motif."],
+    "battle": ["Final Battle", "Epic cinematic soundtrack", "Powerful and inspiring", "Choir",
+      "Create an intense fantasy battle score with pounding cinematic drums, urgent strings, brass, low choir and a victorious ending. Instrumental, original melody."],
+    "shayra": ["Shayra's Light", "Emotional orchestral", "Emotional", "Female vocals",
+      "Create a luminous magical theme for Shayra, a protective white tigress. Ethereal strings, soft choir, shimmering bells and graceful orchestral swells. Emotional, powerful and original."],
+    "roxy": ["Roxy Adventure", "Adventure theme", "Playful", "Female vocals",
+      "Create a mischievous, energetic adventure theme for Roxy, a fiery raccoon rival. Playful strings, rhythmic hand percussion, lively bass and cheeky cinematic accents. Original composition."]
+  };
+  const p = presets[kind];
+  if (!p) return;
+  $("musicTitle").value = p[0];
+  $("musicType").value = p[1];
+  $("musicMood").value = p[2];
+  $("musicVocals").value = p[3];
+  $("musicBrief").value = p[4];
+  $("musicMode").value = "instrumental";
+  $("musicStatus").textContent = "Preset loaded. Review it, then copy the AI music prompt.";
+}
+function getMusicLibrary() {
+  try { return JSON.parse(localStorage.getItem(MUSIC_LIBRARY_KEY) || "[]"); }
+  catch { return []; }
+}
+function renderMusicLibrary() {
+  const host = $("musicLibrary");
+  if (!host) return;
+  host.replaceChildren();
+  const tracks = getMusicLibrary();
+  if (!tracks.length) {
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.textContent = "No imported tracks yet. Generate music with a provider and import the audio file above.";
+    host.append(note);
+    return;
+  }
+  tracks.forEach((track, index) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    const title = document.createElement("h3");
+    title.textContent = track.name;
+    const meta = document.createElement("p");
+    meta.className = "small-note";
+    meta.textContent = track.type + " · " + track.size + " · " + new Date(track.addedAt).toLocaleString();
+    const audio = document.createElement("audio");
+    audio.controls = true;
+    audio.preload = "metadata";
+    audio.src = track.dataUrl;
+    audio.style.width = "100%";
+    const download = document.createElement("a");
+    download.href = track.dataUrl;
+    download.download = track.name;
+    download.textContent = "Download track";
+    download.style.color = "#efc46b";
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      const updated = getMusicLibrary();
+      updated.splice(index, 1);
+      localStorage.setItem(MUSIC_LIBRARY_KEY, JSON.stringify(updated));
+      renderMusicLibrary();
+    });
+    card.append(title, meta, audio, download, document.createTextNode(" "), remove);
+    host.append(card);
+  });
+}
+async function importMusicAudio() {
+  const file = $("musicFile").files[0];
+  const status = $("musicImportStatus");
+  if (!file) { status.textContent = "Choose an audio file first."; return; }
+  if (!file.type.startsWith("audio/")) { status.textContent = "Please choose a valid audio file."; return; }
+  if (file.size > 12 * 1024 * 1024) {
+    status.textContent = "This browser-local version supports files up to 12 MB. Larger tracks should be stored in cloud storage in a future upgrade.";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const tracks = getMusicLibrary();
+      tracks.unshift({
+        id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        name: file.name,
+        type: file.type || "audio/unknown",
+        size: (file.size / (1024 * 1024)).toFixed(2) + " MB",
+        addedAt: new Date().toISOString(),
+        dataUrl: reader.result
+      });
+      localStorage.setItem(MUSIC_LIBRARY_KEY, JSON.stringify(tracks));
+      $("musicFile").value = "";
+      status.textContent = "Audio imported and saved in this browser on this device.";
+      renderMusicLibrary();
+    } catch (error) {
+      status.textContent = "Could not save audio. Browser storage may be full: " + error.message;
+    }
+  };
+  reader.onerror = () => { status.textContent = "Could not read this audio file."; };
+  reader.readAsDataURL(file);
 }
 
 // Backup export
@@ -1170,6 +1328,7 @@ function importBackup(event) {
 renderCharacters();
 renderScenes();
 setCharacterVoice();
+renderMusicLibrary();
 
 const savedProject = read("riri_project", null);
 if (savedProject && savedProject.name) {
