@@ -453,7 +453,7 @@ footer { text-align:center;color:var(--muted);padding:25px; }
 
     <hr>
     <h3>Shayari Studio — Instagram / YouTube Reels</h3>
-    <p class="small-note">Free Mode: RiRi creates a short original template-based shayari locally in your browser and renders a vertical animated reel. No paid API or provider credits are used. Voice is browser preview only; exported video is WebM.</p>
+    <p class="small-note">Free Mode: Shayari and video are created locally in your browser. Add your own voice recording and background music (MP3/WAV) to export a reel with both audio tracks. No paid API or provider credits are used. Browser voice preview is separate and is not recorded into the export.</p>
     <label>Shayari / Reel Title</label>
     <input id="shayariTitle" placeholder="e.g. Adhoori Mohabbat">
     <div class="grid">
@@ -483,8 +483,15 @@ footer { text-align:center;color:var(--muted);padding:25px; }
       <button type="button" onclick="previewShayariVoice()">Play Voice Preview</button>
       <button type="button" onclick="stopShayariVoice()">Stop Voice</button>
     </div>
-    <label>Optional background music (your own MP3 / WAV)</label>
+    <label>Voice-over recording (your own MP3 / WAV — free, no API)</label>
+    <input id="shayariVoiceFile" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/*">
+    <label>Voice volume</label>
+    <input id="shayariVoiceVolume" type="range" min="0" max="100" value="100">
+    <label>Background music (your own MP3 / WAV)</label>
     <input id="shayariMusicFile" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/*">
+    <label>Music volume</label>
+    <input id="shayariMusicVolume" type="range" min="0" max="100" value="25">
+    <p class="small-note">Tip: Browser voice preview cannot be captured reliably in an exported video. For voice in the final reel, upload a voice recording file here. You can record the shayari on your phone or use a free voice recorder.</p>
     <div class="grid">
       <button class="gold" type="button" onclick="generateFreeReel()">Generate Reel Video (Free)</button>
       <button type="button" onclick="saveShayari()">Save Shayari</button>
@@ -1275,25 +1282,41 @@ async function generateFreeReel() {
   const lines = text.split(/\n+/).filter(Boolean);
   const duration = Math.max(15, Math.min(60, parseInt($("shayariDuration").value,10) || 15));
   const mood = $("shayariVisual").value;
-  let start = null, recorder, chunks = [], raf, audioObjectUrl = null;
+  let start = null, recorder, chunks = [], raf;
   const stream = canvas.captureStream(30);
-  let musicAudio = null, musicContext = null, musicUrl = null;
+  let musicAudio = null, voiceAudio = null, musicContext = null, musicUrl = null, voiceUrl = null;
   const musicFile = $("shayariMusicFile")?.files?.[0];
-  if (musicFile) {
+  const voiceFile = $("shayariVoiceFile")?.files?.[0];
+  if (musicFile || voiceFile) {
     try {
-      musicUrl = URL.createObjectURL(musicFile);
-      musicAudio = new Audio(musicUrl); musicAudio.loop = true;
       musicContext = new (window.AudioContext || window.webkitAudioContext)();
-      const source = musicContext.createMediaElementSource(musicAudio);
       const destination = musicContext.createMediaStreamDestination();
-      source.connect(destination); source.connect(musicContext.destination);
+      const addTrack = (file, isVoice) => {
+        const url = URL.createObjectURL(file);
+        const audio = new Audio(url);
+        audio.loop = !isVoice;
+        const source = musicContext.createMediaElementSource(audio);
+        const gain = musicContext.createGain();
+        const slider = $(isVoice ? "shayariVoiceVolume" : "shayariMusicVolume");
+        gain.gain.value = Number(slider?.value ?? (isVoice ? 100 : 25)) / 100;
+        source.connect(gain); gain.connect(destination); gain.connect(musicContext.destination);
+        if (isVoice) { voiceUrl = url; voiceAudio = audio; }
+        else { musicUrl = url; musicAudio = audio; }
+      };
+      if (voiceFile) addTrack(voiceFile, true);
+      if (musicFile) addTrack(musicFile, false);
       const audioTrack = destination.stream.getAudioTracks()[0];
       if (audioTrack) stream.addTrack(audioTrack);
-      await musicContext.resume(); await musicAudio.play();
+      await musicContext.resume();
+      if (voiceAudio) await voiceAudio.play();
+      if (musicAudio) await musicAudio.play();
     } catch (e) {
+      status.textContent = "Audio could not be started. Check the selected audio files and try again: " + e.message;
+      stream.getTracks().forEach(t=>t.stop());
+      if (musicContext) musicContext.close();
       if (musicUrl) URL.revokeObjectURL(musicUrl);
-      musicUrl = null; musicAudio = null;
-      status.textContent = "Music could not be added; rendering reel without music. " + e.message;
+      if (voiceUrl) URL.revokeObjectURL(voiceUrl);
+      return;
     }
   }
   const mime = ["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(t => MediaRecorder.isTypeSupported(t));
@@ -1322,16 +1345,17 @@ async function generateFreeReel() {
   recorder.onerror=()=>{status.textContent="Video export failed in this browser."};
   recorder.onstop=()=>{
     cancelAnimationFrame(raf); stream.getTracks().forEach(t=>t.stop());
-    if (musicAudio) { musicAudio.pause(); musicAudio.src = ""; }
+    [musicAudio,voiceAudio].forEach(a=>{if(a){a.pause();a.src="";}});
     if (musicContext) musicContext.close();
     if (musicUrl) URL.revokeObjectURL(musicUrl);
+    if (voiceUrl) URL.revokeObjectURL(voiceUrl);
     const blob=new Blob(chunks,{type:"video/webm"});
-    if(audioObjectUrl) URL.revokeObjectURL(audioObjectUrl);
     const url=URL.createObjectURL(blob); const video=document.createElement("video");video.controls=true;video.src=url;video.style.width="min(100%,360px)";video.style.display="block";video.style.marginTop="12px";
     const link=document.createElement("a");link.href=url;link.download="riri-shayari-reel.webm";link.textContent="Download Reel Video (WebM)";link.style.display="inline-block";link.style.marginTop="12px";link.style.color="#efc46b";
-    host.append(video,link);status.textContent="Reel rendered. Export is WebM" + (musicFile ? " with your selected background music." : ".") + " Browser voice preview is not included.";
+    host.append(video,link);
+    status.textContent="Reel rendered. Export includes " + (voiceFile ? "your voice recording" : "no voice recording") + (musicFile ? " and background music." : ".") + " Browser voice preview is not embedded.";
   };
-  recorder.start(250); raf=requestAnimationFrame(draw); status.textContent="Rendering reel in your browser...";
+  recorder.start(250); raf=requestAnimationFrame(draw); status.textContent="Rendering reel with selected audio...";
 }
 
 // Shayari Studio — locally saves original text and builds copy-ready creative prompts.
