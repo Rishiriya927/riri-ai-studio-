@@ -453,7 +453,7 @@ footer { text-align:center;color:var(--muted);padding:25px; }
 
     <hr>
     <h3>Shayari Studio — Instagram / YouTube Reels</h3>
-    <p class="small-note">Punjabi, Pakistani Urdu aur Hindi shayari ke liye reel-writing prompt banayein. Shayari likhkar save karein, aur uske saath matching cinematic reel-video prompt copy karein.</p>
+    <p class="small-note">Free Mode: RiRi creates a short original template-based shayari locally in your browser and renders a vertical animated reel. No paid API or provider credits are used. Voice is browser preview only; exported video is WebM.</p>
     <label>Shayari / Reel Title</label>
     <input id="shayariTitle" placeholder="e.g. Adhoori Mohabbat">
     <div class="grid">
@@ -477,13 +477,22 @@ footer { text-align:center;color:var(--muted);padding:25px; }
     <label>Topic / Feeling</label>
     <input id="shayariTopic" placeholder="e.g. kisi ki yaad, adhura pyar, bewafai, umeed">
     <label>Your Shayari Text</label>
-    <textarea id="shayariText" rows="5" placeholder="Apni 2–4 lines ki shayari yahan likhein ya AI se likhwa kar paste karein..."></textarea>
+    <textarea id="shayariText" rows="5" placeholder="Generate button dabayein ya apni 2–4 lines yahan likhein..."></textarea>
     <div class="grid">
-      <button class="gold" type="button" onclick="saveShayari()">Save Shayari</button>
+      <button class="gold" type="button" onclick="generateFreeShayari()">Generate Shayari (Free)</button>
+      <button type="button" onclick="previewShayariVoice()">Play Voice Preview</button>
+      <button type="button" onclick="stopShayariVoice()">Stop Voice</button>
+    </div>
+    <label>Optional background music (your own MP3 / WAV)</label>
+    <input id="shayariMusicFile" type="file" accept="audio/mpeg,audio/mp3,audio/wav,audio/ogg,audio/*">
+    <div class="grid">
+      <button class="gold" type="button" onclick="generateFreeReel()">Generate Reel Video (Free)</button>
+      <button type="button" onclick="saveShayari()">Save Shayari</button>
       <button type="button" onclick="copyShayariWritingPrompt()">Copy Shayari Writing Prompt</button>
       <button type="button" onclick="copyShayariReelPrompt()">Copy Reel Video Prompt</button>
     </div>
-    <p id="shayariStatus" class="status">Your shayari will be saved in this browser.</p>
+    <p id="shayariStatus" class="status">Free mode ready. Generate shayari or paste your own text.</p>
+    <div id="shayariReelOutput" class="output"></div>
     <h3>Saved Shayari</h3>
     <div id="shayariLibrary" class="output"></div>
 
@@ -1174,6 +1183,155 @@ async function saveBaxterRecord() {
   } catch (error) {
     status.textContent = "Record save failed: " + error.message;
   }
+}
+
+// Shayari Studio Free Mode — local templates + browser canvas recording; no API calls.
+const shayariTemplates = {
+  "Hindi": {
+    "Sad / heartbreak": ["कुछ ख़्वाब अधूरे रह गए, कुछ अपने दूर हो गए।", "हम मुस्कुराते तो रहे, मगर अंदर से चूर हो गए।"],
+    "Romantic": ["तेरी मुस्कान से रोशन मेरी हर शाम रहे,", "तू पास हो या दूर, दिल में तेरा नाम रहे।"],
+    "Judai / longing": ["तेरे जाने के बाद भी तेरा इंतज़ार रहा,", "हर रास्ते पर बस तेरा ही ख़याल रहा।"],
+    "Deep life thoughts": ["वक़्त ने सिखाया ख़ामोशी का हुनर,", "हर जवाब ज़रूरी नहीं, कुछ सब्र भी बेहतर।"],
+    "Attitude": ["हम अपनी राह खुद बनाते हैं,", "झुकते नहीं, बस हालात समझ जाते हैं।"],
+    "Motivational": ["अंधेरों से डरकर मंज़िल नहीं मिलती,", "हौसलों से ही हर सुबह नई खिलती।"],
+    "Ghazal-inspired": ["तेरी याद का मौसम ठहरता ही नहीं,", "दिल है कि किसी और तरफ़ मुड़ता ही नहीं।"]
+  },
+  "Hinglish": {
+    "Sad / heartbreak": ["Kuch khwaab adhoore reh gaye, kuch apne door ho gaye,", "Hum haste toh rahe, par andar se choor ho gaye."],
+    "Romantic": ["Teri muskurahat se meri shaam roshan rahe,", "Tu paas ho ya door, dil mein tera naam rahe."],
+    "Judai / longing": ["Tere jaane ke baad bhi tera intezaar raha,", "Har raaste par bas tera hi khayal raha."],
+    "Deep life thoughts": ["Waqt ne khamoshi ka hunar sikha diya,", "Har jawab dena zaroori nahi, ye samjha diya."],
+    "Attitude": ["Apni raahon ke hum khud hi raahi hain,", "Jhukte nahi, bas waqt ke gawaahi hain."],
+    "Motivational": ["Andheron se darr kar safar rukta nahi,", "Hausla ho toh koi raasta jhukta nahi."],
+    "Ghazal-inspired": ["Teri yaad ka mausam dhalta hi nahi,", "Ye dil kisi aur simt chalta hi nahi."]
+  },
+  "Punjabi (Roman)": {
+    "Sad / heartbreak": ["Kujh supne adhoore reh gaye, kujh apne door ho gaye,", "Asi hassde taan rahe, par andar ton choor ho gaye."],
+    "Romantic": ["Teri muskaan naal meri shaam sajaayi ae,", "Dil di har dhadkan te tasveer teri aayi ae."],
+    "Judai / longing": ["Tere jaan magron vi tera intezaar ae,", "Har saah de naal bas tera hi khyaal ae."],
+    "Deep life thoughts": ["Waqt ne chup rehna sikha ditta ae,", "Har dard nu lafzan ch kehna zaroori nahi hunda."],
+    "Attitude": ["Apni manzil da raah aap banaune aan,", "Asi jhukde nahi, bas waqt nu samjhaune aan."],
+    "Motivational": ["Dig ke vi uthna saadi pehchaan ae,", "Hausle naal hi likhni navi udaan ae."],
+    "Ghazal-inspired": ["Teri yaad da chann ajj vi chadhda ae,", "Eh dil tere naa te hi dhadakda ae."]
+  },
+  "Urdu (Roman)": {
+    "Sad / heartbreak": ["Kuch khwab adhoore reh gaye, kuch apne door ho gaye,", "Hum muskurate rahe magar andar se choor ho gaye."],
+    "Romantic": ["Teri muskurahat meri shaam ka ujala rahe,", "Tu paas ho ya door, dil mein tera hawala rahe."],
+    "Judai / longing": ["Tere baad bhi tera intezar rehta hai,", "Dil ke har kone mein tera khayal rehta hai."],
+    "Deep life thoughts": ["Khamoshi ne woh keh diya jo lafz na keh sake,", "Kuch dard waqt ke saath bhi kam na ho sake."],
+    "Attitude": ["Hum apni pehchan khud banate hain,", "Har kisi ke saamne sar nahi jhukate hain."],
+    "Motivational": ["Raat gehri ho toh savera bhi aayega,", "Hausla rakh, tera waqt bhi aayega."],
+    "Ghazal-inspired": ["Teri yaad ka diya ab tak jalta raha,", "Dil khamosh tha magar andar machalta raha."]
+  },
+  "Pakistani Urdu (اردو)": {
+    "Sad / heartbreak": ["کچھ خواب ادھورے رہ گئے، کچھ اپنے دور ہو گئے،", "ہم مسکراتے تو رہے، مگر اندر سے چُور ہو گئے۔"],
+    "Romantic": ["تیری مسکراہٹ سے میری شام روشن رہے،", "تو پاس ہو یا دور، دل میں تیرا نام رہے۔"],
+    "Judai / longing": ["تیرے جانے کے بعد بھی تیرا انتظار رہا،", "ہر راستے پر بس تیرا ہی خیال رہا۔"],
+    "Deep life thoughts": ["وقت نے خاموشی کا ہنر سکھا دیا،", "ہر جواب دینا ضروری نہیں، یہ سمجھا دیا۔"],
+    "Attitude": ["ہم اپنی پہچان خود بناتے ہیں،", "ہر کسی کے سامنے سر نہیں جھکاتے ہیں۔"],
+    "Motivational": ["اندھیری رات کے بعد سویرا بھی آئے گا،", "حوصلہ رکھ، تیرا وقت بھی آئے گا۔"],
+    "Ghazal-inspired": ["تیری یاد کا موسم ٹھہرتا ہی نہیں،", "یہ دل کسی اور سمت مڑتا ہی نہیں۔"]
+  },
+  "Punjabi (Gurmukhi)": {
+    "Sad / heartbreak": ["ਕੁਝ ਸੁਪਨੇ ਅਧੂਰੇ ਰਹਿ ਗਏ, ਕੁਝ ਆਪਣੇ ਦੂਰ ਹੋ ਗਏ,", "ਅਸੀਂ ਹੱਸਦੇ ਤਾਂ ਰਹੇ, ਪਰ ਅੰਦਰੋਂ ਚੂਰ ਹੋ ਗਏ।"],
+    "Romantic": ["ਤੇਰੀ ਮੁਸਕਾਨ ਨਾਲ ਮੇਰੀ ਸ਼ਾਮ ਸਜਦੀ ਏ,", "ਦਿਲ ਦੀ ਹਰ ਧੜਕਣ ਤੇਰਾ ਹੀ ਨਾਮ ਲੈਂਦੀ ਏ।"],
+    "Judai / longing": ["ਤੇਰੇ ਜਾਣ ਮਗਰੋਂ ਵੀ ਤੇਰਾ ਇੰਤਜ਼ਾਰ ਏ,", "ਹਰ ਸਾਹ ਦੇ ਨਾਲ ਤੇਰਾ ਹੀ ਖ਼ਿਆਲ ਏ।"],
+    "Deep life thoughts": ["ਵਕ਼ਤ ਨੇ ਚੁੱਪ ਰਹਿਣਾ ਸਿਖਾ ਦਿੱਤਾ ਏ,", "ਹਰ ਦਰਦ ਨੂੰ ਲਫ਼ਜ਼ਾਂ ਵਿੱਚ ਕਹਿਣਾ ਜ਼ਰੂਰੀ ਨਹੀਂ।"],
+    "Attitude": ["ਆਪਣੀ ਮੰਜ਼ਿਲ ਦਾ ਰਾਹ ਆਪ ਬਣਾਉਂਦੇ ਹਾਂ,", "ਅਸੀਂ ਝੁਕਦੇ ਨਹੀਂ, ਬਸ ਵਕ਼ਤ ਨੂੰ ਸਮਝਾਉਂਦੇ ਹਾਂ।"],
+    "Motivational": ["ਡਿੱਗ ਕੇ ਵੀ ਉੱਠਣਾ ਸਾਡੀ ਪਹਿਚਾਣ ਏ,", "ਹੌਸਲੇ ਨਾਲ ਹੀ ਲਿਖਣੀ ਨਵੀਂ ਉਡਾਣ ਏ।"],
+    "Ghazal-inspired": ["ਤੇਰੀ ਯਾਦ ਦਾ ਚੰਨ ਅੱਜ ਵੀ ਚੜ੍ਹਦਾ ਏ,", "ਇਹ ਦਿਲ ਤੇਰੇ ਨਾਮ ਤੇ ਹੀ ਧੜਕਦਾ ਏ।"]
+  }
+};
+function generateFreeShayari() {
+  const lang = $("shayariLanguage").value, style = $("shayariStyle").value;
+  const lines = (shayariTemplates[lang] || shayariTemplates.Hinglish)[style] || shayariTemplates.Hinglish[style];
+  const topic = $("shayariTopic").value.trim();
+  $("shayariText").value = lines.join("\n") + (topic ? "\n— " + topic : "");
+  if (!$("shayariTitle").value.trim()) $("shayariTitle").value = topic || "Dil Ki Shayari";
+  $("shayariStatus").textContent = "Free shayari created locally. Edit it as you like; no API or credits used.";
+}
+function previewShayariVoice() {
+  if (!("speechSynthesis" in window)) { $("shayariStatus").textContent = "This browser does not support voice preview."; return; }
+  const text = $("shayariText").value.trim();
+  if (!text) { $("shayariStatus").textContent = "Generate or enter shayari first."; return; }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(text);
+  const lang = $("shayariLanguage").value;
+  utterance.lang = lang.includes("Urdu") ? "ur-PK" : lang.includes("Punjabi") ? "pa-IN" : lang === "Hindi" ? "hi-IN" : "hi-IN";
+  utterance.rate = 0.88;
+  window.speechSynthesis.speak(utterance);
+  $("shayariStatus").textContent = "Playing browser voice preview. This voice is not embedded in the exported video.";
+}
+function stopShayariVoice() { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); }
+async function generateFreeReel() {
+  const text = $("shayariText").value.trim();
+  if (!text) { $("shayariStatus").textContent = "Generate or enter shayari first."; return; }
+  const host = $("shayariReelOutput"); host.replaceChildren();
+  const canvas = document.createElement("canvas"); canvas.width = 720; canvas.height = 1280;
+  canvas.style.width = "min(100%,360px)"; canvas.style.borderRadius = "12px"; canvas.style.display = "block";
+  const status = document.createElement("p"); status.className = "status"; status.textContent = "Preparing vertical reel...";
+  host.append(canvas, status);
+  const ctx = canvas.getContext("2d");
+  const lines = text.split(/\n+/).filter(Boolean);
+  const duration = Math.max(15, Math.min(60, parseInt($("shayariDuration").value,10) || 15));
+  const mood = $("shayariVisual").value;
+  let start = null, recorder, chunks = [], raf, audioObjectUrl = null;
+  const stream = canvas.captureStream(30);
+  let musicAudio = null, musicContext = null, musicUrl = null;
+  const musicFile = $("shayariMusicFile")?.files?.[0];
+  if (musicFile) {
+    try {
+      musicUrl = URL.createObjectURL(musicFile);
+      musicAudio = new Audio(musicUrl); musicAudio.loop = true;
+      musicContext = new (window.AudioContext || window.webkitAudioContext)();
+      const source = musicContext.createMediaElementSource(musicAudio);
+      const destination = musicContext.createMediaStreamDestination();
+      source.connect(destination); source.connect(musicContext.destination);
+      const audioTrack = destination.stream.getAudioTracks()[0];
+      if (audioTrack) stream.addTrack(audioTrack);
+      await musicContext.resume(); await musicAudio.play();
+    } catch (e) {
+      if (musicUrl) URL.revokeObjectURL(musicUrl);
+      musicUrl = null; musicAudio = null;
+      status.textContent = "Music could not be added; rendering reel without music. " + e.message;
+    }
+  }
+  const mime = ["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(t => MediaRecorder.isTypeSupported(t));
+  if (!mime) { status.textContent = "This browser cannot export WebM video."; return; }
+  const draw = (ts) => {
+    if (!start) start = ts;
+    const elapsed = (ts-start)/1000, progress = Math.min(1, elapsed/duration);
+    const grad = ctx.createLinearGradient(0,0,720,1280);
+    grad.addColorStop(0, mood.includes("sunset") ? "#6c3542" : mood.includes("Black") ? "#090909" : "#101a2e");
+    grad.addColorStop(1, mood.includes("sunset") ? "#e39a62" : mood.includes("Rainy") ? "#263c54" : "#070b13");
+    ctx.fillStyle=grad; ctx.fillRect(0,0,720,1280);
+    for(let i=0;i<36;i++){const x=(i*97+Math.sin(elapsed*.5+i)*24)%720,y=(i*173+elapsed*(18+i%5)*5)%1280;ctx.fillStyle=`rgba(255,255,255,${.06+(i%4)*.025})`;ctx.beginPath();ctx.arc(x,y,2+i%3,0,Math.PI*2);ctx.fill();}
+    ctx.textAlign="center"; ctx.fillStyle="#efc46b"; ctx.font="bold 30px Arial"; ctx.fillText("RiRi Shayari",360,150);
+    ctx.fillStyle="#ffffff"; ctx.shadowColor="rgba(0,0,0,.5)";ctx.shadowBlur=12;
+    const visibleCount = Math.max(1,Math.min(lines.length,Math.ceil(progress*lines.length)+1));
+    const shown = lines.slice(0,visibleCount); const fontSize = shown.some(x=>x.length>36)?34:42;
+    ctx.font=`600 ${fontSize}px Arial`;
+    const totalH=shown.length*78, top=640-totalH/2;
+    shown.forEach((line,i)=>{let str=line;while(ctx.measureText(str).width>620 && str.length>10) str=str.slice(0,-1);ctx.fillText(str,360,top+i*78,630);});
+    ctx.shadowBlur=0;ctx.fillStyle="rgba(255,255,255,.75)";ctx.font="22px Arial";ctx.fillText("Feel every word",360,1120);
+    ctx.fillStyle="rgba(255,255,255,.35)";ctx.fillRect(60,1190,600,5);ctx.fillStyle="#efc46b";ctx.fillRect(60,1190,600*progress,5);
+    if(elapsed<duration) raf=requestAnimationFrame(draw); else recorder.stop();
+  };
+  try { recorder = new MediaRecorder(stream,{mimeType:mime}); } catch(e) { status.textContent="Video recorder could not start: "+e.message; return; }
+  recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  recorder.onerror=()=>{status.textContent="Video export failed in this browser."};
+  recorder.onstop=()=>{
+    cancelAnimationFrame(raf); stream.getTracks().forEach(t=>t.stop());
+    if (musicAudio) { musicAudio.pause(); musicAudio.src = ""; }
+    if (musicContext) musicContext.close();
+    if (musicUrl) URL.revokeObjectURL(musicUrl);
+    const blob=new Blob(chunks,{type:"video/webm"});
+    if(audioObjectUrl) URL.revokeObjectURL(audioObjectUrl);
+    const url=URL.createObjectURL(blob); const video=document.createElement("video");video.controls=true;video.src=url;video.style.width="min(100%,360px)";video.style.display="block";video.style.marginTop="12px";
+    const link=document.createElement("a");link.href=url;link.download="riri-shayari-reel.webm";link.textContent="Download Reel Video (WebM)";link.style.display="inline-block";link.style.marginTop="12px";link.style.color="#efc46b";
+    host.append(video,link);status.textContent="Reel rendered. Export is WebM" + (musicFile ? " with your selected background music." : ".") + " Browser voice preview is not included.";
+  };
+  recorder.start(250); raf=requestAnimationFrame(draw); status.textContent="Rendering reel in your browser...";
 }
 
 // Shayari Studio — locally saves original text and builds copy-ready creative prompts.
