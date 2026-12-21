@@ -19,6 +19,9 @@ class MemoryD1 {
   clients = [];
   channels = [];
   auditLogs = [];
+  storyProjects = [];
+  storyCharacters = [];
+  storyScenes = [];
 
   prepare(sql) {
     const db = this;
@@ -30,6 +33,9 @@ class MemoryD1 {
         if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
         if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
         if (sql.includes("SELECT id FROM projects WHERE id")) return db.projects.some(x => x.id === values[0]) ? { id: values[0] } : null;
+        if (sql.includes("SELECT id FROM story_projects WHERE project_id")) { const row=db.storyProjects.find(x=>x.project_id===values[0]); return row ? {id:row.id} : null; }
+        if (sql.includes("SELECT project_id FROM story_projects WHERE id")) { const row=db.storyProjects.find(x=>x.id===values[0]); return row ? {project_id:row.project_id} : null; }
+        if (sql.includes("SELECT id,project_id,title,logline,language,target_audience FROM story_projects")) return db.storyProjects.find(x=>x.project_id===values[0]) ?? null;
         if (sql.includes("SELECT id FROM agent_tasks WHERE id")) return db.tasks.some(x => x.id === values[0]) ? { id: values[0] } : null;
         if (sql.includes("SELECT id, status FROM approvals WHERE id")) {
           const row = db.approvals.find(x => x.id === values[0]);
@@ -39,6 +45,8 @@ class MemoryD1 {
       },
       async all() {
         if (sql.includes("FROM projects ORDER BY")) return { results: [...db.projects] };
+        if (sql.includes("FROM story_characters")) return { success:true, results:db.storyCharacters.filter(x=>x.story_project_id===values[0]) };
+        if (sql.includes("FROM story_scenes")) return { success:true, results:db.storyScenes.filter(x=>x.story_project_id===values[0]).sort((a,b)=>a.sequence-b.sequence) };
         if (sql.includes("FROM agent_tasks ORDER BY")) return { results: [...db.tasks] };
         if (sql.includes("FROM approvals ORDER BY")) return { results: [...db.approvals] };
         if (sql.includes("FROM clients ORDER BY")) return { results: [...db.clients] };
@@ -62,6 +70,17 @@ class MemoryD1 {
           const row = db.approvals.find(x => x.id === values[2] && x.status === "pending");
           if (row) row.status = values[0];
           return { meta: { changes: row ? 1 : 0 } };
+        } else if (sql.includes("INSERT INTO story_projects")) {
+          const row={id:values[0],project_id:values[1],title:values[2],logline:values[3],language:values[4],target_audience:values[5]};
+          const existing=db.storyProjects.find(x=>x.id===row.id); if(existing) Object.assign(existing,row); else db.storyProjects.push(row);
+        } else if (sql.includes("DELETE FROM story_characters")) {
+          db.storyCharacters=db.storyCharacters.filter(x=>x.story_project_id!==values[0]);
+        } else if (sql.includes("DELETE FROM story_scenes")) {
+          db.storyScenes=db.storyScenes.filter(x=>x.story_project_id!==values[0]);
+        } else if (sql.includes("INSERT INTO story_characters")) {
+          db.storyCharacters.push({id:values[0],story_project_id:values[1],name:values[2],species:values[3],role:values[4],profile_json:values[5]});
+        } else if (sql.includes("INSERT INTO story_scenes")) {
+          db.storyScenes.push({id:values[0],story_project_id:values[1],sequence:values[2],scene_json:values[3]});
         } else if (sql.includes("INSERT INTO audit_logs")) {
           db.auditLogs.push({ id: values[0], actor_id: values[1], action: values[2], target_type: values[3], target_id: values[4], detail_json: values[5] ?? null });
         }
@@ -69,6 +88,11 @@ class MemoryD1 {
       }
     };
     return statement;
+  }
+  async batch(statements) {
+    const results=[];
+    for (const statement of statements) results.push(await statement.run());
+    return results;
   }
 }
 
@@ -229,6 +253,37 @@ test("media upload rejects oversized streams even without Content-Length", async
   });
   assert.equal(response.status, 413);
   assert.equal(mediaObjects.size, 0);
+});
+
+test("Story Studio API saves and reloads Character Bible and ordered scenes", async () => {
+  const { call, auth, db } = setup();
+  const projectResponse = await call("/api/projects", {method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Baxter Pilot",description:"Story Studio integration"})});
+  const projectId = (await projectResponse.json()).project.id;
+  const payload = {projectId,title:"Baxter: The Forgotten Kingdoms",logline:"A young honey badger discovers an ancient map.",language:"en",targetAudience:"Worldwide family adventure audience",
+    characters:[{id:"baxter",name:"Baxter",species:"Honey Badger",role:"Hero",profile:{continuityLocks:["Honey Badger"]}},{id:"shayra",name:"Shayra",species:"White Tiger",role:"Companion",profile:{continuityLocks:["White Tiger"]}}],
+    scenes:[{id:"scene-2",sequence:2,scene:{location:"Ancient forest"}},{id:"scene-1",sequence:1,scene:{location:"Hidden kingdom"}}]};
+  const saved = await call("/api/story-projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(payload)});
+  assert.equal(saved.status,200);
+  const savedData = await saved.json();
+  assert.equal(savedData.story.characters.length,2);
+  assert.equal(db.storyScenes.length,2);
+  assert.equal(db.auditLogs.some(row=>row.action==="story_project.saved"),true);
+  const loaded = await call("/api/story-projects?projectId="+projectId,{headers:auth});
+  assert.equal(loaded.status,200);
+  const story = (await loaded.json()).story;
+  assert.deepEqual(story.scenes.map(scene=>scene.sequence),[1,2]);
+  assert.equal(story.characters.find(character=>character.id==="baxter").species,"Honey Badger");
+});
+
+test("Story Studio API rejects missing projects and duplicate scene sequences", async () => {
+  const { call, auth, db } = setup();
+  const missing = await call("/api/story-projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId:"missing",title:"X",logline:"Y",language:"en",targetAudience:"Audience",characters:[],scenes:[]})});
+  assert.equal(missing.status,404);
+  await call("/api/projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Test project"})});
+  const projectId=db.projects[0].id;
+  const duplicate = await call("/api/story-projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId,title:"X",logline:"Y",language:"en",targetAudience:"Audience",characters:[],scenes:[{id:"a",sequence:1,scene:{}},{id:"b",sequence:1,scene:{}}]})});
+  assert.equal(duplicate.status,400);
+  assert.equal(db.storyProjects.length,0);
 });
 
 test("task queue validates input and persists a valid task", async () => {
