@@ -13,6 +13,7 @@ const stagingRunbook = read("STAGING_RUNBOOK.md");
 
 const checks = [
   ["API health route", api.includes('url.pathname === "/health"')],
+  ["Speech generation preflight route validates saved voice selection", api.includes('url.pathname === "/api/audio-generation/preflight"') && api.includes("canGenerate: false")],
   ["API summary route", api.includes('url.pathname === "/api/owner/summary"')],
   ["Projects GET and POST routes", api.includes('url.pathname === "/api/projects"')],
   ["Tasks GET and POST routes", api.includes('url.pathname === "/api/tasks"')],
