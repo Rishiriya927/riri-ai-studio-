@@ -37,6 +37,7 @@ class MemoryD1 {
         if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
         if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
         if (sql.includes("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {id:row.id} : null; }
+        if (sql.includes("SELECT voice_gender, age_category, voice_label, provider, provider_voice_id FROM audio_voice_selections")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {voice_gender:row.voice_gender,age_category:row.age_category,voice_label:row.voice_label,provider:row.provider,provider_voice_id:row.provider_voice_id} : null; }
         if (sql.includes("SELECT id FROM media_assets WHERE id=? AND project_id=?")) return db.mediaAssets.some(x=>x.id===values[0]&&x.project_id===values[1]) ? {id:values[0]} : null;
         if (sql.includes("SELECT id, object_key, media_type, mime_type, size_bytes, visibility FROM media_assets WHERE id=?")) return db.mediaAssets.find(x=>x.id===values[0]) ?? null;
         if (sql.includes("SELECT project_id FROM movie_timelines WHERE id=?")) { const row=db.movieTimelines.find(x=>x.id===values[0]); return row ? {project_id:row.project_id} : null; }
@@ -331,6 +332,20 @@ test("Audio voice API rejects unsupported language, gender and unknown project",
   assert.equal(missing.status,400);
   const projectMissing=await call("/api/audio-voices",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId:"missing",language:"en",gender:"female",voiceLabel:"Test"})});
   assert.equal(projectMissing.status,404);
+});
+
+test("Audio generation preflight reports saved age category and never claims generation is enabled", async () => {
+  const {call,auth,db}=setup();
+  await call("/api/projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Baxter"})});
+  const projectId=db.projects[0].id;
+  db.audioVoiceSelections.push({id:"voice-1",project_id:projectId,language:"en",voice_gender:"female",age_category:"senior",voice_label:"Senior Narrator",provider:"elevenlabs",provider_voice_id:"voice-demo"});
+  const response=await call("/api/audio-generation/preflight",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId,language:"en",text:"Welcome to the Forgotten Kingdoms."})});
+  assert.equal(response.status,200);
+  const result=(await response.json()).preflight;
+  assert.equal(result.voice.ageCategory,"senior");
+  assert.equal(result.voice.gender,"female");
+  assert.equal(result.canGenerate,false);
+  assert.equal(result.execution,"not_connected");
 });
 
 test("Movie Editor timeline API saves, reloads and enforces project asset ownership", async () => {
