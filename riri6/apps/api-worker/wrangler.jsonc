@@ -9,8 +9,14 @@
   "d1_databases": [
     {
       "binding": "RIRI_DB",
-      "database_name": "riri-ai-business-os-6",
-      "database_id": "REPLACE_WITH_NEW_D1_DATABASE_ID"
+      "database_name": "riri6-business-db",
+      "database_id": "118c3e9a-5378-437e-979d-f8db05adc9b1"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "RIRI_MEDIA",
+      "bucket_name": "riri6-media-storage"
     }
   ]
 }
