@@ -7,15 +7,15 @@ export interface StoryCharacterRecord {
   profileJson:string;
 }
 export interface StorySceneRecord {id:string;sequence:number;sceneJson:string;}
+export interface StoryStatement {
+  bind(...values:unknown[]):StoryStatement;
+  run<T=unknown>():Promise<{success:boolean;meta?:{changes?:number}}>;
+  first<T=unknown>():Promise<T|null>;
+  all<T=unknown>():Promise<{success:boolean;results?:T[]}>;
+}
 export interface StoryDatabase {
-  prepare(query:string):{
-    bind(...values:unknown[]):{
-      run<T=unknown>():Promise<{success:boolean;meta?:{changes?:number}}>;
-      first<T=unknown>():Promise<T|null>;
-      all<T=unknown>():Promise<{success:boolean;results?:T[]}>;
-    };
-  };
-  batch<T=unknown>(statements:Array<ReturnType<StoryDatabase["prepare"]>>):Promise<Array<{success:boolean;meta?:{changes?:number}}>>;
+  prepare(query:string):StoryStatement;
+  batch<T=unknown>(statements:StoryStatement[]):Promise<Array<{success:boolean;meta?:{changes?:number}}>>;
 }
 function required(v:string,label:string,max:number):void{if(!v.trim()||v.length>max)throw new Error(label+" is invalid");}
 function jsonObject(v:string,label:string):void{try{const parsed=JSON.parse(v);if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw new Error();}catch{throw new Error(label+" must be a JSON object");}}
