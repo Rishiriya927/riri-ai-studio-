@@ -14,3 +14,20 @@ const repo={async getByDigest(digest){return digest===session.tokenDigest?sessio
 test("session token is stored as a digest and valid owner session resolves",async()=>{assert.notEqual(session.tokenDigest,token);assert.equal((await auth.validateOwnerSession(token,repo,200)).ownerId,"owner-1");});
 test("session validation rejects expired, revoked and non-MFA sessions",async()=>{await assert.rejects(auth.validateOwnerSession(token,repo,1000),/expired/);session.mfaVerified=false;await assert.rejects(auth.validateOwnerSession(token,repo,200),/MFA/);session.mfaVerified=true;session.revokedAt=150;await assert.rejects(auth.validateOwnerSession(token,repo,200),/revoked/);});
 test("session revocation is idempotent",async()=>{session.revokedAt=undefined;await auth.revokeOwnerSession(session,repo,250);assert.equal(session.revokedAt,250);await auth.revokeOwnerSession(session,repo,300);assert.equal(session.revokedAt,250);});
+
+test("session validation rejects future-created and malformed timestamp records",async()=>{
+  const originalCreatedAt=session.createdAt;
+  const originalExpiresAt=session.expiresAt;
+  session.createdAt=201;
+  await assert.rejects(auth.validateOwnerSession(token,repo,200),/timestamps/);
+  session.createdAt=100;
+  session.expiresAt=99;
+  await assert.rejects(auth.validateOwnerSession(token,repo,200),/timestamps/);
+  session.expiresAt=Number.NaN;
+  await assert.rejects(auth.validateOwnerSession(token,repo,200),/timestamps/);
+  session.createdAt=originalCreatedAt;
+  session.expiresAt=originalExpiresAt;
+});
+test("session validation rejects an invalid current timestamp",async()=>{
+  await assert.rejects(auth.validateOwnerSession(token,repo,Number.NaN),/validation timestamp/);
+});
