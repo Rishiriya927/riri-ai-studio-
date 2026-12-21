@@ -24,6 +24,8 @@ const checks = [
   ["Media upload persists private D1 asset metadata and checksum", api.includes("INSERT INTO media_assets") && api.includes("crypto.subtle.digest(\"SHA-256\"") && api.includes("await env.RIRI_MEDIA.delete(key)")],
   ["Media upload enforces streaming size limit", api.includes("readBodyLimited(request, maxBytes)") && api.includes("reader.cancel(\"Upload exceeds size limit\")")],
   ["Dashboard project form", dashboard.includes('id="projectForm"') && dashboard.includes('api("/api/projects"')],
+  ["Dashboard media library upload and listing controls", dashboard.includes('id="uploadMediaBtn"') && dashboard.includes('id="loadMediaBtn"') && dashboard.includes('fetch(base+"/api/media"')],
+  ["Dashboard media asset selection feeds Audio Studio", dashboard.includes('data-use-media-asset') && dashboard.includes('byId("audioTrackAsset").value=assetId')],
   ["Dashboard task form", dashboard.includes('id="taskForm"') && dashboard.includes('api("/api/tasks"')],
   ["Dashboard approval form", dashboard.includes('id="approvalForm"') && dashboard.includes('api("/api/approvals"')],
   ["Dashboard approval decision controls", dashboard.includes('data-decision="approved"')],
