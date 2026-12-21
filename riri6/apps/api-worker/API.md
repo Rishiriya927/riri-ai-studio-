@@ -19,7 +19,7 @@ All API routes except `GET /health` require:
 
 ## Business HQ development preview
 
-`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals and audit-log read endpoints. Client and channel records are API-only; dashboard screens are not implemented yet. It includes forms to create projects, queue agent task records and request owner approval. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
+`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals, audit-log, CRM clients and social channels endpoints. It includes forms to create projects, add CRM leads, register social channels, queue agent task records and request owner approval. Client and channel lists refresh from the API after creation. New social channels remain disconnected; OAuth and publishing are not implemented. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
 
 ## Important limitations
 
