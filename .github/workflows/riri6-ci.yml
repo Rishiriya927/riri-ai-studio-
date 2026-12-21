@@ -35,6 +35,16 @@ jobs:
         run: npm run check && npm test
       - name: Build staging Worker bundle (dry run only)
         run: npm run worker:deploy:staging -- --dry-run --outdir .wrangler/staging-build
+      - name: Deploy staging Worker (manual dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not configured; staging deployment skipped."
+            exit 0
+          fi
+          npx wrangler deploy --config apps/api-worker/wrangler.jsonc --env staging
       - name: Upload staging Worker build artifact
         uses: actions/upload-artifact@v4
         with:
