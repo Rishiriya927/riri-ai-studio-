@@ -223,6 +223,33 @@ export default {
         return json({ok:true,selection:{id,projectId,language,gender,voiceLabel:label,provider,providerVoiceId}},200,origin);
       }
 
+      if (request.method === "POST" && url.pathname === "/api/audio-generation/preflight") {
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId, 128);
+        const language = textField(body?.language, 8);
+        const textValue = textField(body?.text, 10000);
+        if (!projectId || !language || !new Set(["en", "hi"]).has(language) || !textValue) {
+          return json({ ok: false, error: "projectId, language (en/hi) and non-empty text (up to 10000 characters) are required" }, 400, origin);
+        }
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+        if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        const voice = await env.RIRI_DB!.prepare("SELECT voice_gender, voice_label, provider, provider_voice_id FROM audio_voice_selections WHERE project_id=? AND language=?").bind(projectId, language).first<{ voice_gender: string; voice_label: string; provider: string; provider_voice_id: string | null }>();
+        if (!voice) return json({ ok: false, error: "Save a voice selection for this project and language before requesting speech" }, 409, origin);
+        const providerConfigured = Boolean(voice.provider && voice.provider !== "manual" && voice.provider_voice_id);
+        return json({
+          ok: true,
+          preflight: {
+            projectId,
+            language,
+            voice: { gender: voice.voice_gender, label: voice.voice_label, provider: voice.provider, providerVoiceIdConfigured: Boolean(voice.provider_voice_id) },
+            canGenerate: false,
+            execution: "not_connected",
+            reason: providerConfigured ? "The selected provider adapter is not connected to RiRi 6.0 yet." : "A non-manual provider and provider voice ID are required before generation can be connected.",
+            textCharacters: textValue.length
+          }
+        }, 200, origin);
+      }
+
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/movie-timelines") {
         if (request.method === "GET") {
           const id = textField(url.searchParams.get("id"), 128);
