@@ -81,6 +81,31 @@ export default {
     if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
 
     try {
+      if (request.method === "POST" && url.pathname === "/api/media") {
+        if (!env.RIRI_MEDIA) return json({ ok: false, error: "Media storage is not configured" }, 503, origin);
+        const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+        const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg"]);
+        if (!allowedTypes.has(contentType)) return json({ ok: false, error: "Unsupported media type" }, 415, origin);
+        const declaredLength = Number(request.headers.get("content-length") ?? "0");
+        const maxBytes = 20 * 1024 * 1024;
+        if (!request.body || !Number.isFinite(declaredLength) || declaredLength <= 0 || declaredLength > maxBytes) {
+          return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+        }
+        const bytes = await request.arrayBuffer();
+        if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+        const extensionByType: Record<string, string> = {
+          "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+          "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/wav": "wav",
+          "audio/mp4": "m4a", "audio/ogg": "ogg"
+        };
+        const key = "uploads/" + new Date().toISOString().slice(0, 10) + "/" + crypto.randomUUID() + "." + extensionByType[contentType];
+        await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token" } });
+        await env.RIRI_DB.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "media.uploaded", "r2_object", key, JSON.stringify({ contentType, sizeBytes: bytes.byteLength })).run();
+        return json({ ok: true, objectKey: key, contentType, sizeBytes: bytes.byteLength }, 201, origin);
+      }
+
       if (request.method === "GET" && url.pathname === "/api/owner/summary") {
         const result = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM projects").first<{ total: number }>();
         const tasks = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM agent_tasks").first<{ total: number }>();
