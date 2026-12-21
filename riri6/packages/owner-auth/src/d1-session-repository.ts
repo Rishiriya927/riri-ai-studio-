@@ -1,12 +1,34 @@
 import type { D1DatabaseLike } from "../../finance-ledger/src/d1-repository";
 import type { OwnerSession, SessionRepository } from "./session";
+import type { SessionCreationRepository } from "./session-issuer";
 
 interface SessionRow {
   id: string; owner_id: string; token_digest: string; created_at: number;
   expires_at: number; revoked_at: number | null; mfa_verified: number;
 }
-export class D1OwnerSessionRepository implements SessionRepository {
+export class D1OwnerSessionRepository implements SessionRepository, SessionCreationRepository {
   constructor(private readonly db: D1DatabaseLike) {}
+  async create(session: OwnerSession): Promise<void> {
+    if (!session || typeof session !== "object") throw new Error("Owner session is required");
+    if (typeof session.id !== "string" || !session.id.trim()) throw new Error("Session id is required");
+    if (typeof session.ownerId !== "string" || !session.ownerId.trim()) throw new Error("Owner id is required");
+    if (typeof session.tokenDigest !== "string" || !/^[a-f0-9]{64}$/.test(session.tokenDigest)) {
+      throw new Error("Invalid session token digest");
+    }
+    if (!Number.isFinite(session.createdAt) || !Number.isFinite(session.expiresAt) ||
+        session.createdAt < 0 || session.expiresAt <= session.createdAt) {
+      throw new Error("Invalid owner session timestamps");
+    }
+    if (session.revokedAt !== undefined || typeof session.mfaVerified !== "boolean") {
+      throw new Error("Invalid new owner session state");
+    }
+    const result = await this.db.prepare(
+      "INSERT INTO owner_sessions (id, owner_id, token_digest, created_at, expires_at, revoked_at, mfa_verified) VALUES (?, ?, ?, ?, ?, NULL, ?)"
+    ).bind(session.id, session.ownerId.trim(), session.tokenDigest, session.createdAt, session.expiresAt, session.mfaVerified ? 1 : 0).run();
+    if (!result.success || (result.meta?.changes ?? 0) !== 1) {
+      throw new Error("Owner session creation failed");
+    }
+  }
   async getByDigest(tokenDigest: string): Promise<OwnerSession | null> {
     if (typeof tokenDigest !== "string" || !/^[a-f0-9]{64}$/.test(tokenDigest)) {
       throw new Error("Invalid session token digest");
