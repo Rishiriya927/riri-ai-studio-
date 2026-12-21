@@ -159,8 +159,8 @@ export default {
         }
         const id = crypto.randomUUID();
         await env.RIRI_DB.prepare(
-          "INSERT INTO approvals (id, task_id, action_kind, reason) VALUES (?, ?, ?, ?)"
-        ).bind(id, taskId, actionKind, reason).run();
+          "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))"
+        ).bind(id, actionKind, reason.slice(0, 120), reason, taskId, actionKind, reason).run();
         await env.RIRI_DB.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId })).run();
