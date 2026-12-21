@@ -82,7 +82,7 @@ class MemoryD1 {
           if (row) row.status = values[0];
           return { meta: { changes: row ? 1 : 0 } };
         } else if (sql.includes("INSERT INTO audio_voice_selections")) {
-          const row={id:values[0],project_id:values[1],language:values[2],voice_gender:values[3],voice_label:values[4],provider:values[5],provider_voice_id:values[6]}; const old=db.audioVoiceSelections.find(x=>x.project_id===row.project_id&&x.language===row.language); if(old) Object.assign(old,row); else db.audioVoiceSelections.push(row);
+          const row={id:values[0],project_id:values[1],language:values[2],voice_gender:values[3],age_category:values[4],voice_label:values[5],provider:values[6],provider_voice_id:values[7]}; const old=db.audioVoiceSelections.find(x=>x.project_id===row.project_id&&x.language===row.language); if(old) Object.assign(old,row); else db.audioVoiceSelections.push(row);
         } else if (sql.includes("INSERT INTO movie_timelines")) {
           const row={id:values[0],project_id:values[1],duration_ms:values[2]}; const old=db.movieTimelines.find(x=>x.id===row.id); if(old) Object.assign(old,row); else db.movieTimelines.push(row);
         } else if (sql.includes("DELETE FROM movie_timeline_tracks")) {
