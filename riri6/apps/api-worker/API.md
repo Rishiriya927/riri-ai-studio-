@@ -7,6 +7,7 @@ All API routes except `GET /health` require:
 
 - `GET /health` — minimal service health and R2 binding status.
 - `GET /api/owner/summary` — project, task and pending approval counts.
+- `GET /api/agents` — registered development agent catalog and explicit execution readiness state.
 - `GET/POST /api/clients` — list/create CRM client leads; POST accepts name, optional validated email, company and source.\n- `GET/POST /api/channels` — list/register YouTube, Instagram, Facebook or other channel records. New records remain disconnected; OAuth and publishing are not implemented.\n- `GET /api/projects` — latest 100 projects.
 - `POST /api/projects` — create a project. JSON: `{"name":"Baxter Adventure Series","description":"..."}`.
 - `GET /api/tasks` — latest 100 agent task records.
@@ -19,11 +20,11 @@ All API routes except `GET /health` require:
 
 ## Business HQ development preview
 
-`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals, audit-log, CRM clients and social channels endpoints. It includes forms to create projects, add CRM leads, register social channels, queue agent task records and request owner approval. Client and channel lists refresh from the API after creation. New social channels remain disconnected; OAuth and publishing are not implemented. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
+`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals, audit-log, CRM clients and social channels endpoints. It includes forms to create projects, add CRM leads, register social channels, queue agent task records and request owner approval. The registered AI agent catalog is displayed from `GET /api/agents`. Client and channel lists refresh from the API after creation. New social channels remain disconnected; OAuth and publishing are not implemented. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
 
 ## Important limitations
 
-The task endpoint records a queued task only; it does not yet dispatch an agent. Approval decisions use a temporary bearer-token gate and are not yet backed by finished owner login/session/MFA. This dashboard is a development preview, not a production owner console.
+The task endpoint records a queued task only; it does not yet dispatch an agent. The current agent catalog is informational and marks execution as not connected; it is not a live autonomous workflow engine. Approval decisions use a temporary bearer-token gate and are not yet backed by finished owner login/session/MFA. This dashboard is a development preview, not a production owner console.
 
 ## Database migration note
 
