@@ -87,3 +87,6 @@ These packages are implementation foundations, not a completed integrated produc
 - `database/migrations/0005_movie_studio.sql` adds story-project, character, scene, movie-timeline and timeline-track tables. It depends on the earlier RiRi 6.0 migrations, including media asset metadata.
 - `packages/movie-studio/src/d1-timeline-repository.ts` validates timeline duration, track timing, language, gain and unique track IDs, then saves timeline metadata and its track set in one D1 batch. Reads map stored tracks back into the Movie Studio timeline model.
 - Timeline persistence tests use a mocked D1 batch interface. The API routes and visual Movie Editor are not yet connected to this repository; migration 0005 has not been applied to Cloudflare.
+
+- `packages/movie-studio/src/d1-story-repository.ts` adds batched D1 persistence for story projects, character profiles and ordered scenes. It validates unique character IDs, unique positive scene sequence numbers, and JSON object payloads. It loads characters and scenes with the story project.
+- `tests/story-project-d1.test.mjs` covers story validation and mocked batch save/load. This repository is not yet exposed through Worker API routes or wired to the Business HQ dashboard.
