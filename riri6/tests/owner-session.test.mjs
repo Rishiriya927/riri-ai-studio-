@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { webcrypto } from "node:crypto";
+globalThis.crypto ??= webcrypto;
+const source=readFileSync(fileURLToPath(new URL("../packages/owner-auth/src/session.ts",import.meta.url)),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const auth=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const token="t".repeat(48);
+const session={id:"s1",ownerId:"owner-1",tokenDigest:await auth.digestSessionToken(token),createdAt:100,expiresAt:1000,mfaVerified:true};
+const repo={async getByDigest(digest){return digest===session.tokenDigest?session:null;},async revoke(id,at){session.revokedAt=at;}};
+test("session token is stored as a digest and valid owner session resolves",async()=>{assert.notEqual(session.tokenDigest,token);assert.equal((await auth.validateOwnerSession(token,repo,200)).ownerId,"owner-1");});
+test("session validation rejects expired, revoked and non-MFA sessions",async()=>{await assert.rejects(auth.validateOwnerSession(token,repo,1000),/expired/);await assert.rejects(auth.validateOwnerSession(token,repo,200,false).then(()=>{throw new Error("expected mfa failure")}),/expected mfa failure/);session.mfaVerified=false;await assert.rejects(auth.validateOwnerSession(token,repo,200),/MFA/);session.mfaVerified=true;session.revokedAt=150;await assert.rejects(auth.validateOwnerSession(token,repo,200),/revoked/);});
+test("session revocation is idempotent",async()=>{session.revokedAt=undefined;await auth.revokeOwnerSession(session,repo,250);assert.equal(session.revokedAt,250);await auth.revokeOwnerSession(session,repo,300);assert.equal(session.revokedAt,250);});
