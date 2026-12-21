@@ -120,8 +120,14 @@ export default {
         const body = await readJson(request);
         const objective = textField(body?.objective, 2000);
         const agentId = textField(body?.agentId, 100);
-        const projectId = typeof body?.projectId === "string" ? body.projectId : null;
+        const projectId = typeof body?.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : null;
         if (!objective || !agentId) return json({ ok: false, error: "Objective and agentId are required" }, 400, origin);
+        if (projectId) {
+          const project = await env.RIRI_DB.prepare(
+            "SELECT id FROM projects WHERE id = ?"
+          ).bind(projectId).first<{ id: string }>();
+          if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        }
         const id = crypto.randomUUID();
         await env.RIRI_DB.prepare(
           "INSERT INTO agent_tasks (id, project_id, agent_id, objective) VALUES (?, ?, ?, ?)"
