@@ -124,7 +124,33 @@ test("API blocks unapproved browser origins and allows configured origin", async
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://hq.example.test");
 });
 
-test("JSON API endpoints reject missing or non-JSON content types", async () => {\n  const { call, auth, db } = setup();\n  const missing = await call("/api/projects", { method: "POST", headers: auth, body: JSON.stringify({ name: "No content type" }) });\n  const wrong = await call("/api/projects", { method: "POST", headers: { ...auth, "content-type": "text/plain" }, body: JSON.stringify({ name: "Wrong content type" }) });\n  assert.equal(missing.status, 415);\n  assert.equal(wrong.status, 415);\n  assert.equal(db.projects.length, 0);\n});\n\ntest("project creation is persisted and appears in list and summary", async () => {
+test("JSON API endpoints reject missing or non-JSON content types", async () => {
+  const { call, auth, db } = setup();
+  const missing = await call("/api/projects", { method: "POST", headers: auth, body: JSON.stringify({ name: "No content type" }) });
+  const wrong = await call("/api/projects", { method: "POST", headers: { ...auth, "content-type": "text/plain" }, body: JSON.stringify({ name: "Wrong content type" }) });
+  assert.equal(missing.status, 415);
+  assert.equal(wrong.status, 415);
+  assert.equal(db.projects.length, 0);
+});
+
+test("JSON API rejects invalid and oversized declared Content-Length", async () => {
+  const { call, auth, db } = setup();
+  const invalid = await call("/api/projects", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json", "content-length": "not-a-number" },
+    body: JSON.stringify({ name: "Invalid length" })
+  });
+  const oversized = await call("/api/projects", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json", "content-length": String(70 * 1024) },
+    body: JSON.stringify({ name: "Oversized declared length" })
+  });
+  assert.equal(invalid.status, 400);
+  assert.equal(oversized.status, 400);
+  assert.equal(db.projects.length, 0);
+});
+
+test("project creation is persisted and appears in list and summary", async () => {
   const { call, auth } = setup();
   const created = await call("/api/projects", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
