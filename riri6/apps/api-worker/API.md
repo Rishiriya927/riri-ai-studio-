@@ -11,10 +11,12 @@ All API routes except `GET /health` require:
 - `POST /api/projects` — create a project. JSON: `{"name":"Baxter Adventure Series","description":"..." }`.
 - `GET /api/tasks` — latest 100 agent tasks.
 - `POST /api/tasks` — queue a task record. JSON: `{"agentId":"project-planner","objective":"Plan the next episode","projectId":null}`.
+- `GET /api/approvals` — latest 100 approval records.
+- `POST /api/approvals/:id/decision` — decide one pending approval. JSON: `{"decision":"approved"}` or `{"decision":"rejected"}`. A decision is accepted only while the record is pending; the result is written to the audit log.
 
 ## Important limitations
 
-The task endpoint records a queued task only; it does not yet dispatch the agent. Approval records are schema foundations and no approval decision endpoint is exposed. The static Business HQ is not yet wired to this API. The bearer token is a temporary single-owner development gate, not a finished login/session/MFA system.
+The task endpoint records a queued task only; it does not yet dispatch the agent. Approval decisions are currently made through the temporary bearer-token gate and are not yet backed by finished owner login/session/MFA or a dashboard approval UI. The static Business HQ is not yet wired to this API.
 
 ## Before any deployment
 
