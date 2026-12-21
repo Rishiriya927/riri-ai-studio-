@@ -52,7 +52,8 @@ export class D1MovieTimelineRepository{
     text(id,"Timeline id");
     const row=await this.db.prepare("SELECT id,project_id,duration_ms FROM movie_timelines WHERE id=?").bind(id).first<{id:string;project_id:string;duration_ms:number}>();
     if(!row)return null;
-    const tracks=await this.db.prepare("SELECT id,kind,language,asset_id,start_ms,duration_ms,gain_millidb,muted FROM movie_timeline_tracks WHERE timeline_id=? ORDER BY start_ms,id").bind(id).all<PersistedTimelineTrack & {asset_id:string;start_ms:number;duration_ms:number;gain_millidb:number;muted:number;kind:TimelineTrackKind}>();
+    interface TimelineTrackRow {id:string;kind:TimelineTrackKind;language:string;asset_id:string;start_ms:number;duration_ms:number;gain_millidb:number;muted:number;}
+    const tracks=await this.db.prepare("SELECT id,kind,language,asset_id,start_ms,duration_ms,gain_millidb,muted FROM movie_timeline_tracks WHERE timeline_id=? ORDER BY start_ms,id").bind(id).all<TimelineTrackRow>();
     if(!tracks.success)throw new Error("Movie timeline tracks could not be loaded");
     return {id:row.id,projectId:row.project_id,durationMs:row.duration_ms,tracks:(tracks.results??[]).map(x=>({id:x.id,kind:x.kind,language:x.language,assetId:x.asset_id,startMs:x.start_ms,durationMs:x.duration_ms,gainMilliDb:x.gain_millidb,muted:x.muted===1}))};
   }
