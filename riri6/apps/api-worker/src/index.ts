@@ -42,6 +42,34 @@ async function readJson(request: Request): Promise<JsonRecord | null> {
   }
 }
 
+async function readBodyLimited(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Upload exceeds size limit");
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
 function textField(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -86,13 +114,16 @@ export default {
         const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
         const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg"]);
         if (!allowedTypes.has(contentType)) return json({ ok: false, error: "Unsupported media type" }, 415, origin);
-        const declaredLength = Number(request.headers.get("content-length") ?? "0");
+        const declaredLengthHeader = request.headers.get("content-length");
         const maxBytes = 20 * 1024 * 1024;
-        if (!request.body || !Number.isFinite(declaredLength) || declaredLength <= 0 || declaredLength > maxBytes) {
-          return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+        if (declaredLengthHeader !== null) {
+          const declaredLength = Number(declaredLengthHeader);
+          if (!Number.isSafeInteger(declaredLength) || declaredLength <= 0 || declaredLength > maxBytes) {
+            return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+          }
         }
-        const bytes = await request.arrayBuffer();
-        if (bytes.byteLength === 0 || bytes.byteLength > maxBytes) return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+        const bytes = await readBodyLimited(request, maxBytes);
+        if (!bytes || bytes.byteLength === 0) return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
         const extensionByType: Record<string, string> = {
           "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
           "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/wav": "wav",
