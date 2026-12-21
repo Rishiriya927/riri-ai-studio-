@@ -16,6 +16,7 @@ class MemoryD1 {
   projects = [];
   tasks = [];
   approvals = [];
+  speechApprovalConsumptions = [];
   clients = [];
   channels = [];
   auditLogs = [];
@@ -82,6 +83,10 @@ class MemoryD1 {
           const row = db.approvals.find(x => x.id === values[2] && x.status === "pending");
           if (row) row.status = values[0];
           return { meta: { changes: row ? 1 : 0 } };
+        } else if (sql.includes("INSERT OR IGNORE INTO speech_approval_consumptions")) {
+          const exists=db.speechApprovalConsumptions.some(x=>x.request_id===values[0]);
+          if(!exists) db.speechApprovalConsumptions.push({request_id:values[0],request_fingerprint:values[1],approved_by:values[2],approved_at:values[3],expires_at:values[4],max_cost_minor:values[5],currency:values[6],consumed_at:values[7]});
+          return {success:true,meta:{changes:exists?0:1}};
         } else if (sql.includes("INSERT INTO audio_voice_selections")) {
           const row={id:values[0],project_id:values[1],language:values[2],voice_gender:values[3],age_category:values[4],voice_label:values[5],provider:values[6],provider_voice_id:values[7]}; const old=db.audioVoiceSelections.find(x=>x.project_id===row.project_id&&x.language===row.language); if(old) Object.assign(old,row); else db.audioVoiceSelections.push(row);
         } else if (sql.includes("INSERT INTO movie_timelines")) {
@@ -523,4 +528,25 @@ test("malformed JSON returns a validation error without writing a project", asyn
   });
   assert.equal(response.status, 400);
   assert.equal(db.projects.length, 0);
+});
+
+test("speech approval consumption persists once in D1 and rejects replay", async()=>{
+ const {call,auth,db}=setup();
+ const payload={requestId:"speech-approval-1",requestFingerprint:"fingerprint-123",approvedBy:"owner",approvedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString(),maxCostMinor:80,estimatedCostMinor:60,requestMaxCostMinor:100,currency:"USD"};
+ const first=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(payload)});
+ assert.equal(first.status,200);
+ assert.equal((await first.json()).consumed,true);
+ assert.equal(db.speechApprovalConsumptions.length,1);
+ const replay=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(payload)});
+ assert.equal(replay.status,409);
+ assert.match((await replay.json()).error,/already been consumed/);
+});
+test("speech approval consumption rejects expired and over-budget approvals",async()=>{
+ const {call,auth,db}=setup();
+ const base={requestId:"speech-approval-expired",requestFingerprint:"fingerprint-123",approvedBy:"owner",approvedAt:new Date(Date.now()-120000).toISOString(),expiresAt:new Date(Date.now()-60000).toISOString(),maxCostMinor:80,estimatedCostMinor:60,requestMaxCostMinor:100,currency:"USD"};
+ const expired=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(base)});
+ assert.equal(expired.status,409);
+ const over=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({...base,requestId:"speech-approval-over",expiresAt:new Date(Date.now()+60000).toISOString(),estimatedCostMinor:81})});
+ assert.equal(over.status,409);
+ assert.equal(db.speechApprovalConsumptions.length,0);
 });
