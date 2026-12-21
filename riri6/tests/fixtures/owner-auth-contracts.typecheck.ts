@@ -38,14 +38,14 @@ void credentials;
 void mfa;
 
 // The contracts require async server-side implementations and typed results.
-// @ts-expect-error a synchronous credential verifier is not compliant
 const syncCredentials: OwnerCredentialVerifier = {
+  // @ts-expect-error a synchronous credential verifier is not compliant
   verify() { return { ok: true, ownerId: "owner" }; },
 };
 
-// @ts-expect-error MFA verification must return the trusted result union
 const invalidMfa: OwnerMfaVerifier = {
   async begin() { return { id: "x", ownerId: "o", attemptId: "a", expiresAt: 1 }; },
+  // @ts-expect-error MFA verification must return the trusted result union
   async verify() { return { ok: true, ownerId: "o", challengeId: "x", mfaVerified: true }; },
 };
 
