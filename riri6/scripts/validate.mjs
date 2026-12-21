@@ -18,6 +18,7 @@ const checks = [
   ["Approval decision route", api.includes('/decision$/i')],
   ["Audit log route", api.includes('url.pathname === "/api/audit-logs"')],
   ["Media upload route", api.includes('url.pathname === "/api/media"')],
+  ["Media upload enforces streaming size limit", api.includes("readBodyLimited(request, maxBytes)") && api.includes("reader.cancel(\"Upload exceeds size limit\")")],
   ["Dashboard project form", dashboard.includes('id="projectForm"') && dashboard.includes('api("/api/projects"')],
   ["Dashboard task form", dashboard.includes('id="taskForm"') && dashboard.includes('api("/api/tasks"')],
   ["Dashboard approval form", dashboard.includes('id="approvalForm"') && dashboard.includes('api("/api/approvals"')],
