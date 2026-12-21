@@ -162,7 +162,9 @@ export default {
           if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
         }
         const key = "uploads/" + new Date().toISOString().slice(0, 10) + "/" + crypto.randomUUID() + "." + extensionByType[contentType];
-        const digestInput = new Uint8Array(bytes.byteLength);\n        digestInput.set(bytes);\n        const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", digestInput.buffer))).map(value => value.toString(16).padStart(2, "0")).join("");
+        const digestInput = new Uint8Array(bytes.byteLength);
+        digestInput.set(bytes);
+        const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", digestInput.buffer))).map(value => value.toString(16).padStart(2, "0")).join("");
         const assetId = crypto.randomUUID();
         const mediaType = contentType.startsWith("image/") ? "image" : contentType.startsWith("video/") ? "video" : "audio";
         await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token", assetId, checksumSha256: checksum } });
