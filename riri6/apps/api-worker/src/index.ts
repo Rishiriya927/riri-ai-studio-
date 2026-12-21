@@ -1,4 +1,3 @@
-import type { StoryDatabase, StoryProjectRecord } from "../../../packages/movie-studio/src/d1-story-repository";
 export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
@@ -199,12 +198,17 @@ export default {
       }
 
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/story-projects") {
-        const { D1StoryProjectRepository } = await import("../../../packages/movie-studio/src/d1-story-repository");
-        const storyRepository = new D1StoryProjectRepository(env.RIRI_DB as unknown as StoryDatabase);
         if (request.method === "GET") {
           const projectId = textField(url.searchParams.get("projectId"), 128);
           if (!projectId) return json({ ok: false, error: "projectId query parameter is required" }, 400, origin);
-          const story = await storyRepository.getByProject(projectId);
+          const storyRow = await env.RIRI_DB.prepare("SELECT id,project_id,title,logline,language,target_audience FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string;project_id:string;title:string;logline:string;language:string;target_audience:string}>();
+          if (!storyRow) return json({ ok: false, error: "Story project not found" }, 404, origin);
+          const characterRows = await env.RIRI_DB.prepare("SELECT id,name,species,role,profile_json FROM story_characters WHERE story_project_id=? ORDER BY created_at,id").bind(storyRow.id).all<{id:string;name:string;species:string;role:string;profile_json:string}>();
+          const sceneRows = await env.RIRI_DB.prepare("SELECT id,sequence,scene_json FROM story_scenes WHERE story_project_id=? ORDER BY sequence").bind(storyRow.id).all<{id:string;sequence:number;scene_json:string}>();
+          if (!characterRows.success || !sceneRows.success) throw new Error("Story children could not be loaded");
+          const story = { id: storyRow.id, projectId: storyRow.project_id, title: storyRow.title, logline: storyRow.logline, language: storyRow.language, targetAudience: storyRow.target_audience,
+            characters: (characterRows.results ?? []).map(item => ({ id:item.id, name:item.name, species:item.species, role:item.role, profileJson:item.profile_json })),
+            scenes: (sceneRows.results ?? []).map(item => ({ id:item.id, sequence:item.sequence, sceneJson:item.scene_json })) };
           return story ? json({ ok: true, story }, 200, origin) : json({ ok: false, error: "Story project not found" }, 404, origin);
         }
         const body = await readJson(request);
@@ -237,12 +241,36 @@ export default {
           if (!id || !Number.isSafeInteger(sequence) || !scene) throw new Error("Each scene needs id, positive sequence and scene object");
           return { id, sequence: sequence as number, sceneJson: JSON.stringify(scene) };
         });
-        const existing = await storyRepository.getByProject(projectId);
-        const story: StoryProjectRecord = {
-          id: textField(body?.id, 128) ?? existing?.id ?? crypto.randomUUID(),
-          projectId, title, logline, language, targetAudience, characters, scenes
-        };
-        await storyRepository.save(story);
+        const existing = await env.RIRI_DB.prepare("SELECT id FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string}>();
+        const storyId = textField(body?.id, 128) ?? existing?.id ?? crypto.randomUUID();
+        if (existing && existing.id !== storyId) return json({ok:false,error:"Project already has a different story project id"},409,origin);
+        const existingId = await env.RIRI_DB.prepare("SELECT project_id FROM story_projects WHERE id=?").bind(storyId).first<{project_id:string}>();
+        if (existingId && existingId.project_id !== projectId) return json({ok:false,error:"Story project id belongs to a different project"},409,origin);
+        const characterIds = new Set<string>();
+        for (const character of characters) {
+          if (characterIds.has(character.id)) return json({ok:false,error:"Character ids must be unique"},400,origin);
+          characterIds.add(character.id);
+          try { const profile=JSON.parse(character.profileJson); if (!profile || typeof profile!=="object" || Array.isArray(profile)) throw new Error(); }
+          catch { return json({ok:false,error:"Character profile must be a JSON object"},400,origin); }
+        }
+        const sceneIds = new Set<string>(), sceneSequences = new Set<number>();
+        for (const scene of scenes) {
+          if (!Number.isSafeInteger(scene.sequence) || scene.sequence < 1 || sceneIds.has(scene.id) || sceneSequences.has(scene.sequence)) return json({ok:false,error:"Scene IDs and positive sequence numbers must be unique"},400,origin);
+          sceneIds.add(scene.id); sceneSequences.add(scene.sequence);
+          try { const data=JSON.parse(scene.sceneJson); if (!data || typeof data!=="object" || Array.isArray(data)) throw new Error(); }
+          catch { return json({ok:false,error:"Scene data must be a JSON object"},400,origin); }
+        }
+        const story = { id:storyId, projectId, title, logline, language, targetAudience, characters, scenes };
+        const updatedAt = new Date().toISOString();
+        const statements = [
+          env.RIRI_DB.prepare("INSERT INTO story_projects (id,project_id,title,logline,language,target_audience,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,logline=excluded.logline,language=excluded.language,target_audience=excluded.target_audience,updated_at=excluded.updated_at WHERE story_projects.project_id=excluded.project_id").bind(storyId,projectId,title,logline,language,targetAudience,updatedAt),
+          env.RIRI_DB.prepare("DELETE FROM story_characters WHERE story_project_id=?").bind(storyId),
+          env.RIRI_DB.prepare("DELETE FROM story_scenes WHERE story_project_id=?").bind(storyId),
+          ...characters.map(character => env.RIRI_DB.prepare("INSERT INTO story_characters (id,story_project_id,name,species,role,profile_json) VALUES (?,?,?,?,?,?)").bind(character.id,storyId,character.name,character.species,character.role,character.profileJson)),
+          ...scenes.map(scene => env.RIRI_DB.prepare("INSERT INTO story_scenes (id,story_project_id,sequence,scene_json,updated_at) VALUES (?,?,?,?,?)").bind(scene.id,storyId,scene.sequence,scene.sceneJson,updatedAt))
+        ];
+        const batchResult = await env.RIRI_DB.batch(statements);
+        if (batchResult.length !== statements.length || batchResult.some(result => !result.success)) throw new Error("Story project batch save failed");
         await env.RIRI_DB.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "story_project.saved", "story_project", story.id, JSON.stringify({ projectId, characterCount: characters.length, sceneCount: scenes.length })).run();
