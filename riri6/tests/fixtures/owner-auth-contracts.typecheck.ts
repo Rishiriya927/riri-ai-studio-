@@ -46,7 +46,7 @@ const syncCredentials: OwnerCredentialVerifier = {
 const invalidMfa: OwnerMfaVerifier = {
   async begin() { return { id: "x", ownerId: "o", attemptId: "a", expiresAt: 1 }; },
   // @ts-expect-error MFA verification must return the trusted result union
-  async verify() { return { ok: true, ownerId: "o", challengeId: "x", mfaVerified: true }; },
+  async verify() { return { ok: true, ownerId: "o" }; },
 };
 
 void syncCredentials;
