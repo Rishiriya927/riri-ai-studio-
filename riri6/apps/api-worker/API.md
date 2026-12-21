@@ -80,3 +80,6 @@ These packages are implementation foundations, not a completed integrated produc
 
 - `packages/workflow-engine/src/d1-run-repository.ts` adds D1 workflow-run creation with idempotency-key deduplication and compare-and-set status transitions. It relies on `workflow_runs` from migration 0003. It is a persistence adapter, not yet wired to the API task route or a Cloudflare Queue/Workflow dispatcher.
 - Mocked tests cover duplicate creation, allowed/blocked transitions, stale concurrent updates and JSON validation. Real D1 concurrency and retry behavior still require staging verification.
+
+- `packages/media-assets/src/d1-repository.ts` adds metadata-only D1 persistence for private R2 assets: create, get by ID, and bounded project listing. It validates 20 MB metadata size, SHA-256 format, language code, visibility and JSON metadata. It does not upload bytes, generate signed URLs, or expose public URLs; those remain separate API/storage integration work.
+- Media repository tests use a mocked D1 adapter and do not verify actual R2/D1 behavior.
