@@ -42,7 +42,8 @@ class MemoryD1 {
         if (sql.includes("FROM agent_tasks ORDER BY")) return { results: [...db.tasks] };
         if (sql.includes("FROM approvals ORDER BY")) return { results: [...db.approvals] };
         if (sql.includes("FROM clients ORDER BY")) return { results: [...db.clients] };
-        if (sql.includes("FROM channels ORDER BY")) return { results: [...db.channels] };\n        if (sql.includes("FROM clients ORDER BY")) return { results: [...db.clients] };\n        if (sql.includes("FROM channels ORDER BY")) return { results: [...db.channels] };
+        if (sql.includes("FROM clients ORDER BY")) return { results: [...db.clients] };
+        if (sql.includes("FROM channels ORDER BY")) return { results: [...db.channels] };
         if (sql.includes("FROM audit_logs ORDER BY")) return { results: [...db.auditLogs] };
         return { results: [] };
       },
