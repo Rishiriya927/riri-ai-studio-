@@ -1,4 +1,4 @@
-name: RiRi 6.0 CI
+name: RiRi 6.0 CI and Staging Build
 
 on:
   push:
@@ -11,12 +11,13 @@ on:
     paths:
       - "riri6/**"
       - ".github/workflows/riri6-ci.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  typecheck:
+  validate-and-build-staging:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -29,6 +30,15 @@ jobs:
         with:
           node-version: 22
       - name: Install dependencies
-        run: npm install
-      - name: RiRi 6 checks and API integration tests
+        run: npm install --no-audit --no-fund
+      - name: Typecheck, validate and test
         run: npm run check && npm test
+      - name: Build staging Worker bundle (dry run only)
+        run: npm run worker:deploy:staging -- --dry-run --outdir .wrangler/staging-build
+      - name: Upload staging Worker build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: riri6-staging-worker-bundle
+          path: riri6/.wrangler/staging-build/**
+          if-no-files-found: error
+          retention-days: 7
