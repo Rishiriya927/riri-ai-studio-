@@ -93,6 +93,27 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
 <div class="muted">Add English and Hindi dialogue/narration as separate tracks. Adding a track updates the Movie Editor track JSON below. The referenced media asset must already exist in the same project; this builder does not generate or upload audio.</div>
 </section>
 <section class="panel">
+<h2 class="section-title" style="margin-top:0">Voice Selection · Owner Choice</h2>
+<div class="fields" style="grid-template-columns:2fr auto">
+<div><label for="voiceProjectId">Existing project ID</label><input id="voiceProjectId" maxlength="128" placeholder="Paste project ID from Projects"></div>
+<div><button type="button" class="secondary" id="loadVoicesBtn">Load saved voices</button></div>
+</div>
+<form id="voiceForm">
+<div class="fields" style="grid-template-columns:1fr 1fr 2fr">
+<div><label for="voiceLanguage">Language</label><select id="voiceLanguage"><option value="en">English</option><option value="hi">Hindi</option></select></div>
+<div><label for="voiceGender">Voice preference</label><select id="voiceGender"><option value="female">Female</option><option value="male">Male</option></select></div>
+<div><label for="voiceLabel">Voice name / label</label><input id="voiceLabel" maxlength="120" required placeholder="My selected narrator voice"></div>
+</div>
+<div class="fields" style="grid-template-columns:1fr 2fr auto;margin-top:10px">
+<div><label for="voiceProvider">Provider</label><input id="voiceProvider" maxlength="60" value="manual"></div>
+<div><label for="providerVoiceId">Provider voice ID (optional)</label><input id="providerVoiceId" maxlength="180" placeholder="Voice ID from your chosen provider"></div>
+<div><button type="submit">Save voice choice</button></div>
+</div>
+</form>
+<div id="savedVoices" class="list" style="margin-top:12px"><div class="item muted">No saved voice selections loaded.</div></div>
+<div class="muted">English and Hindi voice choices are saved separately per project. You choose male/female and voice label; actual speech generation is not connected yet.</div>
+</section>
+<section class="panel">
 <h2 class="section-title" style="margin-top:0">Add CRM client</h2>
 <form id="clientForm" class="fields" style="grid-template-columns:1fr 1fr 1fr auto">
 <div><label for="clientName">Client name</label><input id="clientName" maxlength="160" required placeholder="Client / contact name"></div>
@@ -235,6 +256,29 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
    const remove=event.target.closest("button[data-remove-audio-track]");
    if(!remove) return;
    audioTracks.splice(Number(remove.dataset.removeAudioTrack),1); renderAudioTracks(); message("Track removed from the unsaved draft. Save timeline to persist changes.");
+ });
+ function renderSavedVoices(rows) {
+   renderList("savedVoices",rows,voice=>'<div class="item"><strong>'+esc(voice.language.toUpperCase())+' · '+esc(voice.voice_gender)+' voice</strong><small>'+esc(voice.voice_label)+' · '+esc(voice.provider)+' · '+esc(voice.provider_voice_id||"No provider voice ID")+'</small></div>',"No voice choices saved for this project.");
+ }
+ byId("voiceForm").addEventListener("submit",async event=>{
+   event.preventDefault(); const button=event.submitter; button.disabled=true;
+   try {
+     const result=await api("/api/audio-voices",{method:"POST",body:JSON.stringify({projectId:byId("voiceProjectId").value.trim(),language:byId("voiceLanguage").value,gender:byId("voiceGender").value,voiceLabel:byId("voiceLabel").value,provider:byId("voiceProvider").value,providerVoiceId:byId("providerVoiceId").value})});
+     message("Voice choice saved for "+result.selection.language.toUpperCase()+"."); await loadVoiceChoices();
+   } catch(error){message("Voice selection save failed: "+error.message);}
+   finally{button.disabled=false;}
+ });
+ async function loadVoiceChoices(){
+   const projectId=byId("voiceProjectId").value.trim();
+   if(!projectId) throw new Error("Enter an existing project ID first.");
+   const result=await api("/api/audio-voices?projectId="+encodeURIComponent(projectId));
+   renderSavedVoices(result.selections||[]);
+ }
+ byId("loadVoicesBtn").addEventListener("click",async()=>{
+   const button=byId("loadVoicesBtn");button.disabled=true;
+   try{await loadVoiceChoices();message("Saved English/Hindi voice choices loaded.");}
+   catch(error){message("Voice load failed: "+error.message);}
+   finally{button.disabled=false;}
  });
  byId("timelineForm").addEventListener("submit", async event => {
    event.preventDefault();
