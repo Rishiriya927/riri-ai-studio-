@@ -197,6 +197,32 @@ export default {
         return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
       }
 
+      if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/audio-voices") {
+        if (request.method === "GET") {
+          const projectId=textField(url.searchParams.get("projectId"),128);
+          if(!projectId) return json({ok:false,error:"projectId query parameter is required"},400,origin);
+          const project=await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{id:string}>();
+          if(!project) return json({ok:false,error:"Project not found"},404,origin);
+          const result=await env.RIRI_DB!.prepare("SELECT id,project_id,language,voice_gender,voice_label,provider,provider_voice_id FROM audio_voice_selections WHERE project_id=? ORDER BY language").bind(projectId).all<{id:string;project_id:string;language:string;voice_gender:string;voice_label:string;provider:string;provider_voice_id:string|null}>();
+          if(!result.success) throw new Error("Audio voice selections could not be loaded");
+          return json({ok:true,selections:result.results??[]},200,origin);
+        }
+        const body=await readJson(request);
+        const projectId=textField(body?.projectId,128), language=textField(body?.language,8), gender=textField(body?.gender,16);
+        const label=textField(body?.voiceLabel,120), provider=textField(body?.provider,60)??"manual";
+        const providerVoiceId=typeof body?.providerVoiceId==="string"&&body.providerVoiceId.trim()?body.providerVoiceId.trim().slice(0,180):null;
+        if(!projectId || !language || !new Set(["en","hi"]).has(language) || !gender || !new Set(["male","female"]).has(gender) || !label) {
+          return json({ok:false,error:"projectId, language (en/hi), gender (male/female) and voiceLabel are required"},400,origin);
+        }
+        const project=await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{id:string}>();
+        if(!project) return json({ok:false,error:"Project not found"},404,origin);
+        const existing=await env.RIRI_DB!.prepare("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?").bind(projectId,language).first<{id:string}>();
+        const id=existing?.id??crypto.randomUUID(), updatedAt=new Date().toISOString();
+        await env.RIRI_DB!.prepare("INSERT INTO audio_voice_selections (id,project_id,language,voice_gender,voice_label,provider,provider_voice_id,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(project_id,language) DO UPDATE SET voice_gender=excluded.voice_gender,voice_label=excluded.voice_label,provider=excluded.provider,provider_voice_id=excluded.provider_voice_id,updated_at=excluded.updated_at").bind(id,projectId,language,gender,label,provider,providerVoiceId,updatedAt).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"owner-token","audio_voice.selected","project",projectId,JSON.stringify({language,gender,provider})).run();
+        return json({ok:true,selection:{id,projectId,language,gender,voiceLabel:label,provider,providerVoiceId}},200,origin);
+      }
+
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/movie-timelines") {
         if (request.method === "GET") {
           const id = textField(url.searchParams.get("id"), 128);
