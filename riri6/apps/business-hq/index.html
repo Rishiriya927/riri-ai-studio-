@@ -132,7 +132,7 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
    byId("taskCount").textContent = summary.tasks ?? 0;
    byId("approvalCount").textContent = summary.pendingApprovals ?? 0;
    byId("connectionState").textContent = "Online";
-   renderList("projects", projects.projects || [], p => '<div class="item"><strong>'+esc(p.name)+'</strong><small>'+esc(p.status)+' · '+esc(p.description || "No description")+'</small></div>', "No projects yet.");
+   renderList("projects", projects.projects || [], p => '<div class="item"><strong>'+esc(p.name)+'</strong><small>ID: '+esc(p.id)+' · '+esc(p.status)+' · '+esc(p.description || "No description")+'</small></div>', "No projects yet.");
    renderList("clients", clients.clients || [], client => '<div class="item"><strong>'+esc(client.name)+'</strong><small>'+esc(client.company || "No company")+' · '+esc(client.email || "No email")+' · '+esc(client.status || "lead")+'</small></div>', "No CRM clients yet.");
    renderList("channels", channels.channels || [], channel => '<div class="item"><strong>'+esc(channel.display_name)+'</strong><small>'+esc(channel.platform)+' · '+esc(channel.status)+' · '+esc(channel.external_account_id || "No external account ID")+'</small></div>', "No social channels registered.");
    renderList("agents", agents.agents || [], agent => '<div class="item"><strong>'+esc(agent.name)+'</strong><small>'+esc(agent.id)+' · '+esc((agent.capabilities || []).join(", "))+' · '+esc(agent.execution)+'</small></div>', "No registered agents.");
