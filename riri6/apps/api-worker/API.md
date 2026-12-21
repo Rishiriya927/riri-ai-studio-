@@ -69,3 +69,11 @@ The following pure TypeScript packages are present on `riri-6.0-development` and
 - `packages/finance-ledger`: pure ledger validation and calculation helpers; no D1 repository or transactional debit implementation is connected.
 
 These packages are implementation foundations, not a completed integrated product. Continue to label disconnected/live-provider functionality clearly. Existing CI tests use mocks and do not prove live Cloudflare, OAuth, provider or publishing integration.
+
+## D1 persistence foundations added (not yet wired to API routes)
+
+- `packages/finance-ledger/src/d1-repository.ts` contains a D1 credit repository. Debit uses one conditional SQL insert that checks the derived ledger balance in the same statement; the migration adds a unique reference index for retry idempotency.
+- `packages/owner-auth/src/d1-session-repository.ts` maps owner session rows and supports conditional revocation. It depends on the `owner_sessions` table in migration 0004.
+- `database/migrations/0004_security_ledger_constraints.sql` adds unique indexes for credit references and provider request IDs, plus the owner session table.
+- Both repositories have mocked adapter tests. These tests do not prove real D1 transaction/concurrency behavior.
+- Migration 0004 depends on migrations 0001-0003 and is not applied to any Cloudflare database. Owner login routes still are not connected to these session primitives; API authentication remains the development bearer token.
