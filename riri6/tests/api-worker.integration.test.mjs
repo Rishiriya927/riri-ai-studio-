@@ -38,6 +38,7 @@ class MemoryD1 {
         if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
         if (sql.includes("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {id:row.id} : null; }
         if (sql.includes("SELECT id FROM media_assets WHERE id=? AND project_id=?")) return db.mediaAssets.some(x=>x.id===values[0]&&x.project_id===values[1]) ? {id:values[0]} : null;
+        if (sql.includes("SELECT id, object_key, media_type, mime_type, size_bytes, visibility FROM media_assets WHERE id=?")) return db.mediaAssets.find(x=>x.id===values[0]) ?? null;
         if (sql.includes("SELECT project_id FROM movie_timelines WHERE id=?")) { const row=db.movieTimelines.find(x=>x.id===values[0]); return row ? {project_id:row.project_id} : null; }
         if (sql.includes("SELECT id,project_id,duration_ms FROM movie_timelines")) { const row=db.movieTimelines.find(x=>x.id===values[0]&&x.project_id===values[1]); return row ?? null; }
         if (sql.includes("SELECT id FROM projects WHERE id")) return db.projects.some(x => x.id === values[0]) ? { id: values[0] } : null;
@@ -119,7 +120,7 @@ function setup() {
   const mediaObjects = new Map();
   const env = {
     RIRI_DB: db,
-    RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); } },
+    RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); }, async get(key) { const item=mediaObjects.get(key); return item ? { body: new Response(item.body).body } : null; } },
     OWNER_API_TOKEN: "test-owner-token",
     ENVIRONMENT: "test",
     ALLOWED_ORIGIN: "https://hq.example.test"
@@ -388,6 +389,22 @@ test("media upload stores a valid small file and writes an audit event", async (
   assert.equal(result.asset.visibility, "private");
   assert.equal(mediaObjects.size, 1);
   assert.equal(db.auditLogs.some(row => row.action === "media.uploaded"), true);
+});
+
+test("private media content requires owner auth and streams the stored object", async () => {
+  const { call, auth, db, mediaObjects } = setup();
+  db.mediaAssets.push({ id: "audio-asset-1", project_id: "project-1", object_key: "private/audio-1.mp3", media_type: "audio", mime_type: "audio/mpeg", size_bytes: 4, visibility: "private" });
+  mediaObjects.set("private/audio-1.mp3", { body: new Uint8Array([1, 2, 3, 4]), options: {} });
+  const unauthorized = await call("/api/media/audio-asset-1/content");
+  assert.equal(unauthorized.status, 401);
+  const missing = await call("/api/media/unknown/content", { headers: auth });
+  assert.equal(missing.status, 404);
+  const response = await call("/api/media/audio-asset-1/content", { headers: auth });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "audio/mpeg");
+  assert.equal(response.headers.get("cache-control"), "private, no-store, max-age=0");
+  assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [1, 2, 3, 4]);
 });
 
 test("media upload rejects unsupported MIME types", async () => {
