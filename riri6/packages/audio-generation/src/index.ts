@@ -14,6 +14,51 @@ export interface SpeechGenerationRequest {
   outputFormat: "mp3" | "wav" | "opus";
 }
 
+export interface SpeechGenerationApproval {
+  requestId: string;
+  requestFingerprint: string;
+  approvedBy: string;
+  approvedAt: string;
+  expiresAt: string;
+  maxCostMinor: number;
+  currency: string;
+}
+
+export function speechRequestFingerprint(request: SpeechGenerationRequest): string {
+  validateSpeechRequest(request);
+  return JSON.stringify([request.projectId,request.language,request.text,request.providerId,request.voiceId,request.maxCostMinor,request.currency,request.outputFormat]);
+}
+
+/** Pure approval gate. It never calls a provider or submits speech. */
+export function authorizeSpeechGeneration(
+  request: SpeechGenerationRequest,
+  approval: SpeechGenerationApproval,
+  estimatedCostMinor: number,
+  now = Date.now()
+): { authorized: true; requestFingerprint: string; approvedMaximumCostMinor: number } {
+  const fingerprint = speechRequestFingerprint(request);
+  if (!approval || approval.requestId !== request.id || approval.requestFingerprint !== fingerprint) {
+    throw new Error("Owner approval does not match this exact speech request");
+  }
+  if (!approval.approvedBy?.trim()) throw new Error("An identified owner approval is required");
+  const approvedAt = Date.parse(approval.approvedAt);
+  const expiresAt = Date.parse(approval.expiresAt);
+  if (!Number.isFinite(approvedAt) || !Number.isFinite(expiresAt) || approvedAt > now || expiresAt <= now || expiresAt <= approvedAt) {
+    throw new Error("Owner approval is invalid, not yet active or expired");
+  }
+  if (!Number.isSafeInteger(approval.maxCostMinor) || approval.maxCostMinor < 0 || approval.maxCostMinor > request.maxCostMinor) {
+    throw new Error("Approved maximum cost is invalid or exceeds the request limit");
+  }
+  if (approval.currency !== request.currency) throw new Error("Approval currency does not match the request currency");
+  if (!Number.isSafeInteger(estimatedCostMinor) || estimatedCostMinor < 0) {
+    throw new Error("A reliable non-negative cost estimate is required before generation");
+  }
+  if (estimatedCostMinor > approval.maxCostMinor || estimatedCostMinor > request.maxCostMinor) {
+    throw new Error("Estimated speech cost exceeds the owner-approved maximum");
+  }
+  return { authorized: true, requestFingerprint: fingerprint, approvedMaximumCostMinor: approval.maxCostMinor };
+}
+
 export interface SpeechJob {
   requestId: string;
   providerId: string;
