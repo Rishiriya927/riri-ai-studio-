@@ -27,3 +27,31 @@ test("D1 session adapter rejects malformed token digests before database access"
   await assert.rejects(repo.getByDigest("A".repeat(64)),/Invalid session token digest/);
   assert.equal(prepared,false);
 });
+
+test("D1 session adapter inserts a new unverified owner session",async()=>{
+  let capturedSql="";
+  let capturedArgs=[];
+  const db={prepare(sql){capturedSql=sql;return {bind(...args){capturedArgs=args;return this;},async run(){return {success:true,meta:{changes:1}};}};}};
+  const repo=new D1OwnerSessionRepository(db);
+  await repo.create({id:"s-new",ownerId:"owner-1",tokenDigest:"b".repeat(64),createdAt:100,expiresAt:200,mfaVerified:false});
+  assert.match(capturedSql,/INSERT INTO owner_sessions/);
+  assert.deepEqual(capturedArgs,["s-new","owner-1","b".repeat(64),100,200,0]);
+});
+
+test("D1 session adapter rejects malformed session creation before database access",async()=>{
+  let prepared=false;
+  const db={prepare(){prepared=true;throw new Error("database should not be reached");}};
+  const repo=new D1OwnerSessionRepository(db);
+  const valid={id:"s-new",ownerId:"owner-1",tokenDigest:"b".repeat(64),createdAt:100,expiresAt:200,mfaVerified:false};
+  await assert.rejects(repo.create({...valid,tokenDigest:"bad"}),/Invalid session token digest/);
+  await assert.rejects(repo.create({...valid,expiresAt:99}),/timestamps/);
+  await assert.rejects(repo.create({...valid,revokedAt:120}),/new owner session state/);
+  assert.equal(prepared,false);
+});
+
+test("D1 session adapter reports failed owner session inserts",async()=>{
+  const db={prepare(){return {bind(){return this;},async run(){return {success:true,meta:{changes:0}};}};}};
+  await assert.rejects(new D1OwnerSessionRepository(db).create({
+    id:"s-new",ownerId:"owner-1",tokenDigest:"b".repeat(64),createdAt:100,expiresAt:200,mfaVerified:false
+  }),/creation failed/);
+});
