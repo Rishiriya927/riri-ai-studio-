@@ -20,6 +20,8 @@ export class D1OwnerSessionRepository implements SessionRepository {
     };
   }
   async revoke(sessionId: string, at: number): Promise<void> {
+    if (typeof sessionId !== "string" || !sessionId.trim()) throw new Error("Session id is required");
+    if (!Number.isFinite(at)) throw new Error("Invalid revocation timestamp");
     const result = await this.db.prepare(
       "UPDATE owner_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL"
     ).bind(at,sessionId).run();
