@@ -1,0 +1,12 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+const source=readFileSync(fileURLToPath(new URL("../packages/youtube-analytics/src/index.ts",import.meta.url)),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const analytics=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const snap={videoId:"v1",capturedAt:"2026-12-21T00:00:00Z",views:100,watchTimeMinutes:250,impressions:1000,clicks:50,likes:10,comments:5,subscribersGained:3};
+test("analytics calculates CTR, average view duration and engagement",()=>{const r=analytics.analyzeVideoPerformance(snap,180);assert.equal(r.ctr,.05);assert.equal(r.averageViewDurationSeconds,150);assert.equal(r.engagementRate,.15);});
+test("analytics warns on missing denominators and rejects negative counters",()=>{assert.equal(analytics.analyzeVideoPerformance({...snap,views:0,impressions:0}).notes.length,2);assert.throws(()=>analytics.analyzeVideoPerformance({...snap,views:-1}),/non-negative/);});
+test("snapshot comparison requires same video",()=>{assert.deepEqual(analytics.compareSnapshots({...snap,views:120},{...snap,views:100}),{viewsDelta:20,watchTimeDelta:0,subscribersDelta:0});assert.throws(()=>analytics.compareSnapshots(snap,{...snap,videoId:"v2"}),/same video/);});
