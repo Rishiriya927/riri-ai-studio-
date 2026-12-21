@@ -2,7 +2,7 @@ import type {
   AuthenticationAttemptContext,
   OwnerCredentialVerifier,
   OwnerMfaVerifier,
-} from "../packages/owner-auth/src/authentication-contracts";
+} from "../../packages/owner-auth/src/authentication-contracts";
 
 const context: AuthenticationAttemptContext = {
   attemptId: "server-attempt",
