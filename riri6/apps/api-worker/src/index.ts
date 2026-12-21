@@ -34,8 +34,16 @@ function isAuthorized(request: Request, env: Env): boolean {
 }
 
 async function readJson(request: Request): Promise<JsonRecord | null> {
+  const maxBytes = 64 * 1024;
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const length = Number(declaredLength);
+    if (!Number.isSafeInteger(length) || length < 0 || length > maxBytes) return null;
+  }
   try {
-    const value: unknown = await request.json();
+    const bytes = await readBodyLimited(request, maxBytes);
+    if (!bytes) return null;
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
     return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
   } catch {
     return null;
