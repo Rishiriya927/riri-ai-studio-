@@ -123,7 +123,7 @@ export default {
     }
 
     try {
-      const mediaContentMatch = url.pathname.match(/^\\/api\\/media\\/([A-Za-z0-9_-]{1,128})\\/content$/);
+      const mediaContentMatch = url.pathname.match(/^\/api\/media\/([A-Za-z0-9_-]{1,128})\/content$/);
       if (request.method === "GET" && mediaContentMatch) {
         if (!env.RIRI_MEDIA) return json({ ok: false, error: "Media storage is not configured" }, 503, origin);
         const assetId = mediaContentMatch[1];
