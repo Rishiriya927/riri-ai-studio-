@@ -158,6 +158,39 @@ export default {
         return json({ ok: true, projects: result?.total ?? 0, tasks: tasks?.total ?? 0, pendingApprovals: approvals?.total ?? 0 }, 200, origin);
       }
 
+      if (request.method === "GET" && url.pathname === "/api/clients") {
+        const result = await env.RIRI_DB.prepare("SELECT id, name, email, company, status, source, created_at, updated_at FROM clients ORDER BY updated_at DESC LIMIT 100").all();
+        return json({ ok: true, clients: result.results ?? [] }, 200, origin);
+      }
+      if (request.method === "POST" && url.pathname === "/api/clients") {
+        const body = await readJson(request);
+        const name = textField(body?.name, 160);
+        const email = typeof body?.email === "string" && body.email.trim() ? body.email.trim().slice(0, 254) : null;
+        const company = typeof body?.company === "string" ? body.company.trim().slice(0, 160) : null;
+        const source = typeof body?.source === "string" ? body.source.trim().slice(0, 120) : null;
+        if (!name) return json({ ok: false, error: "Client name is required" }, 400, origin);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "A valid email address is required" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB.prepare("INSERT INTO clients (id, name, email, company, source) VALUES (?, ?, ?, ?, ?)").bind(id, name, email, company, source).run();
+        await env.RIRI_DB.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "client.created", "client", id, JSON.stringify({ source })).run();
+        return json({ ok: true, client: { id, name, email, company, source, status: "lead" } }, 201, origin);
+      }
+      if (request.method === "GET" && url.pathname === "/api/channels") {
+        const result = await env.RIRI_DB.prepare("SELECT id, platform, display_name, external_account_id, status, created_at, updated_at FROM channels ORDER BY updated_at DESC LIMIT 100").all();
+        return json({ ok: true, channels: result.results ?? [] }, 200, origin);
+      }
+      if (request.method === "POST" && url.pathname === "/api/channels") {
+        const body = await readJson(request);
+        const platform = textField(body?.platform, 24)?.toLowerCase();
+        const displayName = textField(body?.displayName, 160);
+        const externalAccountId = typeof body?.externalAccountId === "string" && body.externalAccountId.trim() ? body.externalAccountId.trim().slice(0, 180) : null;
+        if (!platform || !new Set(["youtube", "instagram", "facebook", "other"]).has(platform) || !displayName) return json({ ok: false, error: "A supported platform and displayName are required" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
+        await env.RIRI_DB.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
+        return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
+      }
+
       if (request.method === "GET" && url.pathname === "/api/projects") {
         const result = await env.RIRI_DB.prepare(
           "SELECT id, name, description, status, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT 100"

@@ -38,7 +38,7 @@ class MemoryD1 {
       async all() {
         if (sql.includes("FROM projects ORDER BY")) return { results: [...db.projects] };
         if (sql.includes("FROM agent_tasks ORDER BY")) return { results: [...db.tasks] };
-        if (sql.includes("FROM approvals ORDER BY")) return { results: [...db.approvals] };
+        if (sql.includes("FROM approvals ORDER BY")) return { results: [...db.approvals] };\n        if (sql.includes("FROM clients ORDER BY")) return { results: [...db.clients] };\n        if (sql.includes("FROM channels ORDER BY")) return { results: [...db.channels] };
         if (sql.includes("FROM audit_logs ORDER BY")) return { results: [...db.auditLogs] };
         return { results: [] };
       },
@@ -47,7 +47,7 @@ class MemoryD1 {
           db.projects.push({ id: values[0], name: values[1], description: values[2], status: "planning" });
         } else if (sql.includes("INSERT INTO agent_tasks")) {
           db.tasks.push({ id: values[0], project_id: values[1], agent_id: values[2], objective: values[3], status: "queued" });
-        } else if (sql.includes("INSERT INTO approvals")) {
+        } else if (sql.includes("INSERT INTO clients")) {\n          db.clients.push({ id: values[0], name: values[1], email: values[2], company: values[3], source: values[4], status: "lead" });\n        } else if (sql.includes("INSERT INTO channels")) {\n          db.channels.push({ id: values[0], platform: values[1], display_name: values[2], external_account_id: values[3], status: "disconnected" });\n        } else if (sql.includes("INSERT INTO approvals")) {
           db.approvals.push({ id: values[0], action_type: values[1], title: values[2], details: values[3], task_id: values[4], action_kind: values[5], reason: values[6], status: "pending" });
         } else if (sql.includes("UPDATE approvals SET status")) {
           const row = db.approvals.find(x => x.id === values[2] && x.status === "pending");
@@ -148,6 +148,28 @@ test("JSON API rejects invalid and oversized declared Content-Length", async () 
   assert.equal(invalid.status, 400);
   assert.equal(oversized.status, 400);
   assert.equal(db.projects.length, 0);
+});
+
+test("CRM client API validates, persists and audits client records", async () => {
+  const { call, auth, db } = setup();
+  const invalid = await call("/api/clients", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ name: "Client", email: "bad" }) });
+  assert.equal(invalid.status, 400);
+  const created = await call("/api/clients", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ name: "Udaan Media", email: "hello@example.com", company: "Udaan", source: "referral" }) });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).client.status, "lead");
+  assert.equal((await (await call("/api/clients", { headers: auth })).json()).clients.length, 1);
+  assert.equal(db.auditLogs.some(row => row.action === "client.created"), true);
+});
+
+test("social channel API validates platform and defaults new channels to disconnected", async () => {
+  const { call, auth, db } = setup();
+  const invalid = await call("/api/channels", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ platform: "unknown", displayName: "Channel" }) });
+  assert.equal(invalid.status, 400);
+  const created = await call("/api/channels", { method: "POST", headers: { ...auth, "content-type": "application/json" }, body: JSON.stringify({ platform: "youtube", displayName: "Udaan Channel" }) });
+  assert.equal(created.status, 201);
+  assert.equal((await created.json()).channel.status, "disconnected");
+  assert.equal((await (await call("/api/channels", { headers: auth })).json()).channels.length, 1);
+  assert.equal(db.auditLogs.some(row => row.action === "channel.created"), true);
 });
 
 test("project creation is persisted and appears in list and summary", async () => {

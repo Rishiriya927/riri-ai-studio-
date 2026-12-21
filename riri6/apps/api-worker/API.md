@@ -7,7 +7,7 @@ All API routes except `GET /health` require:
 
 - `GET /health` — minimal service health and R2 binding status.
 - `GET /api/owner/summary` — project, task and pending approval counts.
-- `GET /api/projects` — latest 100 projects.
+- `GET/POST /api/clients` — list/create CRM client leads; POST accepts name, optional validated email, company and source.\n- `GET/POST /api/channels` — list/register YouTube, Instagram, Facebook or other channel records. New records remain disconnected; OAuth and publishing are not implemented.\n- `GET /api/projects` — latest 100 projects.
 - `POST /api/projects` — create a project. JSON: `{"name":"Baxter Adventure Series","description":"..."}`.
 - `GET /api/tasks` — latest 100 agent task records.
 - `POST /api/tasks` — queue a task record. JSON: `{"agentId":"project-planner","objective":"Plan the next episode","projectId":null}`.
@@ -19,7 +19,7 @@ All API routes except `GET /health` require:
 
 ## Business HQ development preview
 
-`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals and audit-log read endpoints. It includes forms to create projects, queue agent task records and request owner approval. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
+`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals and audit-log read endpoints. Client and channel records are API-only; dashboard screens are not implemented yet. It includes forms to create projects, queue agent task records and request owner approval. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
 
 ## Important limitations
 
