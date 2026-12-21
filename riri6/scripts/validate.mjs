@@ -25,7 +25,7 @@ const checks = [
   ["Initial migration creates approvals table", /CREATE TABLE IF NOT EXISTS approvals/i.test(initial)],
   ["Approval compatibility migration adds action_type", /ADD COLUMN action_type/i.test(approvalMigration)],
   ["Approval compatibility migration adds title", /ADD COLUMN title/i.test(approvalMigration)],
-  ["API contract documents media upload", contract.includes('POST `/api/media`')],
+  ["API contract documents media upload", /POST\s+`?\/api\/media`?/i.test(contract)],
 ];
 
 let failed = 0;
