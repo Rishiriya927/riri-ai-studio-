@@ -9,3 +9,12 @@ const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES20
 const {D1OwnerSessionRepository}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("D1 session adapter maps stored owner session fields",async()=>{const db={prepare(sql){return {bind(...args){this.args=args;return this;},async first(){return {id:"s1",owner_id:"owner",token_digest:"digest",created_at:10,expires_at:100,revoked_at:null,mfa_verified:1};},async run(){return {success:true,meta:{changes:1}};}};}};const repo=new D1OwnerSessionRepository(db);const row=await repo.getByDigest("digest");assert.equal(row.ownerId,"owner");assert.equal(row.mfaVerified,true);assert.equal(row.revokedAt,undefined);});
 test("D1 session adapter issues conditional revocation update",async()=>{let captured="";const db={prepare(sql){captured=sql;return {bind(){return this;},async run(){return {success:true};}};}};await new D1OwnerSessionRepository(db).revoke("s1",50);assert.match(captured,/UPDATE owner_sessions SET revoked_at/);assert.match(captured,/revoked_at IS NULL/);});
+
+test("D1 session adapter rejects invalid revocation inputs before database access",async()=>{
+  let prepared=false;
+  const db={prepare(){prepared=true;throw new Error("database should not be reached");}};
+  const repo=new D1OwnerSessionRepository(db);
+  await assert.rejects(repo.revoke(" ",50),/Session id is required/);
+  await assert.rejects(repo.revoke("s1",Number.NaN),/revocation timestamp/);
+  assert.equal(prepared,false);
+});
