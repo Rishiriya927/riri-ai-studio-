@@ -52,3 +52,20 @@ The provider gateway now supports optional preflight cost estimates, validates i
 ## Finance ledger boundaries
 
 The `finance-ledger` package provides pure validation and calculation helpers for immutable RiRi Credit entries and a separate provider-usage record model. RiRi Credits are positive integer units and are never treated as INR/USD minor currency units. Account balance is derived from grants, debits, credits, adjustments and reversals; debits must pass a sufficient-balance check. Provider costs are tracked separately in integer minor currency units with a three-letter currency code. These helpers do not persist records or provide concurrency guarantees. Before enabling account mutations in the API, add D1 repository transactions/conditional writes, unique idempotency constraints, authorization scopes, and apply migration 0003 only to an approved dedicated staging database. Migration 0003 has not been applied to the current development D1 database.
+
+## Additional domain packages (development-only)
+
+The following pure TypeScript packages are present on `riri-6.0-development` and are covered by Node tests:
+
+- `packages/approval-policy`: protected action categories, external side-effect approval and budget-overrun decisions.
+- `packages/movie-studio/src/story-planner.ts`: project/character validation, scene ordering, continuity warnings and planned duration.
+- `packages/movie-studio/src/audio-timeline.ts`: multilingual audio tracks, timing/gain validation and export-size estimate.
+- `packages/video-generation`: provider adapter contract, generation request validation, idempotency preparation, job state transitions and retry rules. It does not call a live provider.
+- `packages/youtube-publishing`: metadata/chapter/subtitle validation and publishing readiness/approval payload. It does not publish.
+- `packages/youtube-analytics`: calculations from supplied snapshots only; no YouTube OAuth or analytics ingestion is connected.
+- `packages/crm`: lead consent/opt-out validation and proposal approval state. It does not send outreach or invoices.
+- `packages/owner-auth`: token digest and session validation/revocation primitives. These are not yet wired into the API Worker login/session routes; the current Worker still uses the development bearer-token boundary.
+- `packages/workflow-engine/src/durable-task.ts`: durable task status transition model and dependency gate. This is a domain state machine, not yet a Cloudflare Workflows/Queues persistence integration.
+- `packages/finance-ledger`: pure ledger validation and calculation helpers; no D1 repository or transactional debit implementation is connected.
+
+These packages are implementation foundations, not a completed integrated product. Continue to label disconnected/live-provider functionality clearly. Existing CI tests use mocks and do not prove live Cloudflare, OAuth, provider or publishing integration.
