@@ -77,3 +77,6 @@ These packages are implementation foundations, not a completed integrated produc
 - `database/migrations/0004_security_ledger_constraints.sql` adds unique indexes for credit references and provider request IDs, plus the owner session table.
 - Both repositories have mocked adapter tests. These tests do not prove real D1 transaction/concurrency behavior.
 - Migration 0004 depends on migrations 0001-0003 and is not applied to any Cloudflare database. Owner login routes still are not connected to these session primitives; API authentication remains the development bearer token.
+
+- `packages/workflow-engine/src/d1-run-repository.ts` adds D1 workflow-run creation with idempotency-key deduplication and compare-and-set status transitions. It relies on `workflow_runs` from migration 0003. It is a persistence adapter, not yet wired to the API task route or a Cloudflare Queue/Workflow dispatcher.
+- Mocked tests cover duplicate creation, allowed/blocked transitions, stale concurrent updates and JSON validation. Real D1 concurrency and retry behavior still require staging verification.
