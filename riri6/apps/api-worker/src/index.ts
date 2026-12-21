@@ -123,6 +123,19 @@ export default {
     }
 
     try {
+      if (request.method === "GET" && url.pathname === "/api/media") {
+        const projectId = textField(url.searchParams.get("projectId"), 128);
+        if (projectId) {
+          const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+          if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        }
+        const result = projectId
+          ? await env.RIRI_DB!.prepare("SELECT id, project_id, media_type, mime_type, size_bytes, checksum_sha256, language, metadata_json, visibility, created_at FROM media_assets WHERE project_id=? ORDER BY created_at DESC LIMIT 100").bind(projectId).all()
+          : await env.RIRI_DB!.prepare("SELECT id, project_id, media_type, mime_type, size_bytes, checksum_sha256, language, metadata_json, visibility, created_at FROM media_assets ORDER BY created_at DESC LIMIT 100").all();
+        if (!result.success) throw new Error("Media assets could not be loaded");
+        return json({ ok: true, assets: result.results ?? [] }, 200, origin);
+      }
+
       if (request.method === "POST" && url.pathname === "/api/media") {
         if (!env.RIRI_MEDIA) return json({ ok: false, error: "Media storage is not configured" }, 503, origin);
         const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
