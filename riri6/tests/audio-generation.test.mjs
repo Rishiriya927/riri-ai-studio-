@@ -55,3 +55,12 @@ test("owner approval gate rejects stale, mismatched and over-budget approvals",(
  assert.throws(()=>audio.authorizeSpeechGeneration(request,{...approval,currency:"INR"},10,now),/currency/);
  assert.throws(()=>audio.authorizeSpeechGeneration(request,{...approval,approvedBy:" "},10,now),/identified owner/);
 });
+
+test("owner approval registry consumes each approval once",()=>{
+ const registry=new audio.SpeechApprovalRegistry();
+ const approval={requestId:request.id,requestFingerprint:audio.speechRequestFingerprint(request),approvedBy:"owner",approvedAt:"2026-12-21T00:00:00.000Z",expiresAt:"2026-12-22T00:00:00.000Z",maxCostMinor:80,currency:"USD"};
+ const now=Date.parse("2026-12-21T12:00:00.000Z");
+ registry.consume(request,approval,60,now);
+ assert.equal(registry.hasConsumed(request.id),true);
+ assert.throws(()=>registry.consume(request,approval,60,now),/already been consumed/);
+});
