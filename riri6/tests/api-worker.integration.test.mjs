@@ -338,6 +338,43 @@ test("ElevenLabs voice catalogue requires a server-side API secret and returns f
   }
 });
 
+test("Google Gemini voice catalogue uses server-side service-account OAuth and returns voice metadata", async () => {
+  const {call,auth,env}=setup();
+  const missing=await call("/api/audio-voices/google/catalog",{headers:auth});
+  assert.equal(missing.status,503);
+  const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+  const der=new Uint8Array(await crypto.subtle.exportKey("pkcs8",pair.privateKey));
+  let binary=""; for(const byte of der) binary+=String.fromCharCode(byte);
+  const base64=btoa(binary).match(/.{1,64}/g).join("\\n");
+  env.GOOGLE_CLOUD_PROJECT_ID="test-project";
+  env.GOOGLE_SERVICE_ACCOUNT_EMAIL="riri-test@test-project.iam.gserviceaccount.com";
+  env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n"+base64+"\\n-----END PRIVATE KEY-----\\n";
+  const originalFetch=globalThis.fetch;
+  const requests=[];
+  globalThis.fetch=async(input,init={})=>{
+    const url=String(input); requests.push({url,headers:new Headers(init.headers),body:init.body});
+    if(url==="https://oauth2.googleapis.com/token") return new Response(JSON.stringify({access_token:"test-google-access-token"}),{status:200,headers:{"content-type":"application/json"}});
+    return new Response(JSON.stringify({voices:[{id:"voice-google-1",name:"Warm Narrator",languageCode:"en-US",gender:"FEMALE",accent:"American",description:"Warm cinematic narrator"}],nextPageToken:"next-page"}),{status:200,headers:{"content-type":"application/json"}});
+  };
+  try {
+    const response=await call("/api/audio-voices/google/catalog?search=narrator&pageSize=20",{headers:auth});
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.provider,"google_gemini_tts");
+    assert.equal(data.voices[0].voiceId,"voice-google-1");
+    assert.equal(data.voices[0].languageCode,"en-US");
+    assert.equal(data.nextPageToken,"next-page");
+    assert.equal(requests.length,2);
+    assert.match(requests[0].body,String.raw`grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer`);
+    assert.equal(requests[1].headers.get("authorization"),"Bearer test-google-access-token");
+    const url=new URL(requests[1].url);
+    assert.equal(url.searchParams.get("search"),"narrator");
+    assert.equal(url.searchParams.get("pageSize"),"20");
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test("Audio voice API saves and reloads owner-selected English and Hindi voices", async () => {
   const {call,auth,db}=setup();
   await call("/api/projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Baxter"})});
