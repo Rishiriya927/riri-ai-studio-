@@ -33,6 +33,32 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
 <section class="card"><h2>Pending Approvals</h2><div class="metric" id="approvalCount">—</div><span class="muted">Awaiting owner decision</span></section>
 <section class="card"><h2>Connection</h2><div class="metric" id="connectionState">Offline</div><span class="muted">Development API only</span></section>
 </div>
+<section class="panel">
+<h2 class="section-title" style="margin-top:0">Create project</h2>
+<form id="projectForm" class="fields" style="grid-template-columns:1fr 2fr auto">
+<div><label for="projectName">Project name</label><input id="projectName" maxlength="120" required placeholder="Baxter Adventure Series"></div>
+<div><label for="projectDescription">Description</label><input id="projectDescription" maxlength="2000" placeholder="Project summary (optional)"></div>
+<div><button type="submit">Add project</button></div>
+</form>
+</section>
+<section class="panel">
+<h2 class="section-title" style="margin-top:0">Queue agent task</h2>
+<form id="taskForm" class="fields" style="grid-template-columns:1fr 2fr auto">
+<div><label for="taskAgent">Agent ID</label><input id="taskAgent" maxlength="100" required placeholder="project-planner"></div>
+<div><label for="taskObjective">Task objective</label><input id="taskObjective" maxlength="2000" required placeholder="Prepare the next episode plan"></div>
+<div><button type="submit">Queue task</button></div>
+</form>
+<div class="muted">This currently saves a task record only; it does not start an AI agent.</div>
+</section>
+<section class="panel">
+<h2 class="section-title" style="margin-top:0">Request owner approval</h2>
+<form id="approvalForm" class="fields" style="grid-template-columns:1fr 2fr auto">
+<div><label for="approvalKind">Action category</label><select id="approvalKind" required><option value="spend">Spending</option><option value="publish">Publishing</option><option value="outreach">Client outreach</option><option value="finance">Financial action</option><option value="permission_change">Permission change</option><option value="production_deploy">Production deployment</option></select></div>
+<div><label for="approvalReason">Reason / exact scope</label><input id="approvalReason" maxlength="2000" required placeholder="Describe the exact action for owner review"></div>
+<div><button type="submit">Submit approval</button></div>
+</form>
+<div class="muted">Submitting creates a pending request only. It does not perform the action.</div>
+</section>
 <h2 class="section-title">Projects & Channels</h2><div id="projects" class="list"><div class="item muted">Connect to load project data.</div></div>
 <h2 class="section-title">Agent Tasks</h2><div id="tasks" class="list"><div class="item muted">Connect to load task records.</div></div>
 <h2 class="section-title">Owner Approvals</h2><div id="approvals" class="list"><div class="item muted">Connect to load approval requests.</div></div>
@@ -71,6 +97,33 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
    }, "No approval requests.");
    renderList("audit", audit.auditLogs || [], a => '<div class="item"><strong>'+esc(a.action)+'</strong><small>'+esc(a.created_at)+' · '+esc(a.target_type)+' · '+esc(a.target_id)+'</small></div>', "No audit events.");
  }
+ byId("projectForm").addEventListener("submit", async event => {
+   event.preventDefault();
+   const button = event.submitter; button.disabled = true;
+   try {
+     await api("/api/projects", {method:"POST",body:JSON.stringify({name:byId("projectName").value,description:byId("projectDescription").value})});
+     byId("projectForm").reset(); message("Project created."); await refresh();
+   } catch (error) { message("Project creation failed: " + error.message); }
+   finally { button.disabled = false; }
+ });
+ byId("taskForm").addEventListener("submit", async event => {
+   event.preventDefault();
+   const button = event.submitter; button.disabled = true;
+   try {
+     await api("/api/tasks", {method:"POST",body:JSON.stringify({agentId:byId("taskAgent").value,objective:byId("taskObjective").value})});
+     byId("taskForm").reset(); message("Task record queued. No agent was started."); await refresh();
+   } catch (error) { message("Task queue failed: " + error.message); }
+   finally { button.disabled = false; }
+ });
+ byId("approvalForm").addEventListener("submit", async event => {
+   event.preventDefault();
+   const button = event.submitter; button.disabled = true;
+   try {
+     await api("/api/approvals", {method:"POST",body:JSON.stringify({actionKind:byId("approvalKind").value,reason:byId("approvalReason").value})});
+     byId("approvalForm").reset(); message("Approval request submitted for owner review; no action was performed."); await refresh();
+   } catch (error) { message("Approval request failed: " + error.message); }
+   finally { button.disabled = false; }
+ });
  byId("connectBtn").addEventListener("click", async () => {
    const candidate = byId("apiUrl").value.trim().replace(/\/+$/, "");
    const supplied = byId("apiToken").value;
