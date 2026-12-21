@@ -24,3 +24,12 @@
 
 ## Next milestone
 Build an authenticated API boundary and durable persistence layer. Do not connect production credentials or enable public actions until security tests and owner approval are in place.
+
+
+## CI and staging readiness update
+
+- Added strict TypeScript coverage for packages, agents and Worker source.
+- Added GitHub Actions typecheck workflow for pushes to the development branch and pull requests targeting main.
+- Added local Worker development and staging deployment scripts.
+- Staging deployment is **not ready** until a new D1 database is provisioned, the placeholder database ID is replaced, the owner token is configured as a secret, and the exact dashboard origin is configured.
+- No production deployment is authorized by this development update.
