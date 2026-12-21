@@ -91,6 +91,30 @@ test("API rejects missing and invalid owner tokens", async () => {
   assert.equal((await call("/api/projects", { headers: { authorization: "Bearer wrong" } })).status, 401);
 });
 
+test("CORS preflight allows configured origin without requiring auth", async () => {
+  const { call } = setup();
+  const response = await call("/api/projects", {
+    method: "OPTIONS",
+    headers: {
+      origin: "https://hq.example.test",
+      "access-control-request-method": "POST",
+      "access-control-request-headers": "authorization, content-type"
+    }
+  });
+  assert.equal(response.status, 204);
+  assert.equal(response.headers.get("access-control-allow-origin"), "https://hq.example.test");
+  assert.match(response.headers.get("access-control-allow-methods") ?? "", /POST/);
+});
+
+test("CORS preflight rejects an unapproved origin", async () => {
+  const { call } = setup();
+  const response = await call("/api/projects", {
+    method: "OPTIONS",
+    headers: { origin: "https://untrusted.example", "access-control-request-method": "POST" }
+  });
+  assert.equal(response.status, 403);
+});
+
 test("API blocks unapproved browser origins and allows configured origin", async () => {
   const { call, auth } = setup();
   const blocked = await call("/api/projects", { headers: { ...auth, origin: "https://evil.example" } });
