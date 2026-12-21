@@ -16,7 +16,7 @@ function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
 }
 export async function digestSessionToken(token: string): Promise<string> {
-  if (token.length < 32 || token.length > 512) throw new Error("Session token length is invalid");
+  if (typeof token !== "string" || token.length < 32 || token.length > 512) throw new Error("Session token length is invalid");
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(token));
   return toHex(new Uint8Array(digest));
 }
@@ -48,6 +48,9 @@ export async function revokeOwnerSession(
   now = Date.now(),
 ): Promise<void> {
   if (session.revokedAt !== undefined) return;
-  if (!Number.isFinite(now) || now < session.createdAt) throw new Error("Invalid revocation timestamp");
+  if (typeof session.id !== "string" || !session.id.trim()) throw new Error("Session id is required");
+  if (!Number.isFinite(session.createdAt) || !Number.isFinite(now) || now < session.createdAt) {
+    throw new Error("Invalid revocation timestamp");
+  }
   await repository.revoke(session.id, now);
 }
