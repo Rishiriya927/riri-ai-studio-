@@ -1,0 +1,36 @@
+name: RiRi 6.0 CI
+
+on:
+  push:
+    branches: [riri-6.0-development]
+    paths:
+      - "riri6/**"
+      - ".github/workflows/riri6-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "riri6/**"
+      - ".github/workflows/riri6-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: riri6
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: riri6/package-lock.json
+      - name: Install dependencies
+        run: npm install
+      - name: Typecheck
+        run: npm run typecheck
