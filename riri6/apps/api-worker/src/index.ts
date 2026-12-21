@@ -1,4 +1,4 @@
-import { D1StoryProjectRepository, type StoryDatabase, type StoryProjectRecord } from "../../../packages/movie-studio/src/d1-story-repository";
+import type { StoryDatabase, StoryProjectRecord } from "../../../packages/movie-studio/src/d1-story-repository";
 export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
@@ -199,6 +199,7 @@ export default {
       }
 
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/story-projects") {
+        const { D1StoryProjectRepository } = await import("../../../packages/movie-studio/src/d1-story-repository");
         const storyRepository = new D1StoryProjectRepository(env.RIRI_DB as unknown as StoryDatabase);
         if (request.method === "GET") {
           const projectId = textField(url.searchParams.get("projectId"), 128);
