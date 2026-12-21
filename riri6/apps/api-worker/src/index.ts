@@ -259,7 +259,7 @@ export default {
           if(!project) return json({ok:false,error:"Project not found"},404,origin);
           const result=await env.RIRI_DB!.prepare("SELECT id,project_id,language,voice_gender,age_category,voice_label,provider,provider_voice_id FROM audio_voice_selections WHERE project_id=? ORDER BY language").bind(projectId).all<{id:string;project_id:string;language:string;voice_gender:string;age_category:string;voice_label:string;provider:string;provider_voice_id:string|null}>();
           if(!result.success) throw new Error("Audio voice selections could not be loaded");
-          return json({ok:true,selections:result.results??[]},200,origin);
+          return json({ok:true,selections:(result.results??[]).map(row=>({id:row.id,projectId:row.project_id,language:row.language,gender:row.voice_gender,ageCategory:row.age_category,voiceLabel:row.voice_label,provider:row.provider,providerVoiceId:row.provider_voice_id}))},200,origin);
         }
         const body=await readJson(request);
         const projectId=textField(body?.projectId,128), language=textField(body?.language,8), gender=textField(body?.gender,16);
