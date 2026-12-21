@@ -1,0 +1,11 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+const source=readFileSync(fileURLToPath(new URL("../packages/crm/src/index.ts",import.meta.url)),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const crm=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const lead={id:"l1",name:"Client",source:"website",stage:"new",consentToContact:true,optedOut:false,createdAt:"2026-01-01",updatedAt:"2026-01-01"};
+test("CRM contact consent and opt-out gate outreach drafts",()=>{assert.equal(crm.canDraftOutreach(lead),true);assert.equal(crm.canDraftOutreach({...lead,consentToContact:false}),false);assert.throws(()=>crm.canDraftOutreach({...lead,optedOut:true}),/Opted-out/);});
+test("proposal validation uses integer minor currency units and approval state",()=>{const p={id:"p1",clientId:"c1",title:"Work",scope:"Defined scope",deliverables:["Video"],currency:"INR",amountMinor:125000,status:"draft"};assert.doesNotThrow(()=>crm.validateProposal(p));assert.equal(crm.requestProposalApproval(p).status,"pending_approval");assert.throws(()=>crm.validateProposal({...p,amountMinor:1.5}),/integer/);});
