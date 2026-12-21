@@ -34,6 +34,8 @@ export class D1MovieTimelineRepository{
   constructor(private readonly db:D1BatchDatabase){}
   async save(t:PersistedMovieTimeline,updatedAt=new Date().toISOString()):Promise<void>{
     validateMovieTimeline(t);text(updatedAt,"Updated timestamp");
+    const existing=await this.db.prepare("SELECT project_id FROM movie_timelines WHERE id=?").bind(t.id).first<{project_id:string}>();
+    if(existing&&existing.project_id!==t.projectId)throw new Error("Timeline id belongs to a different project");
     const statements:D1Statement[]=[
       this.db.prepare("INSERT INTO movie_timelines (id,project_id,duration_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET duration_ms=excluded.duration_ms,updated_at=excluded.updated_at WHERE movie_timelines.project_id=excluded.project_id")
         .bind(t.id,t.projectId,t.durationMs,updatedAt),
