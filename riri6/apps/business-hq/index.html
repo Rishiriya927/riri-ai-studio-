@@ -1,43 +1,99 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>RiRi AI Autonomous Business OS 6.0 — Business HQ</title>
-  <style>
-    :root{color-scheme:dark;--bg:#080d18;--panel:#121c2e;--line:#263650;--gold:#efc46b;--text:#f4f6fb;--muted:#aab5cc}
-    *{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0%,#1b2b49,transparent 38%),var(--bg);color:var(--text);font:15px Arial,sans-serif}
-    header{padding:22px 5vw;border-bottom:1px solid var(--line);background:#0c1422}
-    .brand{font-size:22px;font-weight:800;color:var(--gold)}.sub{color:var(--muted);font-size:13px;margin-top:6px}
-    main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
-    h1{font-size:clamp(26px,4vw,40px);margin:10px 0}.intro{color:var(--muted);max-width:720px;line-height:1.6}
-    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:24px}
-    .card{background:linear-gradient(145deg,#16233a,#101827);border:1px solid var(--line);border-radius:14px;padding:18px;min-height:145px}
-    .card h2{font-size:17px;margin:0 0 10px;color:var(--gold)}.card p{color:var(--muted);line-height:1.5;font-size:13px}
-    .status{display:inline-block;border:1px solid #6c5930;color:#f4d58e;border-radius:30px;padding:5px 9px;font-size:11px}
-    .notice{margin-top:22px;padding:16px;border:1px solid var(--line);border-radius:12px;color:var(--muted);line-height:1.55}
-    footer{padding:20px 5vw;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
-  </style>
-</head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RiRi AI Autonomous Business OS 6.0 — Business HQ</title>
+<style>
+:root{color-scheme:dark;--bg:#080d18;--panel:#121c2e;--line:#263650;--gold:#efc46b;--text:#f4f6fb;--muted:#aab5cc;--ok:#8ed6ad;--warn:#f4d58e}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0%,#1b2b49,transparent 38%),var(--bg);color:var(--text);font:15px Arial,sans-serif}
+header{padding:22px 5vw;border-bottom:1px solid var(--line);background:#0c1422}.brand{font-size:22px;font-weight:800;color:var(--gold)}.sub,.muted{color:var(--muted);font-size:13px;margin-top:6px}
+main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}h1{font-size:clamp(26px,4vw,40px);margin:10px 0}.intro{color:var(--muted);max-width:760px;line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin-top:20px}.card{background:linear-gradient(145deg,#16233a,#101827);border:1px solid var(--line);border-radius:14px;padding:18px;min-height:115px}.card h2{font-size:16px;margin:0 0 10px;color:var(--gold)}.metric{font-size:30px;font-weight:700}.status{display:inline-block;border:1px solid #6c5930;color:var(--warn);border-radius:30px;padding:5px 9px;font-size:11px}
+.panel{background:#101a2b;border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:18px}.fields{display:grid;grid-template-columns:2fr 2fr auto;gap:10px;align-items:end}label{display:block;color:var(--muted);font-size:12px;margin-bottom:6px}input{width:100%;background:#080f1d;border:1px solid var(--line);border-radius:8px;color:var(--text);padding:11px}button{background:var(--gold);color:#15100a;border:0;border-radius:8px;padding:11px 15px;font-weight:700;cursor:pointer}button.secondary{background:#263650;color:var(--text);margin-right:6px}button:disabled{opacity:.5;cursor:not-allowed}
+.section-title{color:var(--gold);font-size:18px;margin:24px 0 10px}.list{display:grid;gap:9px}.item{padding:12px;border:1px solid var(--line);border-radius:9px;background:#0c1524;overflow-wrap:anywhere}.item small{display:block;color:var(--muted);margin-top:5px}.notice{margin-top:18px;padding:14px;border:1px solid var(--line);border-radius:12px;color:var(--muted);line-height:1.55}#message{font-size:13px;color:var(--warn);margin-top:10px}
+@media(max-width:700px){.fields{grid-template-columns:1fr}}
+</style></head>
 <body>
-  <header>
-    <div class="brand">RiRi AI Autonomous Business OS 6.0</div>
-    <div class="sub">Business HQ · Development Preview</div>
-  </header>
-  <main>
-    <div class="eyebrow">Owner workspace</div>
-    <h1>Business Headquarters</h1>
-    <p class="intro">A single workspace for media production, AI agents, client services, publishing workflows and business performance. This is the first UI foundation; live data and authentication will be connected in later milestones.</p>
-    <div class="grid">
-      <section class="card"><h2>Projects & Channels</h2><span class="status">Foundation</span><p>Manage Baxter Adventure Series, Udaan and client projects from one workspace.</p></section>
-      <section class="card"><h2>Master AI Director</h2><span class="status">Core in development</span><p>Route objectives to specialist agents and validate their results.</p></section>
-      <section class="card"><h2>Media Production</h2><span class="status">Planned</span><p>Stories, characters, scenes, voice, editing and export workflows.</p></section>
-      <section class="card"><h2>Social Publishing</h2><span class="status">Approval required</span><p>Prepare platform-specific content for YouTube, Instagram and Facebook.</p></section>
-      <section class="card"><h2>Clients & Revenue</h2><span class="status">Planned</span><p>Track leads, proposals, services, invoices, payments and operating costs.</p></section>
-      <section class="card"><h2>Owner Security</h2><span class="status">Policy defined</span><p>Approvals, audit logs, access controls, budgets and safe deployment gates.</p></section>
-    </div>
-    <div class="notice"><strong>Safety:</strong> This preview is not connected to production accounts. It does not publish content, contact clients, spend money or deploy changes. Those actions will require explicit owner approval.</div>
-  </main>
-  <footer>RiRi 6.0 · Development only · Not a production release</footer>
-</body>
-</html>
+<header><div class="brand">RiRi AI Autonomous Business OS 6.0</div><div class="sub">Business HQ · Development Preview</div></header>
+<main>
+<div class="eyebrow">Owner workspace</div><h1>Business Headquarters</h1>
+<p class="intro">A development workspace for projects, AI tasks, approvals and security events. Connect only to a RiRi 6.0 development API. This is not a production owner-login system.</p>
+<section class="panel">
+<h2 class="section-title" style="margin-top:0">Development API connection</h2>
+<div class="fields">
+<div><label for="apiUrl">API base URL</label><input id="apiUrl" type="url" placeholder="https://your-riri6-worker.workers.dev"></div>
+<div><label for="apiToken">Temporary development owner token</label><input id="apiToken" type="password" autocomplete="off" placeholder="Enter token (kept in page memory only)"></div>
+<div><button id="connectBtn">Connect</button></div>
+</div>
+<div id="message" role="status">Not connected. Do not enter a production token here.</div>
+</section>
+<div class="grid">
+<section class="card"><h2>Projects</h2><div class="metric" id="projectCount">—</div><span class="muted">Stored projects</span></section>
+<section class="card"><h2>Agent Tasks</h2><div class="metric" id="taskCount">—</div><span class="muted">Stored task records</span></section>
+<section class="card"><h2>Pending Approvals</h2><div class="metric" id="approvalCount">—</div><span class="muted">Awaiting owner decision</span></section>
+<section class="card"><h2>Connection</h2><div class="metric" id="connectionState">Offline</div><span class="muted">Development API only</span></section>
+</div>
+<h2 class="section-title">Projects & Channels</h2><div id="projects" class="list"><div class="item muted">Connect to load project data.</div></div>
+<h2 class="section-title">Agent Tasks</h2><div id="tasks" class="list"><div class="item muted">Connect to load task records.</div></div>
+<h2 class="section-title">Owner Approvals</h2><div id="approvals" class="list"><div class="item muted">Connect to load approval requests.</div></div>
+<h2 class="section-title">Security Audit Log</h2><div id="audit" class="list"><div class="item muted">Connect to load audit events.</div></div>
+<div class="notice"><strong>Security:</strong> The token is held only in this page's JavaScript memory and is cleared on refresh/close; it is not written to localStorage. This temporary bearer-token gate is not MFA or a complete owner identity system. Never use a production credential here. Publishing, spending, outreach and production deployment remain outside this preview and require explicit owner approval.</div>
+</main>
+<script>
+(() => {
+ let token = "";
+ let base = "";
+ const byId = id => document.getElementById(id);
+ const message = text => { byId("message").textContent = text; };
+ const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+ async function api(path, options={}) {
+   const response = await fetch(base + path, { ...options, headers: { "Authorization": "Bearer " + token, "Content-Type":"application/json", ...(options.headers||{}) } });
+   const data = await response.json().catch(() => ({}));
+   if (!response.ok || data.ok === false) throw new Error(data.error || ("HTTP " + response.status));
+   return data;
+ }
+ function renderList(id, rows, makeHtml, empty) {
+   byId(id).innerHTML = rows.length ? rows.map(makeHtml).join("") : '<div class="item muted">'+esc(empty)+'</div>';
+ }
+ async function refresh() {
+   const [summary, projects, tasks, approvals, audit] = await Promise.all([
+     api("/api/owner/summary"), api("/api/projects"), api("/api/tasks"), api("/api/approvals"), api("/api/audit-logs")
+   ]);
+   byId("projectCount").textContent = summary.projects ?? 0;
+   byId("taskCount").textContent = summary.tasks ?? 0;
+   byId("approvalCount").textContent = summary.pendingApprovals ?? 0;
+   byId("connectionState").textContent = "Online";
+   renderList("projects", projects.projects || [], p => '<div class="item"><strong>'+esc(p.name)+'</strong><small>'+esc(p.status)+' · '+esc(p.description || "No description")+'</small></div>', "No projects yet.");
+   renderList("tasks", tasks.tasks || [], t => '<div class="item"><strong>'+esc(t.objective)+'</strong><small>'+esc(t.agent_id)+' · '+esc(t.status)+' · '+esc(t.id)+'</small></div>', "No task records yet.");
+   renderList("approvals", approvals.approvals || [], a => {
+     const buttons = a.status === "pending" ? '<button class="secondary" data-decision="approved" data-id="'+esc(a.id)+'">Approve</button><button class="secondary" data-decision="rejected" data-id="'+esc(a.id)+'">Reject</button>' : "";
+     return '<div class="item"><strong>'+esc(a.action_kind)+'</strong> · '+esc(a.status)+'<small>'+esc(a.reason)+' · '+esc(a.id)+'</small>'+buttons+'</div>';
+   }, "No approval requests.");
+   renderList("audit", audit.auditLogs || [], a => '<div class="item"><strong>'+esc(a.action)+'</strong><small>'+esc(a.created_at)+' · '+esc(a.target_type)+' · '+esc(a.target_id)+'</small></div>', "No audit events.");
+ }
+ byId("connectBtn").addEventListener("click", async () => {
+   const candidate = byId("apiUrl").value.trim().replace(/\/+$/, "");
+   const supplied = byId("apiToken").value;
+   if (!candidate || !/^https:\/\//i.test(candidate) || !supplied) { message("Enter a valid HTTPS development API URL and token."); return; }
+   base = candidate; token = supplied;
+   byId("connectBtn").disabled = true; message("Checking API access…");
+   try { await refresh(); message("Connected to development API. Token remains in page memory only."); }
+   catch (error) { token = ""; byId("connectionState").textContent = "Offline"; message("Connection failed: " + error.message); }
+   finally { byId("connectBtn").disabled = false; }
+ });
+ document.addEventListener("click", async event => {
+   const button = event.target.closest("button[data-decision]");
+   if (!button) return;
+   const decision = button.dataset.decision;
+   if (!confirm("Confirm "+decision+" for this exact approval request?")) return;
+   button.disabled = true;
+   try {
+     await api("/api/approvals/"+encodeURIComponent(button.dataset.id)+"/decision", {method:"POST",body:JSON.stringify({decision})});
+     message("Approval decision recorded."); await refresh();
+   } catch (error) { message("Decision failed: " + error.message); button.disabled = false; }
+ });
+ window.addEventListener("beforeunload", () => { token = ""; base = ""; });
+})();
+</script>
+<footer style="padding:20px 5vw;color:#aab5cc;font-size:12px;border-top:1px solid #263650">RiRi 6.0 · Development only · Not a production release</footer>
+</body></html>
