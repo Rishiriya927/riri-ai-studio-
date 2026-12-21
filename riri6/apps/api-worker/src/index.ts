@@ -123,6 +123,29 @@ export default {
     }
 
     try {
+      const mediaContentMatch = url.pathname.match(/^\\/api\\/media\\/([A-Za-z0-9_-]{1,128})\\/content$/);
+      if (request.method === "GET" && mediaContentMatch) {
+        if (!env.RIRI_MEDIA) return json({ ok: false, error: "Media storage is not configured" }, 503, origin);
+        const assetId = mediaContentMatch[1];
+        const asset = await env.RIRI_DB!.prepare(
+          "SELECT id, object_key, media_type, mime_type, size_bytes, visibility FROM media_assets WHERE id=?"
+        ).bind(assetId).first<{ id: string; object_key: string; media_type: string; mime_type: string; size_bytes: number; visibility: string }>();
+        if (!asset) return json({ ok: false, error: "Media asset not found" }, 404, origin);
+        if (asset.visibility !== "private" && asset.visibility !== "restricted") return json({ ok: false, error: "Media asset is not available" }, 404, origin);
+        const object = await env.RIRI_MEDIA.get(asset.object_key);
+        if (!object) return json({ ok: false, error: "Media object is missing from storage" }, 404, origin);
+        const headers = new Headers({
+          "content-type": asset.mime_type,
+          "content-length": String(asset.size_bytes),
+          "content-disposition": "inline",
+          "cache-control": "private, no-store, max-age=0",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox"
+        });
+        if (origin) { headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); }
+        return new Response(object.body, { status: 200, headers });
+      }
+
       if (request.method === "GET" && url.pathname === "/api/media") {
         const projectId = textField(url.searchParams.get("projectId"), 128);
         if (projectId) {
