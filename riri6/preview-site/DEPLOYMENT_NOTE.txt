@@ -1,0 +1,1 @@
+RiRi 6.0 isolated preview site. Static frontend only; not connected to production API.
