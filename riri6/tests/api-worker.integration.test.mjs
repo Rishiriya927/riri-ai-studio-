@@ -206,6 +206,18 @@ test("media upload rejects unsupported MIME types", async () => {
   assert.equal(mediaObjects.size, 0);
 });
 
+test("oversized JSON request is rejected without writing a project", async () => {
+  const { call, auth, db } = setup();
+  const oversized = JSON.stringify({ name: "x".repeat(70 * 1024), description: "too large" });
+  const response = await call("/api/projects", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: oversized
+  });
+  assert.equal(response.status, 400);
+  assert.equal(db.projects.length, 0);
+});
+
 test("malformed JSON returns a validation error without writing a project", async () => {
   const { call, auth, db } = setup();
   const response = await call("/api/projects", {
