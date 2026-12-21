@@ -16,14 +16,15 @@ The user's current test did not establish a reliable audio-file download path, A
 
 1. Script editor with Hindi, English, and Hinglish input.
 2. Provider/model selector, beginning with a Google Gemini TTS adapter behind a provider interface.
-3. Voice selection and metadata filters only where supported by the selected provider/API.
-4. Voice direction controls: style, emotion, pace, pitch, and pauses, mapped to provider-supported controls rather than pretending every provider supports every field.
-5. Preview and generation state, with clear errors and retry handling.
-6. WAV export first; MP3 only if a supported conversion path is implemented and tested.
-7. Asset library/history with project, script, provider, model, voice ID, duration, format, timestamps, and status.
-8. Usage/cost ledger distinguishing free-tier usage, paid usage, and unknown/unpriced usage. Never label generation free unless current provider quota and billing conditions are verified.
-9. Reusable character voice profiles for Baxter, Shayra, Roxy, and Jack. Profiles store provider voice identifiers and approved style presets, not copied provider voice assets.
-10. Owner-visible provider configuration and usage controls.
+3. Voice age/presentation categories: Baby, Child, Young, Teen, Mature Adult, and Senior/Old. These are selectable target voice characteristics, not claims about a real speaker's age. Show only categories that the selected provider can genuinely support; where age is not a native provider filter, use curated voice metadata and clearly label it as an approximate voice character.
+4. Voice selection and metadata filters only where supported by the selected provider/API, including language, gender/presentation, age category, accent, and use case when available.
+5. Voice direction controls: style, emotion, pace, pitch, and pauses, mapped to provider-supported controls rather than pretending every provider supports every field.
+6. Preview and generation state, with clear errors and retry handling.
+7. WAV export first; MP3 only if a supported conversion path is implemented and tested.
+8. Asset library/history with project, script, provider, model, voice ID, age category, duration, format, timestamps, and status.
+9. Usage/cost ledger distinguishing free-tier usage, paid usage, and unknown/unpriced usage. Never label generation free unless current provider quota and billing conditions are verified.
+10. Reusable character voice profiles for Baxter, Shayra, Roxy, and Jack. Profiles store provider voice identifiers, age category, and approved style presets, not copied provider voice assets.
+11. Owner-visible provider configuration and usage controls.
 
 ## Architecture requirements
 
@@ -33,7 +34,8 @@ The user's current test did not establish a reliable audio-file download path, A
 - Store generated audio in the 6.0 staging R2 bucket and metadata in the 6.0 staging D1 database after confirming existing schema conventions.
 - Return a short-lived authorized download URL or a backend-mediated download. Validate MIME type, file size, ownership, and project permissions.
 - Enforce rate limits, request-size limits, provider timeouts, retries only for safe transient failures, and idempotency keys.
-- Record provider, model, voice, character profile, estimated/actual usage, and request status in the audit/usage ledger.
+- Record provider, model, voice, age category, character profile, estimated/actual usage, and request status in the audit/usage ledger.
+- Treat age category as descriptive metadata unless a provider exposes a documented age control; never promise that a prompt can reliably transform a voice into a specific age.
 - Require explicit owner approval for paid spend or any action that can incur charges beyond an explicitly configured budget.
 - Keep RiRi 5.0 production untouched. Work only on branch `riri-6.0-development`; do not deploy to production.
 
