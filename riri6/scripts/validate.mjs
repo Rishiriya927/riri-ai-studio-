@@ -21,6 +21,7 @@ const checks = [
   ["Approval decision route", api.includes('/decision$/i')],
   ["Audit log route", api.includes('url.pathname === "/api/audit-logs"')],
   ["Media upload route", api.includes('url.pathname === "/api/media"')],
+  ["Media upload persists private D1 asset metadata and checksum", api.includes("INSERT INTO media_assets") && api.includes("crypto.subtle.digest(\"SHA-256\"") && api.includes("await env.RIRI_MEDIA.delete(key)")],
   ["Media upload enforces streaming size limit", api.includes("readBodyLimited(request, maxBytes)") && api.includes("reader.cancel(\"Upload exceeds size limit\")")],
   ["Dashboard project form", dashboard.includes('id="projectForm"') && dashboard.includes('api("/api/projects"')],
   ["Dashboard task form", dashboard.includes('id="taskForm"') && dashboard.includes('api("/api/tasks"')],
