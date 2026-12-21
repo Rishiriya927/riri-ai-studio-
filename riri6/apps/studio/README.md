@@ -35,11 +35,16 @@ This is a migration inventory, not a claim that the 5.0 modules have already bee
 
 - [x] 5.0 navigation and page IDs inventoried.
 - [x] Migration treatment assigned to all 11 top-level pages.
-- [ ] 6.0 Studio shell and navigation ported.
-- [ ] Dashboard parity and 6.0 API adapter.
+- [x] 6.0 Studio shell and navigation preview ported (local preview only; not production-integrated).
+- [ ] Dashboard parity and full 6.0 API adapter (project create/list is connected when an isolated development API is explicitly configured; remaining dashboard data is not wired).
 - [ ] Story, Characters and Scene Planner parity.
 - [ ] Generation, Audio and Music workflows.
 - [ ] Movie Editor, Credit Manager, Owner Security and Settings.
 - [ ] Automated parity and security acceptance tests.
 
-Update this checklist only when the corresponding implementation and tests exist.
+
+## Development API integration status
+
+The Studio Settings page can connect to a user-supplied RiRi 6.0 API over HTTPS (localhost is allowed for local development). The temporary bearer token is held in page memory and cleared on disconnect or reload. The Studio verifies the API `/health` identity before using it. Project list and create operations use `/api/projects`; when disconnected, project drafts remain browser-local. No production API URL or token is configured. The API connection has not been validated against a provisioned isolated staging environment, and story/character/scene persistence remains browser-local.
+
+Update the parity checklist only when the corresponding implementation and tests exist.
