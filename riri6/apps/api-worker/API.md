@@ -12,7 +12,9 @@ All API routes except `GET /health` require:
 - `GET /api/tasks` — latest 100 agent tasks.
 - `POST /api/tasks` — queue a task record. JSON: `{"agentId":"project-planner","objective":"Plan the next episode","projectId":null}`.
 - `GET /api/approvals` — latest 100 approval records.
+- `POST /api/approvals` — create a pending approval request. JSON: `{"actionKind":"publish","reason":"Owner review required","taskId":null}`. Supported kinds: `spend`, `publish`, `outreach`, `finance`, `permission_change`, `production_deploy`.
 - `POST /api/approvals/:id/decision` — decide one pending approval. JSON: `{"decision":"approved"}` or `{"decision":"rejected"}`. A decision is accepted only while the record is pending; the result is written to the audit log.
+- `GET /api/audit-logs` — latest 100 audit events.
 
 ## Important limitations
 
