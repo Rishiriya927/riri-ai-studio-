@@ -32,3 +32,15 @@ test("session validation rejects future-created and malformed timestamp records"
 test("session validation rejects an invalid current timestamp",async()=>{
   await assert.rejects(auth.validateOwnerSession(token,repo,Number.NaN),/validation timestamp/);
 });
+
+test("session token digest is deterministic lowercase SHA-256 hex",async()=>{
+  const first=await auth.digestSessionToken(token);
+  const second=await auth.digestSessionToken(token);
+  assert.equal(first,second);
+  assert.match(first,/^[a-f0-9]{64}$/);
+});
+
+test("session token digest rejects tokens outside the supported length",async()=>{
+  await assert.rejects(auth.digestSessionToken("short"),/length is invalid/);
+  await assert.rejects(auth.digestSessionToken("x".repeat(513)),/length is invalid/);
+});
