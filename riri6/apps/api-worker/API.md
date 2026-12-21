@@ -15,7 +15,7 @@ All API routes except `GET /health` require:
 - `POST /api/approvals` — create a pending approval request. JSON: `{"actionKind":"publish","reason":"Owner review required","taskId":null}`. Supported kinds: `spend`, `publish`, `outreach`, `finance`, `permission_change`, `production_deploy`.
 - `POST /api/approvals/:id/decision` — decide one pending approval. JSON: `{"decision":"approved"}` or `{"decision":"rejected"}`. A decision is accepted only while the record is pending; the result is written to the audit log.
 - `GET /api/audit-logs` — latest 100 audit events.
-- `POST /api/media` — authenticated upload to private R2 storage. Accepts supported image, video and audio MIME types up to 20 MB.
+- `POST /api/media` — authenticated upload to private R2 storage. Accepts supported image, video and audio MIME types up to 20 MB. The request stream is read with a hard byte limit, including when Content-Length is absent.
 
 ## Business HQ development preview
 
