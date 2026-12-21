@@ -83,3 +83,7 @@ These packages are implementation foundations, not a completed integrated produc
 
 - `packages/media-assets/src/d1-repository.ts` adds metadata-only D1 persistence for private R2 assets: create, get by ID, and bounded project listing. It validates 20 MB metadata size, SHA-256 format, language code, visibility and JSON metadata. It does not upload bytes, generate signed URLs, or expose public URLs; those remain separate API/storage integration work.
 - Media repository tests use a mocked D1 adapter and do not verify actual R2/D1 behavior.
+
+- `database/migrations/0005_movie_studio.sql` adds story-project, character, scene, movie-timeline and timeline-track tables. It depends on the earlier RiRi 6.0 migrations, including media asset metadata.
+- `packages/movie-studio/src/d1-timeline-repository.ts` validates timeline duration, track timing, language, gain and unique track IDs, then saves timeline metadata and its track set in one D1 batch. Reads map stored tracks back into the Movie Studio timeline model.
+- Timeline persistence tests use a mocked D1 batch interface. The API routes and visual Movie Editor are not yet connected to this repository; migration 0005 has not been applied to Cloudflare.
