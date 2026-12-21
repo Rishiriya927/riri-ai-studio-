@@ -91,7 +91,7 @@ class MemoryD1 {
   }
   async batch(statements) {
     const results=[];
-    for (const statement of statements) results.push(await statement.run());
+    for (const statement of statements) results.push({ success:true, ...(await statement.run()) });
     return results;
   }
 }
