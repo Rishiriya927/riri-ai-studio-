@@ -308,6 +308,36 @@ test("Story Studio API rejects missing projects and duplicate scene sequences", 
 
 
 
+test("ElevenLabs voice catalogue requires a server-side API secret and returns filtered metadata", async () => {
+  const {call,auth,env}=setup();
+  const missing=await call("/api/audio-voices/catalog?language=en",{headers:auth});
+  assert.equal(missing.status,503);
+  env.ELEVENLABS_API_KEY="test-elevenlabs-key";
+  const originalFetch=globalThis.fetch;
+  let requestedUrl="";
+  let requestedKey="";
+  globalThis.fetch=async(input,init={})=>{
+    requestedUrl=String(input);
+    requestedKey=new Headers(init.headers).get("xi-api-key")??"";
+    return new Response(JSON.stringify({voices:[{voice_id:"voice-123",name:"Test Narrator",labels:{language:"en",gender:"female",age:"young"},preview_url:"https://example.test/preview.mp3"}],has_more:false,total_count:1}),{status:200,headers:{"content-type":"application/json"}});
+  };
+  try {
+    const response=await call("/api/audio-voices/catalog?language=en&gender=female&age=young&search=narrator",{headers:auth});
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.equal(data.voices[0].voiceId,"voice-123");
+    assert.equal(data.voices[0].labels.age,"young");
+    assert.equal(requestedKey,"test-elevenlabs-key");
+    const url=new URL(requestedUrl);
+    assert.equal(url.pathname,"/v2/voices");
+    assert.equal(url.searchParams.get("language"),"en");
+    assert.equal(url.searchParams.get("gender"),"female");
+    assert.equal(url.searchParams.get("age"),"young");
+  } finally {
+    globalThis.fetch=originalFetch;
+  }
+});
+
 test("Audio voice API saves and reloads owner-selected English and Hindi voices", async () => {
   const {call,auth,db}=setup();
   await call("/api/projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Baxter"})});
