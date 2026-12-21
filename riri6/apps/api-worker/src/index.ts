@@ -145,7 +145,7 @@ export default {
         };
         const key = "uploads/" + new Date().toISOString().slice(0, 10) + "/" + crypto.randomUUID() + "." + extensionByType[contentType];
         await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token" } });
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "media.uploaded", "r2_object", key, JSON.stringify({ contentType, sizeBytes: bytes.byteLength })).run();
         return json({ ok: true, objectKey: key, contentType, sizeBytes: bytes.byteLength }, 201, origin);
@@ -158,14 +158,14 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/api/owner/summary") {
-        const result = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM projects").first<{ total: number }>();
-        const tasks = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM agent_tasks").first<{ total: number }>();
-        const approvals = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM approvals WHERE status = 'pending'").first<{ total: number }>();
+        const result = await env.RIRI_DB!.prepare("SELECT COUNT(*) AS total FROM projects").first<{ total: number }>();
+        const tasks = await env.RIRI_DB!.prepare("SELECT COUNT(*) AS total FROM agent_tasks").first<{ total: number }>();
+        const approvals = await env.RIRI_DB!.prepare("SELECT COUNT(*) AS total FROM approvals WHERE status = 'pending'").first<{ total: number }>();
         return json({ ok: true, projects: result?.total ?? 0, tasks: tasks?.total ?? 0, pendingApprovals: approvals?.total ?? 0 }, 200, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/clients") {
-        const result = await env.RIRI_DB.prepare("SELECT id, name, email, company, status, source, created_at, updated_at FROM clients ORDER BY updated_at DESC LIMIT 100").all();
+        const result = await env.RIRI_DB!.prepare("SELECT id, name, email, company, status, source, created_at, updated_at FROM clients ORDER BY updated_at DESC LIMIT 100").all();
         return json({ ok: true, clients: result.results ?? [] }, 200, origin);
       }
       if (request.method === "POST" && url.pathname === "/api/clients") {
@@ -177,12 +177,12 @@ export default {
         if (!name) return json({ ok: false, error: "Client name is required" }, 400, origin);
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "A valid email address is required" }, 400, origin);
         const id = crypto.randomUUID();
-        await env.RIRI_DB.prepare("INSERT INTO clients (id, name, email, company, source) VALUES (?, ?, ?, ?, ?)").bind(id, name, email, company, source).run();
-        await env.RIRI_DB.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "client.created", "client", id, JSON.stringify({ source })).run();
+        await env.RIRI_DB!.prepare("INSERT INTO clients (id, name, email, company, source) VALUES (?, ?, ?, ?, ?)").bind(id, name, email, company, source).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "client.created", "client", id, JSON.stringify({ source })).run();
         return json({ ok: true, client: { id, name, email, company, source, status: "lead" } }, 201, origin);
       }
       if (request.method === "GET" && url.pathname === "/api/channels") {
-        const result = await env.RIRI_DB.prepare("SELECT id, platform, display_name, external_account_id, status, created_at, updated_at FROM channels ORDER BY updated_at DESC LIMIT 100").all();
+        const result = await env.RIRI_DB!.prepare("SELECT id, platform, display_name, external_account_id, status, created_at, updated_at FROM channels ORDER BY updated_at DESC LIMIT 100").all();
         return json({ ok: true, channels: result.results ?? [] }, 200, origin);
       }
       if (request.method === "POST" && url.pathname === "/api/channels") {
@@ -192,8 +192,8 @@ export default {
         const externalAccountId = typeof body?.externalAccountId === "string" && body.externalAccountId.trim() ? body.externalAccountId.trim().slice(0, 180) : null;
         if (!platform || !new Set(["youtube", "instagram", "facebook", "other"]).has(platform) || !displayName) return json({ ok: false, error: "A supported platform and displayName are required" }, 400, origin);
         const id = crypto.randomUUID();
-        await env.RIRI_DB.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
-        await env.RIRI_DB.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
+        await env.RIRI_DB!.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
         return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
       }
 
@@ -201,10 +201,10 @@ export default {
         if (request.method === "GET") {
           const projectId = textField(url.searchParams.get("projectId"), 128);
           if (!projectId) return json({ ok: false, error: "projectId query parameter is required" }, 400, origin);
-          const storyRow = await env.RIRI_DB.prepare("SELECT id,project_id,title,logline,language,target_audience FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string;project_id:string;title:string;logline:string;language:string;target_audience:string}>();
+          const storyRow = await env.RIRI_DB!.prepare("SELECT id,project_id,title,logline,language,target_audience FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string;project_id:string;title:string;logline:string;language:string;target_audience:string}>();
           if (!storyRow) return json({ ok: false, error: "Story project not found" }, 404, origin);
-          const characterRows = await env.RIRI_DB.prepare("SELECT id,name,species,role,profile_json FROM story_characters WHERE story_project_id=? ORDER BY created_at,id").bind(storyRow.id).all<{id:string;name:string;species:string;role:string;profile_json:string}>();
-          const sceneRows = await env.RIRI_DB.prepare("SELECT id,sequence,scene_json FROM story_scenes WHERE story_project_id=? ORDER BY sequence").bind(storyRow.id).all<{id:string;sequence:number;scene_json:string}>();
+          const characterRows = await env.RIRI_DB!.prepare("SELECT id,name,species,role,profile_json FROM story_characters WHERE story_project_id=? ORDER BY created_at,id").bind(storyRow.id).all<{id:string;name:string;species:string;role:string;profile_json:string}>();
+          const sceneRows = await env.RIRI_DB!.prepare("SELECT id,sequence,scene_json FROM story_scenes WHERE story_project_id=? ORDER BY sequence").bind(storyRow.id).all<{id:string;sequence:number;scene_json:string}>();
           if (!characterRows.success || !sceneRows.success) throw new Error("Story children could not be loaded");
           const story = { id: storyRow.id, projectId: storyRow.project_id, title: storyRow.title, logline: storyRow.logline, language: storyRow.language, targetAudience: storyRow.target_audience,
             characters: (characterRows.results ?? []).map(item => ({ id:item.id, name:item.name, species:item.species, role:item.role, profileJson:item.profile_json })),
@@ -221,7 +221,7 @@ export default {
             !Array.isArray(body?.characters) || !Array.isArray(body?.scenes)) {
           return json({ ok: false, error: "projectId, title, logline, language, targetAudience, characters[] and scenes[] are required" }, 400, origin);
         }
-        const project = await env.RIRI_DB.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first<{ id: string }>();
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first<{ id: string }>();
         if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
         if (body.characters.some((value: unknown) => {
           if (!value || typeof value !== "object" || Array.isArray(value)) return true;
@@ -251,10 +251,10 @@ export default {
           if (!id || !Number.isSafeInteger(sequence) || !scene) throw new Error("Each scene needs id, positive sequence and scene object");
           return { id, sequence: sequence as number, sceneJson: JSON.stringify(scene) };
         });
-        const existing = await env.RIRI_DB.prepare("SELECT id FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string}>();
+        const existing = await env.RIRI_DB!.prepare("SELECT id FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string}>();
         const storyId = textField(body?.id, 128) ?? existing?.id ?? crypto.randomUUID();
         if (existing && existing.id !== storyId) return json({ok:false,error:"Project already has a different story project id"},409,origin);
-        const existingId = await env.RIRI_DB.prepare("SELECT project_id FROM story_projects WHERE id=?").bind(storyId).first<{project_id:string}>();
+        const existingId = await env.RIRI_DB!.prepare("SELECT project_id FROM story_projects WHERE id=?").bind(storyId).first<{project_id:string}>();
         if (existingId && existingId.project_id !== projectId) return json({ok:false,error:"Story project id belongs to a different project"},409,origin);
         const characterIds = new Set<string>();
         for (const character of characters) {
@@ -273,22 +273,22 @@ export default {
         const story = { id:storyId, projectId, title, logline, language, targetAudience, characters, scenes };
         const updatedAt = new Date().toISOString();
         const statements = [
-          env.RIRI_DB.prepare("INSERT INTO story_projects (id,project_id,title,logline,language,target_audience,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,logline=excluded.logline,language=excluded.language,target_audience=excluded.target_audience,updated_at=excluded.updated_at WHERE story_projects.project_id=excluded.project_id").bind(storyId,projectId,title,logline,language,targetAudience,updatedAt),
-          env.RIRI_DB.prepare("DELETE FROM story_characters WHERE story_project_id=?").bind(storyId),
-          env.RIRI_DB.prepare("DELETE FROM story_scenes WHERE story_project_id=?").bind(storyId),
-          ...characters.map(character => env.RIRI_DB.prepare("INSERT INTO story_characters (id,story_project_id,name,species,role,profile_json) VALUES (?,?,?,?,?,?)").bind(character.id,storyId,character.name,character.species,character.role,character.profileJson)),
-          ...scenes.map(scene => env.RIRI_DB.prepare("INSERT INTO story_scenes (id,story_project_id,sequence,scene_json,updated_at) VALUES (?,?,?,?,?)").bind(scene.id,storyId,scene.sequence,scene.sceneJson,updatedAt))
+          env.RIRI_DB!.prepare("INSERT INTO story_projects (id,project_id,title,logline,language,target_audience,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,logline=excluded.logline,language=excluded.language,target_audience=excluded.target_audience,updated_at=excluded.updated_at WHERE story_projects.project_id=excluded.project_id").bind(storyId,projectId,title,logline,language,targetAudience,updatedAt),
+          env.RIRI_DB!.prepare("DELETE FROM story_characters WHERE story_project_id=?").bind(storyId),
+          env.RIRI_DB!.prepare("DELETE FROM story_scenes WHERE story_project_id=?").bind(storyId),
+          ...characters.map(character => env.RIRI_DB!.prepare("INSERT INTO story_characters (id,story_project_id,name,species,role,profile_json) VALUES (?,?,?,?,?,?)").bind(character.id,storyId,character.name,character.species,character.role,character.profileJson)),
+          ...scenes.map(scene => env.RIRI_DB!.prepare("INSERT INTO story_scenes (id,story_project_id,sequence,scene_json,updated_at) VALUES (?,?,?,?,?)").bind(scene.id,storyId,scene.sequence,scene.sceneJson,updatedAt))
         ];
-        const batchResult = await env.RIRI_DB.batch(statements);
+        const batchResult = await env.RIRI_DB!.batch(statements);
         if (batchResult.length !== statements.length || batchResult.some(result => !result.success)) throw new Error("Story project batch save failed");
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "story_project.saved", "story_project", story.id, JSON.stringify({ projectId, characterCount: characters.length, sceneCount: scenes.length })).run();
         return json({ ok: true, story }, 200, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/projects") {
-        const result = await env.RIRI_DB.prepare(
+        const result = await env.RIRI_DB!.prepare(
           "SELECT id, name, description, status, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT 100"
         ).all();
         return json({ ok: true, projects: result.results ?? [] }, 200, origin);
@@ -300,17 +300,17 @@ export default {
         const description = typeof body?.description === "string" ? body.description.slice(0, 2000) : null;
         if (!name) return json({ ok: false, error: "Project name is required (1–120 characters)" }, 400, origin);
         const id = crypto.randomUUID();
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO projects (id, name, description) VALUES (?, ?, ?)"
         ).bind(id, name, description).run();
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "project.created", "project", id).run();
         return json({ ok: true, project: { id, name, description, status: "planning" } }, 201, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/audit-logs") {
-        const result = await env.RIRI_DB.prepare(
+        const result = await env.RIRI_DB!.prepare(
           "SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 100"
         ).all();
         return json({ ok: true, auditLogs: result.results ?? [] }, 200, origin);
@@ -326,23 +326,23 @@ export default {
         }
         const taskId = typeof body?.taskId === "string" && body.taskId.trim() ? body.taskId.trim() : null;
         if (taskId) {
-          const task = await env.RIRI_DB.prepare(
+          const task = await env.RIRI_DB!.prepare(
             "SELECT id FROM agent_tasks WHERE id = ?"
           ).bind(taskId).first<{ id: string }>();
           if (!task) return json({ ok: false, error: "Task not found" }, 404, origin);
         }
         const id = crypto.randomUUID();
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))"
         ).bind(id, actionKind, reason.slice(0, 120), reason, taskId, actionKind, reason).run();
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId })).run();
         return json({ ok: true, approval: { id, taskId, actionKind, reason, status: "pending" } }, 201, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/approvals") {
-        const result = await env.RIRI_DB.prepare(
+        const result = await env.RIRI_DB!.prepare(
           "SELECT id, task_id, action_kind, reason, status, requested_at FROM approvals ORDER BY requested_at DESC LIMIT 100"
         ).all();
         return json({ ok: true, approvals: result.results ?? [] }, 200, origin);
@@ -356,27 +356,27 @@ export default {
           return json({ ok: false, error: "Decision must be approved or rejected" }, 400, origin);
         }
         const approvalId = approvalDecisionMatch[1];
-        const existing = await env.RIRI_DB.prepare(
+        const existing = await env.RIRI_DB!.prepare(
           "SELECT id, status FROM approvals WHERE id = ?"
         ).bind(approvalId).first<{ id: string; status: string }>();
         if (!existing) return json({ ok: false, error: "Approval not found" }, 404, origin);
         if (existing.status !== "pending") {
           return json({ ok: false, error: "Approval is no longer pending" }, 409, origin);
         }
-        const updated = await env.RIRI_DB.prepare(
+        const updated = await env.RIRI_DB!.prepare(
           "UPDATE approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decided_by = ? WHERE id = ? AND status = 'pending'"
         ).bind(decision, "owner-token", approvalId).run();
         if ((updated.meta?.changes ?? 0) !== 1) {
           return json({ ok: false, error: "Approval was already decided" }, 409, origin);
         }
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "approval." + decision, "approval", approvalId, JSON.stringify({ decision })).run();
         return json({ ok: true, approval: { id: approvalId, status: decision } }, 200, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/tasks") {
-        const result = await env.RIRI_DB.prepare(
+        const result = await env.RIRI_DB!.prepare(
           "SELECT id, project_id, agent_id, objective, status, estimated_cost_minor, currency, created_at FROM agent_tasks ORDER BY created_at DESC LIMIT 100"
         ).all();
         return json({ ok: true, tasks: result.results ?? [] }, 200, origin);
@@ -389,16 +389,16 @@ export default {
         const projectId = typeof body?.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : null;
         if (!objective || !agentId) return json({ ok: false, error: "Objective and agentId are required" }, 400, origin);
         if (projectId) {
-          const project = await env.RIRI_DB.prepare(
+          const project = await env.RIRI_DB!.prepare(
             "SELECT id FROM projects WHERE id = ?"
           ).bind(projectId).first<{ id: string }>();
           if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
         }
         const id = crypto.randomUUID();
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO agent_tasks (id, project_id, agent_id, objective) VALUES (?, ?, ?, ?)"
         ).bind(id, projectId, agentId, objective).run();
-        await env.RIRI_DB.prepare(
+        await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
         ).bind(crypto.randomUUID(), "owner-token", "task.queued", "agent_task", id).run();
         return json({ ok: true, task: { id, projectId, agentId, objective, status: "queued" } }, 201, origin);
