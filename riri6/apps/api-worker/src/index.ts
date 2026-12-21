@@ -223,6 +223,16 @@ export default {
         }
         const project = await env.RIRI_DB.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first<{ id: string }>();
         if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        if (body.characters.some((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return true;
+          const item=value as JsonRecord;
+          return !textField(item.id,128) || !textField(item.name,120) || !textField(item.species,80) || !textField(item.role,120) || !item.profile || typeof item.profile!=="object" || Array.isArray(item.profile);
+        })) return json({ok:false,error:"Each character needs id, name, species, role and profile object"},400,origin);
+        if (body.scenes.some((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return true;
+          const item=value as JsonRecord;
+          return !textField(item.id,128) || !Number.isSafeInteger(item.sequence) || (item.sequence as number)<1 || !item.scene || typeof item.scene!=="object" || Array.isArray(item.scene);
+        })) return json({ok:false,error:"Each scene needs id, positive sequence and scene object"},400,origin);
         const characters = body.characters.map((value: unknown) => {
           if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid character record");
           const item = value as JsonRecord;
