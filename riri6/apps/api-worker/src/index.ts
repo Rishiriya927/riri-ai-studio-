@@ -115,6 +115,12 @@ export default {
     if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
     if (!isAuthorized(request, env)) return json({ ok: false, error: "Unauthorized" }, 401, origin);
     if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
+    if (request.method === "POST" && url.pathname !== "/api/media") {
+      const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+      if (contentType !== "application/json") {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415, origin);
+      }
+    }
 
     try {
       if (request.method === "POST" && url.pathname === "/api/media") {
