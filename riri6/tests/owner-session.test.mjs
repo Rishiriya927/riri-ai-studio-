@@ -44,3 +44,16 @@ test("session token digest rejects tokens outside the supported length",async()=
   await assert.rejects(auth.digestSessionToken("short"),/length is invalid/);
   await assert.rejects(auth.digestSessionToken("x".repeat(513)),/length is invalid/);
 });
+
+test("session digest rejects non-string runtime inputs",async()=>{
+  await assert.rejects(auth.digestSessionToken(null),/length is invalid/);
+  await assert.rejects(auth.digestSessionToken(123),/length is invalid/);
+});
+
+test("session revocation rejects malformed session records before repository access",async()=>{
+  let called=false;
+  const guardedRepo={async getByDigest(){return null;},async revoke(){called=true;}};
+  await assert.rejects(auth.revokeOwnerSession({...session,id:" "},guardedRepo,250),/Session id is required/);
+  await assert.rejects(auth.revokeOwnerSession({...session,createdAt:Number.NaN},guardedRepo,250),/revocation timestamp/);
+  assert.equal(called,false);
+});
