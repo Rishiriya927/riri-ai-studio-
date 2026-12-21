@@ -109,6 +109,40 @@ export default {
         return json({ ok: true, project: { id, name, description, status: "planning" } }, 201, origin);
       }
 
+      if (request.method === "GET" && url.pathname === "/api/approvals") {
+        const result = await env.RIRI_DB.prepare(
+          "SELECT id, task_id, action_kind, reason, status, requested_at FROM approvals ORDER BY requested_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, approvals: result.results ?? [] }, 200, origin);
+      }
+
+      const approvalDecisionMatch = url.pathname.match(/^\/api\/approvals\/([a-f0-9-]{36})\/decision$/i);
+      if (request.method === "POST" && approvalDecisionMatch) {
+        const body = await readJson(request);
+        const decision = body?.decision;
+        if (decision !== "approved" && decision !== "rejected") {
+          return json({ ok: false, error: "Decision must be approved or rejected" }, 400, origin);
+        }
+        const approvalId = approvalDecisionMatch[1];
+        const existing = await env.RIRI_DB.prepare(
+          "SELECT id, status FROM approvals WHERE id = ?"
+        ).bind(approvalId).first<{ id: string; status: string }>();
+        if (!existing) return json({ ok: false, error: "Approval not found" }, 404, origin);
+        if (existing.status !== "pending") {
+          return json({ ok: false, error: "Approval is no longer pending" }, 409, origin);
+        }
+        const updated = await env.RIRI_DB.prepare(
+          "UPDATE approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decided_by = ? WHERE id = ? AND status = 'pending'"
+        ).bind(decision, "owner-token", approvalId).run();
+        if ((updated.meta?.changes ?? 0) !== 1) {
+          return json({ ok: false, error: "Approval was already decided" }, 409, origin);
+        }
+        await env.RIRI_DB.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "approval." + decision, "approval", approvalId, JSON.stringify({ decision })).run();
+        return json({ ok: true, approval: { id: approvalId, status: decision } }, 200, origin);
+      }
+
       if (request.method === "GET" && url.pathname === "/api/tasks") {
         const result = await env.RIRI_DB.prepare(
           "SELECT id, project_id, agent_id, objective, status, estimated_cost_minor, currency, created_at FROM agent_tasks ORDER BY created_at DESC LIMIT 100"
