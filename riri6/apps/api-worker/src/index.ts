@@ -1,3 +1,4 @@
+import { D1StoryProjectRepository, type StoryDatabase, type StoryProjectRecord } from "../../../packages/movie-studio/src/d1-story-repository";
 export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
@@ -195,6 +196,56 @@ export default {
         await env.RIRI_DB.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
         await env.RIRI_DB.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
         return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
+      }
+
+      if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/story-projects") {
+        const storyRepository = new D1StoryProjectRepository(env.RIRI_DB as unknown as StoryDatabase);
+        if (request.method === "GET") {
+          const projectId = textField(url.searchParams.get("projectId"), 128);
+          if (!projectId) return json({ ok: false, error: "projectId query parameter is required" }, 400, origin);
+          const story = await storyRepository.getByProject(projectId);
+          return story ? json({ ok: true, story }, 200, origin) : json({ ok: false, error: "Story project not found" }, 404, origin);
+        }
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId, 128);
+        const title = textField(body?.title, 200);
+        const logline = textField(body?.logline, 4000);
+        const language = textField(body?.language, 16);
+        const targetAudience = textField(body?.targetAudience, 160);
+        if (!projectId || !title || !logline || !language || !targetAudience ||
+            !Array.isArray(body?.characters) || !Array.isArray(body?.scenes)) {
+          return json({ ok: false, error: "projectId, title, logline, language, targetAudience, characters[] and scenes[] are required" }, 400, origin);
+        }
+        const project = await env.RIRI_DB.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first<{ id: string }>();
+        if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        const characters = body.characters.map((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid character record");
+          const item = value as JsonRecord;
+          const id = textField(item.id, 128), name = textField(item.name, 120);
+          const species = textField(item.species, 80), role = textField(item.role, 120);
+          const profile = item.profile && typeof item.profile === "object" && !Array.isArray(item.profile) ? item.profile : null;
+          if (!id || !name || !species || !role || !profile) throw new Error("Each character needs id, name, species, role and profile object");
+          return { id, name, species, role, profileJson: JSON.stringify(profile) };
+        });
+        const scenes = body.scenes.map((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid scene record");
+          const item = value as JsonRecord;
+          const id = textField(item.id, 128);
+          const sequence = item.sequence;
+          const scene = item.scene && typeof item.scene === "object" && !Array.isArray(item.scene) ? item.scene : null;
+          if (!id || !Number.isSafeInteger(sequence) || !scene) throw new Error("Each scene needs id, positive sequence and scene object");
+          return { id, sequence: sequence as number, sceneJson: JSON.stringify(scene) };
+        });
+        const existing = await storyRepository.getByProject(projectId);
+        const story: StoryProjectRecord = {
+          id: textField(body?.id, 128) ?? existing?.id ?? crypto.randomUUID(),
+          projectId, title, logline, language, targetAudience, characters, scenes
+        };
+        await storyRepository.save(story);
+        await env.RIRI_DB.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "story_project.saved", "story_project", story.id, JSON.stringify({ projectId, characterCount: characters.length, sceneCount: scenes.length })).run();
+        return json({ ok: true, story }, 200, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/projects") {
