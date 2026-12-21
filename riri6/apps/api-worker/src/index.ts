@@ -2,6 +2,7 @@ export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
   OWNER_API_TOKEN?: string;
+  ELEVENLABS_API_KEY?: string;
   ENVIRONMENT?: string;
   ALLOWED_ORIGIN?: string;
 }
@@ -249,6 +250,30 @@ export default {
         await env.RIRI_DB!.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
         await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
         return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/audio-voices/catalog") {
+        if (!env.ELEVENLABS_API_KEY) return json({ok:false,error:"ElevenLabs is not configured on this development API. Add ELEVENLABS_API_KEY as a Worker secret."},503,origin);
+        const language=textField(url.searchParams.get("language"),8);
+        const gender=textField(url.searchParams.get("gender"),16);
+        const age=textField(url.searchParams.get("age"),24);
+        const search=textField(url.searchParams.get("search"),120);
+        const pageSizeRaw=Number(url.searchParams.get("pageSize")??"24");
+        const pageSize=Number.isSafeInteger(pageSizeRaw)?Math.min(100,Math.max(1,pageSizeRaw)):24;
+        const cursor=textField(url.searchParams.get("cursor"),500);
+        if(language&&!new Set(["en","hi"]).has(language)) return json({ok:false,error:"language must be en or hi"},400,origin);
+        if(gender&&!new Set(["male","female","neutral"]).has(gender)) return json({ok:false,error:"gender must be male, female or neutral"},400,origin);
+        if(age&&!new Set(["young","middle_aged","old"]).has(age)) return json({ok:false,error:"Provider age filter supports young, middle_aged or old. Baby, child and teen remain target-profile labels."},400,origin);
+        const params=new URLSearchParams({page_size:String(pageSize)});
+        if(language) params.set("language",language);
+        if(gender) params.set("gender",gender);
+        if(age) params.set("age",age);
+        if(search) params.set("search",search);
+        if(cursor) params.set("next_page_token",cursor);
+        const upstream=await fetch("https://api.elevenlabs.io/v2/voices?"+params.toString(),{headers:{"xi-api-key":env.ELEVENLABS_API_KEY,"accept":"application/json"}});
+        if(!upstream.ok) return json({ok:false,error:upstream.status===401||upstream.status===403?"ElevenLabs rejected the configured API key or its permissions.":"ElevenLabs voice catalogue request failed.",providerStatus:upstream.status},502,origin);
+        const payload=await upstream.json() as {voices?:Array<{voice_id?:string;name?:string;category?:string;description?:string;labels?:Record<string,string>;preview_url?:string}>;has_more?:boolean;next_page_token?:string|null;total_count?:number};
+        return json({ok:true,provider:"elevenlabs",voices:(payload.voices??[]).map(voice=>({voiceId:voice.voice_id??"",name:voice.name??"Unnamed voice",category:voice.category??null,description:voice.description??null,labels:voice.labels??{},previewUrl:voice.preview_url??null})).filter(voice=>voice.voiceId),hasMore:Boolean(payload.has_more),nextPageToken:payload.next_page_token??null,totalCount:payload.total_count??null},200,origin);
       }
 
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/audio-voices") {
