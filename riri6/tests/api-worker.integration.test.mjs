@@ -365,7 +365,7 @@ test("Google Gemini voice catalogue uses server-side service-account OAuth and r
     assert.equal(data.voices[0].languageCode,"en-US");
     assert.equal(data.nextPageToken,"next-page");
     assert.equal(requests.length,2);
-    assert.match(requests[0].body,String.raw`grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer`);
+    assert.ok(requests[0].body.includes("grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer"));
     assert.equal(requests[1].headers.get("authorization"),"Bearer test-google-access-token");
     const url=new URL(requests[1].url);
     assert.equal(url.searchParams.get("search"),"narrator");
