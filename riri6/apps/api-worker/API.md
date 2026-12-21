@@ -5,24 +5,32 @@ All API routes except `GET /health` require:
 
 ## Routes
 
-- `GET /health` — minimal service health.
+- `GET /health` — minimal service health and R2 binding status.
 - `GET /api/owner/summary` — project, task and pending approval counts.
 - `GET /api/projects` — latest 100 projects.
-- `POST /api/projects` — create a project. JSON: `{"name":"Baxter Adventure Series","description":"..." }`.
-- `GET /api/tasks` — latest 100 agent tasks.
+- `POST /api/projects` — create a project. JSON: `{"name":"Baxter Adventure Series","description":"..."}`.
+- `GET /api/tasks` — latest 100 agent task records.
 - `POST /api/tasks` — queue a task record. JSON: `{"agentId":"project-planner","objective":"Plan the next episode","projectId":null}`.
 - `GET /api/approvals` — latest 100 approval records.
 - `POST /api/approvals` — create a pending approval request. JSON: `{"actionKind":"publish","reason":"Owner review required","taskId":null}`. Supported kinds: `spend`, `publish`, `outreach`, `finance`, `permission_change`, `production_deploy`.
 - `POST /api/approvals/:id/decision` — decide one pending approval. JSON: `{"decision":"approved"}` or `{"decision":"rejected"}`. A decision is accepted only while the record is pending; the result is written to the audit log.
 - `GET /api/audit-logs` — latest 100 audit events.
+- `POST /api/media` — authenticated upload to private R2 storage. Accepts supported image, video and audio MIME types up to 20 MB.
+
+## Business HQ development preview
+
+`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals and audit-log read endpoints. It displays pending approvals and provides approve/reject controls. It does not yet provide project/task creation or approval-request creation forms. The temporary bearer token is held in page memory only.
 
 ## Important limitations
 
-The task endpoint records a queued task only; it does not yet dispatch the agent. Approval decisions are currently made through the temporary bearer-token gate and are not yet backed by finished owner login/session/MFA or a dashboard approval UI. The static Business HQ is not yet wired to this API.
+The task endpoint records a queued task only; it does not yet dispatch an agent. Approval decisions use a temporary bearer-token gate and are not yet backed by finished owner login/session/MFA. This dashboard is a development preview, not a production owner console.
+
+## Database migration note
+
+Apply `0001_initial.sql` followed by `0002_approval_compatibility.sql` to a fresh RiRi 6.0 database. The current development D1 database already has the compatibility columns added manually; do not apply migration 0002 to that existing database because it would attempt to add duplicate columns.
 
 ## Before any deployment
 
-- Create a new 6.0 D1 database and apply migrations.
 - Set `OWNER_API_TOKEN` as a Worker secret.
 - Set `ALLOWED_ORIGIN` to the exact 6.0 dashboard origin.
 - Run TypeScript checks, migration tests, API integration tests and security review.
