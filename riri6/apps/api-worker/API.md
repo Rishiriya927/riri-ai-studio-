@@ -8,7 +8,7 @@ All API routes except `GET /health` require:
 - `GET /health` — minimal service health and R2 binding status.
 - `GET /api/owner/summary` — project, task and pending approval counts.
 - `GET /api/agents` — registered development agent catalog and explicit execution readiness state.
-- `GET/POST /api/clients` — list/create CRM client leads; POST accepts name, optional validated email, company and source.\n- `GET/POST /api/channels` — list/register YouTube, Instagram, Facebook or other channel records. New records remain disconnected; OAuth and publishing are not implemented.\n- `GET /api/projects` — latest 100 projects.
+- `GET/POST /api/clients` — list/create CRM client leads; POST accepts name, optional validated email, company and source.\n- `GET/POST /api/channels` — list/register YouTube, Instagram, Facebook or other channel records. New records remain disconnected; OAuth and publishing are not implemented.\n- `GET/POST /api/story-projects` — read or save a story project with its Character Bible and ordered scenes. GET requires `?projectId=<project-id>`. POST accepts `projectId`, optional `id`, `title`, `logline`, `language`, `targetAudience`, `characters: [{id,name,species,role,profile}]` and `scenes: [{id,sequence,scene}]`. The referenced project must already exist.\n- `GET /api/projects` — latest 100 projects.
 - `POST /api/projects` — create a project. JSON: `{"name":"Baxter Adventure Series","description":"..."}`.
 - `GET /api/tasks` — latest 100 agent task records.
 - `POST /api/tasks` — queue a task record. JSON: `{"agentId":"project-planner","objective":"Plan the next episode","projectId":null}`.
@@ -90,3 +90,4 @@ These packages are implementation foundations, not a completed integrated produc
 
 - `packages/movie-studio/src/d1-story-repository.ts` adds batched D1 persistence for story projects, character profiles and ordered scenes. It validates unique character IDs, unique positive scene sequence numbers, and JSON object payloads. It loads characters and scenes with the story project.
 - `tests/story-project-d1.test.mjs` covers story validation and mocked batch save/load. This repository is not yet exposed through Worker API routes or wired to the Business HQ dashboard.
+\n\n## Story Studio API implementation boundary\n\nThe authenticated Story Studio route uses the D1 story repository to persist project metadata, character profiles and scene JSON. It requires migration `0005_movie_studio.sql` after migrations `0001`-`0004`; it is code-complete for development but cannot be exercised against the current Cloudflare D1 until the approved isolated staging database has the full migration chain. The CI tests use mocked D1 and do not prove live D1 behavior. No migration has been applied and no Worker has been deployed.\n
