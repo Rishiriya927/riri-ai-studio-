@@ -140,3 +140,55 @@ test("media upload rejects oversized streams even without Content-Length", async
   assert.equal(response.status, 413);
   assert.equal(mediaObjects.size, 0);
 });
+
+test("task queue validates input and persists a valid task", async () => {
+  const { call, auth } = setup();
+  const invalid = await call("/api/tasks", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ agentId: "planner", objective: " " })
+  });
+  assert.equal(invalid.status, 400);
+  const queued = await call("/api/tasks", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ agentId: "project-planner", objective: "Prepare episode outline" })
+  });
+  assert.equal(queued.status, 201);
+  assert.equal((await queued.json()).task.status, "queued");
+  assert.equal((await (await call("/api/tasks", { headers: auth })).json()).tasks.length, 1);
+});
+
+test("media upload stores a valid small file and writes an audit event", async () => {
+  const { call, auth, mediaObjects, db } = setup();
+  const response = await call("/api/media", {
+    method: "POST",
+    headers: { ...auth, "content-type": "image/png" },
+    body: new Uint8Array([137, 80, 78, 71])
+  });
+  assert.equal(response.status, 201);
+  const result = await response.json();
+  assert.equal(result.sizeBytes, 4);
+  assert.equal(mediaObjects.size, 1);
+  assert.equal(db.auditLogs.some(row => row.action === "media.uploaded"), true);
+});
+
+test("media upload rejects unsupported MIME types", async () => {
+  const { call, auth, mediaObjects } = setup();
+  const response = await call("/api/media", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/octet-stream" },
+    body: new Uint8Array([1, 2, 3])
+  });
+  assert.equal(response.status, 415);
+  assert.equal(mediaObjects.size, 0);
+});
+
+test("malformed JSON returns a validation error without writing a project", async () => {
+  const { call, auth, db } = setup();
+  const response = await call("/api/projects", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: "{bad-json"
+  });
+  assert.equal(response.status, 400);
+  assert.equal(db.projects.length, 0);
+});
