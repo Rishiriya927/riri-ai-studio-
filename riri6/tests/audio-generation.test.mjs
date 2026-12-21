@@ -34,3 +34,24 @@ test("speech job lifecycle requires output asset before success",()=>{
  assert.equal(completed.status,"succeeded");
  assert.throws(()=>audio.transitionSpeechJob(completed,"processing"),/Invalid speech job transition/);
 });
+
+test("owner approval gate binds approval to exact request and cost ceiling without submitting audio",()=>{
+ const coordinator=new audio.SpeechGenerationCoordinator();let submissions=0;
+ coordinator.register({...adapter,async submit(){submissions++;return {providerJobId:"job-1"};}});
+ const fingerprint=audio.speechRequestFingerprint(request);
+ const approval={requestId:request.id,requestFingerprint:fingerprint,approvedBy:"owner",approvedAt:"2026-12-21T00:00:00.000Z",expiresAt:"2026-12-22T00:00:00.000Z",maxCostMinor:80,currency:"USD"};
+ const result=audio.authorizeSpeechGeneration(request,approval,60,Date.parse("2026-12-21T12:00:00.000Z"));
+ assert.equal(result.authorized,true);
+ assert.equal(result.approvedMaximumCostMinor,80);
+ assert.equal(submissions,0);
+});
+test("owner approval gate rejects stale, mismatched and over-budget approvals",()=>{
+ const fingerprint=audio.speechRequestFingerprint(request);
+ const approval={requestId:request.id,requestFingerprint:fingerprint,approvedBy:"owner",approvedAt:"2026-12-21T00:00:00.000Z",expiresAt:"2026-12-21T01:00:00.000Z",maxCostMinor:80,currency:"USD"};
+ const now=Date.parse("2026-12-21T00:30:00.000Z");
+ assert.throws(()=>audio.authorizeSpeechGeneration(request,{...approval,requestFingerprint:"different"},10,now),/does not match/);
+ assert.throws(()=>audio.authorizeSpeechGeneration(request,approval,81,now),/exceeds/);
+ assert.throws(()=>audio.authorizeSpeechGeneration(request,approval,10,Date.parse("2026-12-21T02:00:00.000Z")),/expired/);
+ assert.throws(()=>audio.authorizeSpeechGeneration(request,{...approval,currency:"INR"},10,now),/currency/);
+ assert.throws(()=>audio.authorizeSpeechGeneration(request,{...approval,approvedBy:" "},10,now),/identified owner/);
+});
