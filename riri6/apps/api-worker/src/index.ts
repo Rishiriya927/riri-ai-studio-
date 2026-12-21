@@ -143,12 +143,28 @@ export default {
           "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/wav": "wav",
           "audio/mp4": "m4a", "audio/ogg": "ogg"
         };
+        const projectId = textField(url.searchParams.get("projectId"), 128);
+        if (projectId) {
+          const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+          if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        }
         const key = "uploads/" + new Date().toISOString().slice(0, 10) + "/" + crypto.randomUUID() + "." + extensionByType[contentType];
-        await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token" } });
-        await env.RIRI_DB!.prepare(
-          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), "owner-token", "media.uploaded", "r2_object", key, JSON.stringify({ contentType, sizeBytes: bytes.byteLength })).run();
-        return json({ ok: true, objectKey: key, contentType, sizeBytes: bytes.byteLength }, 201, origin);
+        const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))).map(value => value.toString(16).padStart(2, "0")).join("");
+        const assetId = crypto.randomUUID();
+        const mediaType = contentType.startsWith("image/") ? "image" : contentType.startsWith("video/") ? "video" : "audio";
+        await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token", assetId, checksumSha256: checksum } });
+        try {
+          await env.RIRI_DB!.prepare(
+            "INSERT INTO media_assets (id, project_id, object_key, media_type, mime_type, size_bytes, checksum_sha256, visibility, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'private', ?)"
+          ).bind(assetId, projectId, key, mediaType, contentType, bytes.byteLength, checksum, JSON.stringify({ uploadedBy: "owner-token" })).run();
+          await env.RIRI_DB!.prepare(
+            "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+          ).bind(crypto.randomUUID(), "owner-token", "media.uploaded", "media_asset", assetId, JSON.stringify({ objectKey: key, contentType, sizeBytes: bytes.byteLength, checksumSha256: checksum, projectId })).run();
+        } catch (error) {
+          await env.RIRI_MEDIA.delete(key);
+          throw error;
+        }
+        return json({ ok: true, asset: { id: assetId, projectId, objectKey: key, mediaType, contentType, sizeBytes: bytes.byteLength, checksumSha256: checksum, visibility: "private" } }, 201, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/agents") {
