@@ -47,3 +47,8 @@ The `workflow-engine` package currently provides in-process agent execution, emi
 ## Provider gateway safety boundary
 
 The provider gateway now supports optional preflight cost estimates, validates integer minor-unit costs and currency consistency, verifies adapter identity, and deduplicates identical requests by idempotency key within one process. Reusing a key with a different request is rejected. It does not automatically fall back to another provider. The cache is process-local and is not a billing ledger: before paid production use, persist idempotency keys and provider usage in D1 with a uniqueness constraint and reconcile actual provider charges. No live provider adapters or provider credentials are included in this package yet.
+
+
+## Finance ledger boundaries
+
+The `finance-ledger` package provides pure validation and calculation helpers for immutable RiRi Credit entries and a separate provider-usage record model. RiRi Credits are positive integer units and are never treated as INR/USD minor currency units. Account balance is derived from grants, debits, credits, adjustments and reversals; debits must pass a sufficient-balance check. Provider costs are tracked separately in integer minor currency units with a three-letter currency code. These helpers do not persist records or provide concurrency guarantees. Before enabling account mutations in the API, add D1 repository transactions/conditional writes, unique idempotency constraints, authorization scopes, and apply migration 0003 only to an approved dedicated staging database. Migration 0003 has not been applied to the current development D1 database.
