@@ -311,7 +311,7 @@ test("Audio voice API saves and reloads owner-selected English and Hindi voices"
   const {call,auth,db}=setup();
   await call("/api/projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Baxter"})});
   const projectId=db.projects[0].id;
-  for (const voice of [{language:"en",gender:"female",voiceLabel:"English Narrator"},{language:"hi",gender:"male",voiceLabel:"Hindi Narrator"}]) {
+  for (const voice of [{language:"en",gender:"female",ageCategory:"mature_adult",voiceLabel:"English Narrator"},{language:"hi",gender:"male",ageCategory:"senior",voiceLabel:"Hindi Narrator"}]) {
     const response=await call("/api/audio-voices",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId,...voice,provider:"manual"})});
     assert.equal(response.status,200);
   }
@@ -319,8 +319,10 @@ test("Audio voice API saves and reloads owner-selected English and Hindi voices"
   assert.equal(loaded.status,200);
   const selections=(await loaded.json()).selections;
   assert.equal(selections.length,2);
-  assert.equal(selections.find(x=>x.language==="en").voice_gender,"female");
-  assert.equal(selections.find(x=>x.language==="hi").voice_gender,"male");
+  assert.equal(selections.find(x=>x.language==="en").gender,"female");
+  assert.equal(selections.find(x=>x.language==="en").ageCategory,"mature_adult");
+  assert.equal(selections.find(x=>x.language==="hi").gender,"male");
+  assert.equal(selections.find(x=>x.language==="hi").ageCategory,"senior");
 });
 
 test("Audio voice API rejects unsupported language, gender and unknown project", async () => {
