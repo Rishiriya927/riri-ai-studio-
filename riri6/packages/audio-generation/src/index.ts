@@ -59,6 +59,20 @@ export function authorizeSpeechGeneration(
   return { authorized: true, requestFingerprint: fingerprint, approvedMaximumCostMinor: approval.maxCostMinor };
 }
 
+/** In-memory single-use guard for tests and request orchestration. Production must persist consumption atomically in D1. */
+export class SpeechApprovalRegistry {
+  private readonly consumed = new Set<string>();
+  consume(request: SpeechGenerationRequest, approval: SpeechGenerationApproval, estimatedCostMinor: number, now = Date.now()): { authorized: true; requestFingerprint: string; approvedMaximumCostMinor: number } {
+    if (this.consumed.has(approval.requestId)) throw new Error("Owner approval has already been consumed");
+    const result = authorizeSpeechGeneration(request, approval, estimatedCostMinor, now);
+    this.consumed.add(approval.requestId);
+    return result;
+  }
+  hasConsumed(requestId: string): boolean {
+    return this.consumed.has(requestId);
+  }
+}
+
 export interface SpeechJob {
   requestId: string;
   providerId: string;
