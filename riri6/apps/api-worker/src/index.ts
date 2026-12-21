@@ -197,6 +197,59 @@ export default {
         return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
       }
 
+      if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/movie-timelines") {
+        if (request.method === "GET") {
+          const id = textField(url.searchParams.get("id"), 128);
+          const projectId = textField(url.searchParams.get("projectId"), 128);
+          if (!id || !projectId) return json({ ok:false, error:"id and projectId query parameters are required" },400,origin);
+          const row = await env.RIRI_DB!.prepare("SELECT id,project_id,duration_ms FROM movie_timelines WHERE id=? AND project_id=?").bind(id,projectId).first<{id:string;project_id:string;duration_ms:number}>();
+          if (!row) return json({ok:false,error:"Movie timeline not found"},404,origin);
+          const tracks = await env.RIRI_DB!.prepare("SELECT id,kind,language,asset_id,start_ms,duration_ms,gain_millidb,muted FROM movie_timeline_tracks WHERE timeline_id=? ORDER BY start_ms,id").bind(id).all<{id:string;kind:string;language:string;asset_id:string;start_ms:number;duration_ms:number;gain_millidb:number;muted:number}>();
+          if (!tracks.success) throw new Error("Movie timeline tracks could not be loaded");
+          return json({ok:true,timeline:{id:row.id,projectId:row.project_id,durationMs:row.duration_ms,tracks:(tracks.results??[]).map(t=>({id:t.id,kind:t.kind,language:t.language,assetId:t.asset_id,startMs:t.start_ms,durationMs:t.duration_ms,gainMilliDb:t.gain_millidb,muted:t.muted===1}))}},200,origin);
+        }
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId,128);
+        const durationMs = body?.durationMs;
+        if (!projectId || !Number.isSafeInteger(durationMs) || (durationMs as number)<=0 || (durationMs as number)>86400000 || !Array.isArray(body?.tracks)) {
+          return json({ok:false,error:"projectId, durationMs (1 ms to 24 hours) and tracks[] are required"},400,origin);
+        }
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{id:string}>();
+        if (!project) return json({ok:false,error:"Project not found"},404,origin);
+        const timelineId = textField(body?.id,128) ?? crypto.randomUUID();
+        const tracks = body.tracks;
+        const ids = new Set<string>();
+        const allowedKinds = new Set(["dialogue","narration","music","sound_effect","subtitle"]);
+        for (const value of tracks) {
+          if (!value || typeof value!=="object" || Array.isArray(value)) return json({ok:false,error:"Each track must be an object"},400,origin);
+          const t=value as JsonRecord;
+          const id=textField(t.id,128), kind=textField(t.kind,32), language=textField(t.language,16), assetId=textField(t.assetId,128);
+          if (!id || ids.has(id) || !kind || !allowedKinds.has(kind) || !language || !assetId ||
+              !Number.isSafeInteger(t.startMs) || (t.startMs as number)<0 ||
+              !Number.isSafeInteger(t.durationMs) || (t.durationMs as number)<=0 ||
+              (t.startMs as number)+(t.durationMs as number)>(durationMs as number) ||
+              !Number.isSafeInteger(t.gainMilliDb) || (t.gainMilliDb as number)<-60000 || (t.gainMilliDb as number)>12000 ||
+              (t.muted!==true && t.muted!==false)) return json({ok:false,error:"Track fields, timing, gain or muted value are invalid"},400,origin);
+          ids.add(id);
+        }
+        const existing = await env.RIRI_DB!.prepare("SELECT project_id FROM movie_timelines WHERE id=?").bind(timelineId).first<{project_id:string}>();
+        if (existing && existing.project_id!==projectId) return json({ok:false,error:"Timeline id belongs to a different project"},409,origin);
+        for (const value of tracks) {
+          const assetId=(value as JsonRecord).assetId as string;
+          const asset=await env.RIRI_DB!.prepare("SELECT id FROM media_assets WHERE id=? AND project_id=?").bind(assetId,projectId).first<{id:string}>();
+          if (!asset) return json({ok:false,error:"Every timeline asset must belong to the same project"},400,origin);
+        }
+        const statements = [
+          env.RIRI_DB!.prepare("INSERT INTO movie_timelines (id,project_id,duration_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET duration_ms=excluded.duration_ms,updated_at=excluded.updated_at WHERE movie_timelines.project_id=excluded.project_id").bind(timelineId,projectId,durationMs,new Date().toISOString()),
+          env.RIRI_DB!.prepare("DELETE FROM movie_timeline_tracks WHERE timeline_id=?").bind(timelineId),
+          ...tracks.map((value:unknown)=>{const t=value as JsonRecord;return env.RIRI_DB!.prepare("INSERT INTO movie_timeline_tracks (id,timeline_id,kind,language,asset_id,start_ms,duration_ms,gain_millidb,muted) VALUES (?,?,?,?,?,?,?,?,?)").bind(t.id,timelineId,t.kind,t.language,t.assetId,t.startMs,t.durationMs,t.gainMilliDb,t.muted?1:0);})
+        ];
+        const batch = await env.RIRI_DB!.batch(statements);
+        if (batch.length!==statements.length || batch.some(result=>!result.success)) throw new Error("Movie timeline batch save failed");
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"owner-token","movie_timeline.saved","movie_timeline",timelineId,JSON.stringify({projectId,trackCount:tracks.length})).run();
+        return json({ok:true,timeline:{id:timelineId,projectId,durationMs,tracks}},200,origin);
+      }
+
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/story-projects") {
         if (request.method === "GET") {
           const projectId = textField(url.searchParams.get("projectId"), 128);
