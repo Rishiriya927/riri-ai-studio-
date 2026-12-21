@@ -8,6 +8,7 @@ const dashboard = read("apps/business-hq/index.html");
 const initial = read("database/migrations/0001_initial.sql");
 const approvalMigration = read("database/migrations/0002_approval_compatibility.sql");
 const contract = read("apps/api-worker/API.md");
+const stagingRunbook = read("STAGING_RUNBOOK.md");
 
 const checks = [
   ["API health route", api.includes('url.pathname === "/health"')],
@@ -27,6 +28,9 @@ const checks = [
   ["Approval compatibility migration adds action_type", /ADD COLUMN action_type/i.test(approvalMigration)],
   ["Approval compatibility migration adds title", /ADD COLUMN title/i.test(approvalMigration)],
   ["API contract documents media upload", /POST\s+`?\/api\/media`?/i.test(contract)],
+  ["Staging runbook protects RiRi 5.0 production", stagingRunbook.includes("Keep RiRi 5.0") && stagingRunbook.includes("never point staging at")],
+  ["Staging runbook requires isolated D1 and R2", stagingRunbook.includes("riri6-staging-business-db") && stagingRunbook.includes("riri6-staging-media-storage")],
+  ["Staging runbook documents mocked-test boundary", stagingRunbook.includes("mocked D1/R2 bindings") && stagingRunbook.includes("not real Cloudflare integration tests")],
 ];
 
 let failed = 0;
