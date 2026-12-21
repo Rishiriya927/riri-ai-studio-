@@ -37,3 +37,8 @@ Apply `0001_initial.sql` followed by `0002_approval_compatibility.sql` to a fres
 - Run TypeScript checks, migration tests, API integration tests and security review.
 - Use a new staging Worker name; never overwrite the RiRi 5.0 Worker.
 - Keep paid generation, external publishing, client outreach, financial actions and production deployment behind explicit owner approval.
+
+
+## Workflow engine execution boundary
+
+The `workflow-engine` package currently provides in-process agent execution, emits lifecycle events, enforces the task budget approval gate, and offers process-local duplicate suppression keyed by task ID. This is not a durable queue: entries are lost on isolate restart, are not shared across Worker isolates, and do not provide crash recovery or distributed exactly-once execution. The API `POST /api/tasks` remains a database enqueue/record operation and does not dispatch an agent. Durable dispatch requires a separately approved Cloudflare Queues/Workflows design, persistent state transitions, retry/dead-letter policy, and integration tests against staging resources. Do not represent this package as production-ready autonomous orchestration.
