@@ -2,19 +2,21 @@ export interface Env {
   RIRI_DB?: D1Database;
   OWNER_API_TOKEN?: string;
   ENVIRONMENT?: string;
+  ALLOWED_ORIGIN?: string;
 }
 
 type JsonRecord = Record<string, unknown>;
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 
-function json(data: JsonRecord, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
-  });
-}
-
-function unauthorized(): Response {
-  return json({ ok: false, error: "Unauthorized" }, 401);
+function json(data: JsonRecord, status = 200, origin?: string): Response {
+  const headers = new Headers(JSON_HEADERS);
+  if (origin) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("vary", "Origin");
+    headers.set("access-control-allow-headers", "authorization, content-type");
+    headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
+  }
+  return new Response(JSON.stringify(data), { status, headers });
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -24,29 +26,115 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function authorized(request: Request, env: Env): boolean {
-  const expected = env.OWNER_API_TOKEN;
+function isAuthorized(request: Request, env: Env): boolean {
+  const expected = env.OWNER_API_TOKEN ?? "";
   const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   return Boolean(expected && supplied && safeEqual(expected, supplied));
+}
+
+async function readJson(request: Request): Promise<JsonRecord | null> {
+  try {
+    const value: unknown = await request.json();
+    return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+  } catch {
+    return null;
+  }
+}
+
+function textField(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= max ? trimmed : null;
+}
+
+function corsOrigin(request: Request, env: Env): string | undefined {
+  const origin = request.headers.get("origin");
+  if (!origin) return undefined;
+  const allowed = new Set([env.ALLOWED_ORIGIN, "http://localhost:5173", "http://127.0.0.1:5173"].filter(Boolean));
+  return allowed.has(origin) ? origin : undefined;
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const origin = corsOrigin(request, env);
+
+    if (request.method === "OPTIONS") {
+      if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
+      return new Response(null, { status: 204, headers: origin ? {
+        "access-control-allow-origin": origin,
+        "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-max-age": "600",
+        "vary": "Origin"
+      } : {} });
+    }
+
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development" });
+      return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development" }, 200, origin);
     }
 
-    if (url.pathname.startsWith("/api/")) {
-      if (!authorized(request, env)) return unauthorized();
+    if (!url.pathname.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404, origin);
+    if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
+    if (!isAuthorized(request, env)) return json({ ok: false, error: "Unauthorized" }, 401, origin);
+    if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
+
+    try {
       if (request.method === "GET" && url.pathname === "/api/owner/summary") {
-        if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503);
         const result = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM projects").first<{ total: number }>();
-        return json({ ok: true, projects: result?.total ?? 0 });
+        const tasks = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM agent_tasks").first<{ total: number }>();
+        const approvals = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM approvals WHERE status = 'pending'").first<{ total: number }>();
+        return json({ ok: true, projects: result?.total ?? 0, tasks: tasks?.total ?? 0, pendingApprovals: approvals?.total ?? 0 }, 200, origin);
       }
-      return json({ ok: false, error: "Route not implemented" }, 404);
-    }
 
-    return json({ ok: false, error: "Not found" }, 404);
+      if (request.method === "GET" && url.pathname === "/api/projects") {
+        const result = await env.RIRI_DB.prepare(
+          "SELECT id, name, description, status, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, projects: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/projects") {
+        const body = await readJson(request);
+        const name = textField(body?.name, 120);
+        const description = typeof body?.description === "string" ? body.description.slice(0, 2000) : null;
+        if (!name) return json({ ok: false, error: "Project name is required (1–120 characters)" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB.prepare(
+          "INSERT INTO projects (id, name, description) VALUES (?, ?, ?)"
+        ).bind(id, name, description).run();
+        await env.RIRI_DB.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "project.created", "project", id).run();
+        return json({ ok: true, project: { id, name, description, status: "planning" } }, 201, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/tasks") {
+        const result = await env.RIRI_DB.prepare(
+          "SELECT id, project_id, agent_id, objective, status, estimated_cost_minor, currency, created_at FROM agent_tasks ORDER BY created_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, tasks: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/tasks") {
+        const body = await readJson(request);
+        const objective = textField(body?.objective, 2000);
+        const agentId = textField(body?.agentId, 100);
+        const projectId = typeof body?.projectId === "string" ? body.projectId : null;
+        if (!objective || !agentId) return json({ ok: false, error: "Objective and agentId are required" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB.prepare(
+          "INSERT INTO agent_tasks (id, project_id, agent_id, objective) VALUES (?, ?, ?, ?)"
+        ).bind(id, projectId, agentId, objective).run();
+        await env.RIRI_DB.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "task.queued", "agent_task", id).run();
+        return json({ ok: true, task: { id, projectId, agentId, objective, status: "queued" } }, 201, origin);
+      }
+
+      return json({ ok: false, error: "Route not found" }, 404, origin);
+    } catch {
+      return json({ ok: false, error: "Internal server error" }, 500, origin);
+    }
   },
 };
