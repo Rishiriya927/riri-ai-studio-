@@ -81,6 +81,7 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
 <h2 class="section-title">Projects</h2><div id="projects" class="list"><div class="item muted">Connect to load project data.</div></div>
 <h2 class="section-title">CRM Clients</h2><div id="clients" class="list"><div class="item muted">Connect to load client records.</div></div>
 <h2 class="section-title">Social Channels</h2><div id="channels" class="list"><div class="item muted">Connect to load channel records.</div></div>
+<h2 class="section-title">Registered AI Agents</h2><div id="agents" class="list"><div class="item muted">Connect to load agent registry.</div></div>
 <h2 class="section-title">Agent Tasks</h2><div id="tasks" class="list"><div class="item muted">Connect to load task records.</div></div>
 <h2 class="section-title">Owner Approvals</h2><div id="approvals" class="list"><div class="item muted">Connect to load approval requests.</div></div>
 <h2 class="section-title">Security Audit Log</h2><div id="audit" class="list"><div class="item muted">Connect to load audit events.</div></div>
@@ -103,8 +104,8 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
    byId(id).innerHTML = rows.length ? rows.map(makeHtml).join("") : '<div class="item muted">'+esc(empty)+'</div>';
  }
  async function refresh() {
-   const [summary, projects, tasks, approvals, audit, clients, channels] = await Promise.all([
-     api("/api/owner/summary"), api("/api/projects"), api("/api/tasks"), api("/api/approvals"), api("/api/audit-logs"), api("/api/clients"), api("/api/channels")
+   const [summary, projects, tasks, approvals, audit, clients, channels, agents] = await Promise.all([
+     api("/api/owner/summary"), api("/api/projects"), api("/api/tasks"), api("/api/approvals"), api("/api/audit-logs"), api("/api/clients"), api("/api/channels"), api("/api/agents")
    ]);
    byId("projectCount").textContent = summary.projects ?? 0;
    byId("taskCount").textContent = summary.tasks ?? 0;
@@ -113,6 +114,7 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
    renderList("projects", projects.projects || [], p => '<div class="item"><strong>'+esc(p.name)+'</strong><small>'+esc(p.status)+' · '+esc(p.description || "No description")+'</small></div>', "No projects yet.");
    renderList("clients", clients.clients || [], client => '<div class="item"><strong>'+esc(client.name)+'</strong><small>'+esc(client.company || "No company")+' · '+esc(client.email || "No email")+' · '+esc(client.status || "lead")+'</small></div>', "No CRM clients yet.");
    renderList("channels", channels.channels || [], channel => '<div class="item"><strong>'+esc(channel.display_name)+'</strong><small>'+esc(channel.platform)+' · '+esc(channel.status)+' · '+esc(channel.external_account_id || "No external account ID")+'</small></div>', "No social channels registered.");
+   renderList("agents", agents.agents || [], agent => '<div class="item"><strong>'+esc(agent.name)+'</strong><small>'+esc(agent.id)+' · '+esc((agent.capabilities || []).join(", "))+' · '+esc(agent.execution)+'</small></div>', "No registered agents.");
    renderList("tasks", tasks.tasks || [], t => '<div class="item"><strong>'+esc(t.objective)+'</strong><small>'+esc(t.agent_id)+' · '+esc(t.status)+' · '+esc(t.id)+'</small></div>', "No task records yet.");
    renderList("approvals", approvals.approvals || [], a => {
      const buttons = a.status === "pending" ? '<button class="secondary" data-decision="approved" data-id="'+esc(a.id)+'">Approve</button><button class="secondary" data-decision="rejected" data-id="'+esc(a.id)+'">Reject</button>' : "";
