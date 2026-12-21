@@ -19,7 +19,7 @@ All API routes except `GET /health` require:
 
 ## Business HQ development preview
 
-`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals and audit-log read endpoints. It displays pending approvals and provides approve/reject controls. It does not yet provide project/task creation or approval-request creation forms. The temporary bearer token is held in page memory only.
+`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals and audit-log read endpoints. It includes forms to create projects, queue agent task records and request owner approval. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
 
 ## Important limitations
 
