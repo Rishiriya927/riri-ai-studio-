@@ -18,5 +18,27 @@
       "binding": "RIRI_MEDIA",
       "bucket_name": "riri6-media-storage"
     }
-  ]
+  ],
+  "env": {
+    "staging": {
+      "name": "riri-ai-business-os-6-staging",
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "ALLOWED_ORIGIN": "https://riri6-staging.pages.dev"
+      },
+      "d1_databases": [
+        {
+          "binding": "RIRI_DB",
+          "database_name": "riri6-staging-business-db",
+          "database_id": "a562212b-0b2e-4dea-94df-1f6f6133007d"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "RIRI_MEDIA",
+          "bucket_name": "riri6-staging-media-storage"
+        }
+      ]
+    }
+  }
 }
