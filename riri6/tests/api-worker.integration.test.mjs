@@ -25,6 +25,7 @@ class MemoryD1 {
   mediaAssets = [];
   movieTimelines = [];
   movieTimelineTracks = [];
+  audioVoiceSelections = [];
 
   prepare(sql) {
     const db = this;
@@ -35,6 +36,7 @@ class MemoryD1 {
         if (sql.includes("COUNT(*) AS total FROM projects")) return { total: db.projects.length };
         if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
         if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
+        if (sql.includes("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {id:row.id} : null; }
         if (sql.includes("SELECT id FROM media_assets WHERE id=? AND project_id=?")) return db.mediaAssets.some(x=>x.id===values[0]&&x.project_id===values[1]) ? {id:values[0]} : null;
         if (sql.includes("SELECT project_id FROM movie_timelines WHERE id=?")) { const row=db.movieTimelines.find(x=>x.id===values[0]); return row ? {project_id:row.project_id} : null; }
         if (sql.includes("SELECT id,project_id,duration_ms FROM movie_timelines")) { const row=db.movieTimelines.find(x=>x.id===values[0]&&x.project_id===values[1]); return row ?? null; }
@@ -51,6 +53,7 @@ class MemoryD1 {
       },
       async all() {
         if (sql.includes("FROM projects ORDER BY")) return { results: [...db.projects] };
+        if (sql.includes("FROM audio_voice_selections")) return {success:true,results:db.audioVoiceSelections.filter(x=>x.project_id===values[0]).sort((a,b)=>a.language.localeCompare(b.language))};
         if (sql.includes("FROM movie_timeline_tracks")) return {success:true,results:db.movieTimelineTracks.filter(x=>x.timeline_id===values[0]).sort((a,b)=>a.start_ms-b.start_ms)};
         if (sql.includes("FROM story_characters")) return { success:true, results:db.storyCharacters.filter(x=>x.story_project_id===values[0]) };
         if (sql.includes("FROM story_scenes")) return { success:true, results:db.storyScenes.filter(x=>x.story_project_id===values[0]).sort((a,b)=>a.sequence-b.sequence) };
@@ -77,6 +80,8 @@ class MemoryD1 {
           const row = db.approvals.find(x => x.id === values[2] && x.status === "pending");
           if (row) row.status = values[0];
           return { meta: { changes: row ? 1 : 0 } };
+        } else if (sql.includes("INSERT INTO audio_voice_selections")) {
+          const row={id:values[0],project_id:values[1],language:values[2],voice_gender:values[3],voice_label:values[4],provider:values[5],provider_voice_id:values[6]}; const old=db.audioVoiceSelections.find(x=>x.project_id===row.project_id&&x.language===row.language); if(old) Object.assign(old,row); else db.audioVoiceSelections.push(row);
         } else if (sql.includes("INSERT INTO movie_timelines")) {
           const row={id:values[0],project_id:values[1],duration_ms:values[2]}; const old=db.movieTimelines.find(x=>x.id===row.id); if(old) Object.assign(old,row); else db.movieTimelines.push(row);
         } else if (sql.includes("DELETE FROM movie_timeline_tracks")) {
@@ -299,6 +304,31 @@ test("Story Studio API rejects missing projects and duplicate scene sequences", 
   assert.equal(db.storyProjects.length,0);
 });
 
+
+
+test("Audio voice API saves and reloads owner-selected English and Hindi voices", async () => {
+  const {call,auth,db}=setup();
+  await call("/api/projects",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({name:"Baxter"})});
+  const projectId=db.projects[0].id;
+  for (const voice of [{language:"en",gender:"female",voiceLabel:"English Narrator"},{language:"hi",gender:"male",voiceLabel:"Hindi Narrator"}]) {
+    const response=await call("/api/audio-voices",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId,...voice,provider:"manual"})});
+    assert.equal(response.status,200);
+  }
+  const loaded=await call("/api/audio-voices?projectId="+projectId,{headers:auth});
+  assert.equal(loaded.status,200);
+  const selections=(await loaded.json()).selections;
+  assert.equal(selections.length,2);
+  assert.equal(selections.find(x=>x.language==="en").voice_gender,"female");
+  assert.equal(selections.find(x=>x.language==="hi").voice_gender,"male");
+});
+
+test("Audio voice API rejects unsupported language, gender and unknown project", async () => {
+  const {call,auth,db}=setup();
+  const missing=await call("/api/audio-voices",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId:"missing",language:"fr",gender:"robot",voiceLabel:"Test"})});
+  assert.equal(missing.status,400);
+  const projectMissing=await call("/api/audio-voices",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({projectId:"missing",language:"en",gender:"female",voiceLabel:"Test"})});
+  assert.equal(projectMissing.status,404);
+});
 
 test("Movie Editor timeline API saves, reloads and enforces project asset ownership", async () => {
   const { call, auth, db } = setup();
