@@ -42,3 +42,8 @@ Apply `0001_initial.sql` followed by `0002_approval_compatibility.sql` to a fres
 ## Workflow engine execution boundary
 
 The `workflow-engine` package currently provides in-process agent execution, emits lifecycle events, enforces the task budget approval gate, and offers process-local duplicate suppression keyed by task ID. This is not a durable queue: entries are lost on isolate restart, are not shared across Worker isolates, and do not provide crash recovery or distributed exactly-once execution. The API `POST /api/tasks` remains a database enqueue/record operation and does not dispatch an agent. Durable dispatch requires a separately approved Cloudflare Queues/Workflows design, persistent state transitions, retry/dead-letter policy, and integration tests against staging resources. Do not represent this package as production-ready autonomous orchestration.
+
+
+## Provider gateway safety boundary
+
+The provider gateway now supports optional preflight cost estimates, validates integer minor-unit costs and currency consistency, verifies adapter identity, and deduplicates identical requests by idempotency key within one process. Reusing a key with a different request is rejected. It does not automatically fall back to another provider. The cache is process-local and is not a billing ledger: before paid production use, persist idempotency keys and provider usage in D1 with a uniqueness constraint and reconcile actual provider charges. No live provider adapters or provider credentials are included in this package yet.
