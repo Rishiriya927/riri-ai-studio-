@@ -32,6 +32,10 @@ export class D1StoryProjectRepository{
   constructor(private readonly db:StoryDatabase){}
   async save(p:StoryProjectRecord,updatedAt=new Date().toISOString()):Promise<void>{
     validateStoryProjectRecord(p);required(updatedAt,"Updated timestamp",64);
+    const existingByProject=await this.db.prepare("SELECT id FROM story_projects WHERE project_id=?").bind(p.projectId).first<{id:string}>();
+    if(existingByProject&&existingByProject.id!==p.id)throw new Error("Project already has a different story project id");
+    const existingById=await this.db.prepare("SELECT project_id FROM story_projects WHERE id=?").bind(p.id).first<{project_id:string}>();
+    if(existingById&&existingById.project_id!==p.projectId)throw new Error("Story project id belongs to a different project");
     const statements=[
       this.db.prepare("INSERT INTO story_projects (id,project_id,title,logline,language,target_audience,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,logline=excluded.logline,language=excluded.language,target_audience=excluded.target_audience,updated_at=excluded.updated_at WHERE story_projects.project_id=excluded.project_id").bind(p.id,p.projectId,p.title,p.logline,p.language,p.targetAudience,updatedAt),
       this.db.prepare("DELETE FROM story_characters WHERE story_project_id=?").bind(p.id),
