@@ -151,6 +151,12 @@ export default {
         return json({ ok: true, objectKey: key, contentType, sizeBytes: bytes.byteLength }, 201, origin);
       }
 
+      if (request.method === "GET" && url.pathname === "/api/agents") {
+        return json({ ok: true, agents: [
+          { id: "project-planner", name: "Project Planner", capabilities: ["project planning", "episode outline", "story planning"], status: "available", execution: "not_connected" }
+        ] }, 200, origin);
+      }
+
       if (request.method === "GET" && url.pathname === "/api/owner/summary") {
         const result = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM projects").first<{ total: number }>();
         const tasks = await env.RIRI_DB.prepare("SELECT COUNT(*) AS total FROM agent_tasks").first<{ total: number }>();
