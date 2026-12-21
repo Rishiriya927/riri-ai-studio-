@@ -8,6 +8,9 @@ interface SessionRow {
 export class D1OwnerSessionRepository implements SessionRepository {
   constructor(private readonly db: D1DatabaseLike) {}
   async getByDigest(tokenDigest: string): Promise<OwnerSession | null> {
+    if (typeof tokenDigest !== "string" || !/^[a-f0-9]{64}$/.test(tokenDigest)) {
+      throw new Error("Invalid session token digest");
+    }
     const row = await this.db.prepare(
       "SELECT id, owner_id, token_digest, created_at, expires_at, revoked_at, mfa_verified FROM owner_sessions WHERE token_digest = ? LIMIT 1"
     ).bind(tokenDigest).first<SessionRow>();
