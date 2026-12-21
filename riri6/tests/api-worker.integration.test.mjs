@@ -1,0 +1,142 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+
+const sourcePath = new URL("../apps/api-worker/src/index.ts", import.meta.url);
+const source = readFileSync(fileURLToPath(sourcePath), "utf8");
+const compiled = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+}).outputText;
+const workerUrl = "data:text/javascript;base64," + Buffer.from(compiled).toString("base64");
+const { default: worker } = await import(workerUrl);
+
+class MemoryD1 {
+  projects = [];
+  tasks = [];
+  approvals = [];
+  auditLogs = [];
+
+  prepare(sql) {
+    const db = this;
+    let values = [];
+    const statement = {
+      bind(...args) { values = args; return statement; },
+      async first() {
+        if (sql.includes("COUNT(*) AS total FROM projects")) return { total: db.projects.length };
+        if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
+        if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
+        if (sql.includes("SELECT id FROM projects WHERE id")) return db.projects.some(x => x.id === values[0]) ? { id: values[0] } : null;
+        if (sql.includes("SELECT id FROM agent_tasks WHERE id")) return db.tasks.some(x => x.id === values[0]) ? { id: values[0] } : null;
+        if (sql.includes("SELECT id, status FROM approvals WHERE id")) {
+          const row = db.approvals.find(x => x.id === values[0]);
+          return row ? { id: row.id, status: row.status } : null;
+        }
+        return null;
+      },
+      async all() {
+        if (sql.includes("FROM projects ORDER BY")) return { results: [...db.projects] };
+        if (sql.includes("FROM agent_tasks ORDER BY")) return { results: [...db.tasks] };
+        if (sql.includes("FROM approvals ORDER BY")) return { results: [...db.approvals] };
+        if (sql.includes("FROM audit_logs ORDER BY")) return { results: [...db.auditLogs] };
+        return { results: [] };
+      },
+      async run() {
+        if (sql.includes("INSERT INTO projects")) {
+          db.projects.push({ id: values[0], name: values[1], description: values[2], status: "planning" });
+        } else if (sql.includes("INSERT INTO agent_tasks")) {
+          db.tasks.push({ id: values[0], project_id: values[1], agent_id: values[2], objective: values[3], status: "queued" });
+        } else if (sql.includes("INSERT INTO approvals")) {
+          db.approvals.push({ id: values[0], action_type: values[1], title: values[2], details: values[3], task_id: values[4], action_kind: values[5], reason: values[6], status: "pending" });
+        } else if (sql.includes("UPDATE approvals SET status")) {
+          const row = db.approvals.find(x => x.id === values[2] && x.status === "pending");
+          if (row) row.status = values[0];
+          return { meta: { changes: row ? 1 : 0 } };
+        } else if (sql.includes("INSERT INTO audit_logs")) {
+          db.auditLogs.push({ id: values[0], actor_id: values[1], action: values[2], target_type: values[3], target_id: values[4], detail_json: values[5] ?? null });
+        }
+        return { meta: { changes: 1 } };
+      }
+    };
+    return statement;
+  }
+}
+
+function setup() {
+  const db = new MemoryD1();
+  const mediaObjects = new Map();
+  const env = {
+    RIRI_DB: db,
+    RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); } },
+    OWNER_API_TOKEN: "test-owner-token",
+    ENVIRONMENT: "test",
+    ALLOWED_ORIGIN: "https://hq.example.test"
+  };
+  const call = (path, options = {}) => worker.fetch(new Request("https://api.example.test" + path, options), env);
+  const auth = { authorization: "Bearer test-owner-token" };
+  return { db, mediaObjects, env, call, auth };
+}
+
+test("health route is public and reports environment", async () => {
+  const { call } = setup();
+  const response = await call("/health");
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).environment, "test");
+});
+
+test("API rejects missing and invalid owner tokens", async () => {
+  const { call } = setup();
+  assert.equal((await call("/api/projects")).status, 401);
+  assert.equal((await call("/api/projects", { headers: { authorization: "Bearer wrong" } })).status, 401);
+});
+
+test("API blocks unapproved browser origins and allows configured origin", async () => {
+  const { call, auth } = setup();
+  const blocked = await call("/api/projects", { headers: { ...auth, origin: "https://evil.example" } });
+  assert.equal(blocked.status, 403);
+  const allowed = await call("/api/projects", { headers: { ...auth, origin: "https://hq.example.test" } });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://hq.example.test");
+});
+
+test("project creation is persisted and appears in list and summary", async () => {
+  const { call, auth } = setup();
+  const created = await call("/api/projects", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Baxter Adventure Series", description: "Pilot project" })
+  });
+  assert.equal(created.status, 201);
+  const project = (await created.json()).project;
+  assert.equal(project.name, "Baxter Adventure Series");
+  assert.equal((await (await call("/api/projects", { headers: auth })).json()).projects.length, 1);
+  assert.equal((await (await call("/api/owner/summary", { headers: auth })).json()).projects, 1);
+});
+
+test("approval can be requested and decided only once", async () => {
+  const { call, auth } = setup();
+  const requested = await call("/api/approvals", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ actionKind: "publish", reason: "Owner review before publishing" })
+  });
+  assert.equal(requested.status, 201);
+  const id = (await requested.json()).approval.id;
+  const decision = () => call("/api/approvals/" + id + "/decision", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ decision: "approved" })
+  });
+  assert.equal((await decision()).status, 200);
+  assert.equal((await decision()).status, 409);
+});
+
+test("media upload rejects oversized streams even without Content-Length", async () => {
+  const { call, auth, mediaObjects } = setup();
+  const tooLarge = new Uint8Array(20 * 1024 * 1024 + 1);
+  const response = await call("/api/media", {
+    method: "POST",
+    headers: { ...auth, "content-type": "image/png" },
+    body: tooLarge
+  });
+  assert.equal(response.status, 413);
+  assert.equal(mediaObjects.size, 0);
+});
