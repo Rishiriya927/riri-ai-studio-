@@ -3,8 +3,50 @@ export interface Env {
   RIRI_MEDIA?: R2Bucket;
   OWNER_API_TOKEN?: string;
   ELEVENLABS_API_KEY?: string;
+  GOOGLE_CLOUD_PROJECT_ID?: string;
+  GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
+  GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?: string;
   ENVIRONMENT?: string;
   ALLOWED_ORIGIN?: string;
+}
+
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\\+/g, "-").replace(/\\//g, "_");
+}
+
+function utf8Base64Url(value: string): string {
+  return base64Url(new TextEncoder().encode(value));
+}
+
+async function googleAccessToken(env: Env): Promise<string | null> {
+  const email = env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? "";
+  const pem = (env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+  if (!email || !pem || !env.GOOGLE_CLOUD_PROJECT_ID) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const header = utf8Base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = utf8Base64Url(JSON.stringify({
+    iss: email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600
+  }));
+  const unsigned = header + "." + claims;
+  const keyBytes = Uint8Array.from(atob(pem.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g, "")), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", keyBytes.buffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned)));
+  const assertion = unsigned + "." + base64Url(signature);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
+  });
+  if (!response.ok) return null;
+  const data = await response.json() as { access_token?: string };
+  return data.access_token ?? null;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -274,6 +316,28 @@ export default {
         if(!upstream.ok) return json({ok:false,error:upstream.status===401||upstream.status===403?"ElevenLabs rejected the configured API key or its permissions.":"ElevenLabs voice catalogue request failed.",providerStatus:upstream.status},502,origin);
         const payload=await upstream.json() as {voices?:Array<{voice_id?:string;name?:string;category?:string;description?:string;labels?:Record<string,string>;preview_url?:string}>;has_more?:boolean;next_page_token?:string|null;total_count?:number};
         return json({ok:true,provider:"elevenlabs",voices:(payload.voices??[]).map(voice=>({voiceId:voice.voice_id??"",name:voice.name??"Unnamed voice",category:voice.category??null,description:voice.description??null,labels:voice.labels??{},previewUrl:voice.preview_url??null})).filter(voice=>voice.voiceId),hasMore:Boolean(payload.has_more),nextPageToken:payload.next_page_token??null,totalCount:payload.total_count??null},200,origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/audio-voices/google/catalog") {
+        if (!env.GOOGLE_CLOUD_PROJECT_ID || !env.GOOGLE_SERVICE_ACCOUNT_EMAIL || !env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY) {
+          return json({ok:false,error:"Google Gemini TTS is not configured. Add the Google Cloud project ID and service-account credentials as development Worker secrets."},503,origin);
+        }
+        const search=textField(url.searchParams.get("search"),120);
+        const type=textField(url.searchParams.get("type"),24)??"prebuilt";
+        const pageSizeRaw=Number(url.searchParams.get("pageSize")??"50");
+        const pageSize=Number.isSafeInteger(pageSizeRaw)?Math.min(50,Math.max(1,pageSizeRaw)):50;
+        const pageToken=textField(url.searchParams.get("pageToken"),1000);
+        if(!new Set(["prebuilt","prompted","replicated"]).has(type)) return json({ok:false,error:"type must be prebuilt, prompted or replicated"},400,origin);
+        const accessToken=await googleAccessToken(env);
+        if(!accessToken) return json({ok:false,error:"Google Cloud service-account authentication failed. Check the credentials and Vertex AI permissions."},502,origin);
+        const params=new URLSearchParams({type,pageSize:String(pageSize)});
+        if(search) params.set("search",search);
+        if(pageToken) params.set("pageToken",pageToken);
+        const upstream=await fetch("https://aiplatform.googleapis.com/v1beta1/projects/"+encodeURIComponent(env.GOOGLE_CLOUD_PROJECT_ID)+"/locations/global/voices?"+params.toString(),{headers:{authorization:"Bearer "+accessToken,accept:"application/json"}});
+        if(!upstream.ok) return json({ok:false,error:upstream.status===401||upstream.status===403?"Google Cloud rejected the service account or its Vertex AI permissions.":"Google voice catalogue request failed.",providerStatus:upstream.status},502,origin);
+        const payload=await upstream.json() as {voices?:Array<{id?:string;name?:string;languageCode?:string;language_code?:string;gender?:string;accent?:string;pitch?:string;persona?:string;description?:string;type?:string}>;nextPageToken?:string};
+        const voices=(payload.voices??[]).map(voice=>({voiceId:voice.id??"",name:voice.name??voice.id??"Unnamed voice",languageCode:voice.languageCode??voice.language_code??null,gender:voice.gender??null,accent:voice.accent??null,pitch:voice.pitch??null,persona:voice.persona??null,description:voice.description??null,type:voice.type??type})).filter(voice=>voice.voiceId);
+        return json({ok:true,provider:"google_gemini_tts",modelOptions:["gemini-3.8-flash-tts","gemini-3.8-flash-lite-tts"],voices,nextPageToken:payload.nextPageToken??null},200,origin);
       }
 
       if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/audio-voices") {
