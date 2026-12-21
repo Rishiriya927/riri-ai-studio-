@@ -16,6 +16,7 @@ test("session validation rejects expired, revoked and non-MFA sessions",async()=
 test("session revocation is idempotent",async()=>{session.revokedAt=undefined;await auth.revokeOwnerSession(session,repo,250);assert.equal(session.revokedAt,250);await auth.revokeOwnerSession(session,repo,300);assert.equal(session.revokedAt,250);});
 
 test("session validation rejects future-created and malformed timestamp records",async()=>{
+  session.revokedAt=undefined;
   const originalCreatedAt=session.createdAt;
   const originalExpiresAt=session.expiresAt;
   session.createdAt=201;
