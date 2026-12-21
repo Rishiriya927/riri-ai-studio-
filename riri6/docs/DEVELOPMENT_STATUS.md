@@ -13,7 +13,7 @@
 - [x] Request size limits, strict JSON content type, CORS allowlist and owner-token gate
 - [x] Mocked API integration tests and GitHub Actions CI
 - [x] Consolidated master product scope and delivery milestones
-- [x] Additive D1 schema foundation for channels, clients, workflows, agent registry, media assets, provider usage, internal credit ledger and approval events
+- [x] Additive D1 schema foundation for channels, clients, workflows, agent registry, media assets, provider usage, internal credit ledger and approval events\n- [x] Audio Studio voice profile controls for English/Hindi, male/female presentation and six target age categories (selection metadata only)\n- [x] API support and additive migration file for voice age-category metadata; migration still requires isolated staging application and verification
 
 ## Not yet implemented or verified
 - [ ] Apply migration 0003 to an isolated RiRi 6.0 staging D1 database and verify it against real D1
