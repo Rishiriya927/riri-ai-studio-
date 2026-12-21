@@ -7,6 +7,7 @@ const api = read("apps/api-worker/src/index.ts");
 const dashboard = read("apps/business-hq/index.html");
 const initial = read("database/migrations/0001_initial.sql");
 const approvalMigration = read("database/migrations/0002_approval_compatibility.sql");
+const foundationMigration = read("database/migrations/0003_business_foundations.sql");
 const contract = read("apps/api-worker/API.md");
 const stagingRunbook = read("STAGING_RUNBOOK.md");
 
@@ -27,6 +28,14 @@ const checks = [
   ["Initial migration creates approvals table", /CREATE TABLE IF NOT EXISTS approvals/i.test(initial)],
   ["Approval compatibility migration adds action_type", /ADD COLUMN action_type/i.test(approvalMigration)],
   ["Approval compatibility migration adds title", /ADD COLUMN title/i.test(approvalMigration)],
+  ["Foundation migration creates channels", /CREATE TABLE IF NOT EXISTS channels/i.test(foundationMigration)],
+  ["Foundation migration creates clients", /CREATE TABLE IF NOT EXISTS clients/i.test(foundationMigration)],
+  ["Foundation migration creates durable workflow runs", /CREATE TABLE IF NOT EXISTS workflow_runs/i.test(foundationMigration)],
+  ["Foundation migration creates agent registry", /CREATE TABLE IF NOT EXISTS agent_registry/i.test(foundationMigration)],
+  ["Foundation migration creates private media assets", /CREATE TABLE IF NOT EXISTS media_assets/i.test(foundationMigration)],
+  ["Foundation migration separates provider usage", /CREATE TABLE IF NOT EXISTS provider_usage/i.test(foundationMigration)],
+  ["Foundation migration creates internal credit ledger", /CREATE TABLE IF NOT EXISTS credit_ledger/i.test(foundationMigration)],
+  ["Foundation migration records approval events", /CREATE TABLE IF NOT EXISTS approval_events/i.test(foundationMigration)],
   ["API contract documents media upload", /POST\s+`?\/api\/media`?/i.test(contract)],
   ["Staging runbook protects RiRi 5.0 production", stagingRunbook.includes("Keep RiRi 5.0") && stagingRunbook.toLowerCase().includes("never point staging at")],
   ["Staging runbook requires isolated D1 and R2", stagingRunbook.includes("riri6-staging-business-db") && stagingRunbook.includes("riri6-staging-media-storage")],
