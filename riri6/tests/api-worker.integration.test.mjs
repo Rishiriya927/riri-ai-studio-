@@ -52,7 +52,7 @@ class MemoryD1 {
           db.projects.push({ id: values[0], name: values[1], description: values[2], status: "planning" });
         } else if (sql.includes("INSERT INTO agent_tasks")) {
           db.tasks.push({ id: values[0], project_id: values[1], agent_id: values[2], objective: values[3], status: "queued" });
-        } else if (sql.includes("INSERT INTO clients")) {\n          db.clients.push({ id: values[0], name: values[1], email: values[2], company: values[3], source: values[4], status: "lead" });\n        } else if (sql.includes("INSERT INTO channels")) {\n          db.channels.push({ id: values[0], platform: values[1], display_name: values[2], external_account_id: values[3], status: "disconnected" });\n        } else if (sql.includes("INSERT INTO clients")) {
+        } else if (sql.includes("INSERT INTO clients")) {
           db.clients.push({ id: values[0], name: values[1], email: values[2], company: values[3], source: values[4], status: "lead" });
         } else if (sql.includes("INSERT INTO channels")) {
           db.channels.push({ id: values[0], platform: values[1], display_name: values[2], external_account_id: values[3], status: "disconnected" });
