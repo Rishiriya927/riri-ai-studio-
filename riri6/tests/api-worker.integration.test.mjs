@@ -94,6 +94,15 @@ test("health route is public and reports environment", async () => {
   assert.equal((await response.json()).environment, "test");
 });
 
+test("agent registry endpoint lists available agents without claiming live execution", async () => {
+  const { call, auth } = setup();
+  const response = await call("/api/agents", { headers: auth });
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.agents.some(agent => agent.id === "project-planner"), true);
+  assert.equal(data.agents[0].execution, "not_connected");
+});
+
 test("API rejects missing and invalid owner tokens", async () => {
   const { call } = setup();
   assert.equal((await call("/api/projects")).status, 401);
