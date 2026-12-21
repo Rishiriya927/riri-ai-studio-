@@ -1,5 +1,6 @@
 export interface Env {
   RIRI_DB?: D1Database;
+  RIRI_MEDIA?: R2Bucket;
   OWNER_API_TOKEN?: string;
   ENVIRONMENT?: string;
   ALLOWED_ORIGIN?: string;
@@ -71,7 +72,7 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development" }, 200, origin);
+      return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development", mediaStorageConfigured: Boolean(env.RIRI_MEDIA) }, 200, origin);
     }
 
     if (!url.pathname.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404, origin);
