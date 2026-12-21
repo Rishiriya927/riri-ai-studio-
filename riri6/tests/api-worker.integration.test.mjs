@@ -382,7 +382,10 @@ test("media upload stores a valid small file and writes an audit event", async (
   });
   assert.equal(response.status, 201);
   const result = await response.json();
-  assert.equal(result.sizeBytes, 4);
+  assert.equal(result.asset.sizeBytes, 4);
+  assert.equal(typeof result.asset.id, "string");
+  assert.match(result.asset.checksumSha256, /^[a-f0-9]{64}$/);
+  assert.equal(result.asset.visibility, "private");
   assert.equal(mediaObjects.size, 1);
   assert.equal(db.auditLogs.some(row => row.action === "media.uploaded"), true);
 });
