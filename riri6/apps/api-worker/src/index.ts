@@ -109,6 +109,38 @@ export default {
         return json({ ok: true, project: { id, name, description, status: "planning" } }, 201, origin);
       }
 
+      if (request.method === "GET" && url.pathname === "/api/audit-logs") {
+        const result = await env.RIRI_DB.prepare(
+          "SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, auditLogs: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/approvals") {
+        const body = await readJson(request);
+        const actionKind = textField(body?.actionKind, 40);
+        const reason = textField(body?.reason, 2000);
+        const allowedKinds = new Set(["spend", "publish", "outreach", "finance", "permission_change", "production_deploy"]);
+        if (!actionKind || !allowedKinds.has(actionKind) || !reason) {
+          return json({ ok: false, error: "A supported actionKind and reason are required" }, 400, origin);
+        }
+        const taskId = typeof body?.taskId === "string" && body.taskId.trim() ? body.taskId.trim() : null;
+        if (taskId) {
+          const task = await env.RIRI_DB.prepare(
+            "SELECT id FROM agent_tasks WHERE id = ?"
+          ).bind(taskId).first<{ id: string }>();
+          if (!task) return json({ ok: false, error: "Task not found" }, 404, origin);
+        }
+        const id = crypto.randomUUID();
+        await env.RIRI_DB.prepare(
+          "INSERT INTO approvals (id, task_id, action_kind, reason) VALUES (?, ?, ?, ?)"
+        ).bind(id, taskId, actionKind, reason).run();
+        await env.RIRI_DB.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId })).run();
+        return json({ ok: true, approval: { id, taskId, actionKind, reason, status: "pending" } }, 201, origin);
+      }
+
       if (request.method === "GET" && url.pathname === "/api/approvals") {
         const result = await env.RIRI_DB.prepare(
           "SELECT id, task_id, action_kind, reason, status, requested_at FROM approvals ORDER BY requested_at DESC LIMIT 100"
