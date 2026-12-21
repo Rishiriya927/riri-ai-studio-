@@ -26,13 +26,20 @@ export async function validateOwnerSession(
   now = Date.now(),
   requireMfa = true,
 ): Promise<OwnerSession> {
+  if (!Number.isFinite(now)) throw new Error("Invalid validation timestamp");
   const digest = await digestSessionToken(token);
   const session = await repository.getByDigest(digest);
   if (!session) throw new Error("Unauthenticated");
   if (session.revokedAt !== undefined) throw new Error("Session has been revoked");
-  if (!Number.isFinite(session.expiresAt) || session.expiresAt <= now) throw new Error("Session has expired");
-  if (requireMfa && !session.mfaVerified) throw new Error("MFA verification required");
-  if (!session.ownerId.trim()) throw new Error("Invalid owner session");
+  if (
+    !Number.isFinite(session.createdAt) ||
+    !Number.isFinite(session.expiresAt) ||
+    session.createdAt > now ||
+    session.expiresAt <= session.createdAt
+  ) throw new Error("Invalid owner session timestamps");
+  if (session.expiresAt <= now) throw new Error("Session has expired");
+  if (requireMfa && session.mfaVerified !== true) throw new Error("MFA verification required");
+  if (typeof session.ownerId !== "string" || !session.ownerId.trim()) throw new Error("Invalid owner session");
   return session;
 }
 export async function revokeOwnerSession(
