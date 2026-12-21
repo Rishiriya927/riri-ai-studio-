@@ -124,7 +124,7 @@ test("API blocks unapproved browser origins and allows configured origin", async
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://hq.example.test");
 });
 
-test("project creation is persisted and appears in list and summary", async () => {
+test("JSON API endpoints reject missing or non-JSON content types", async () => {\n  const { call, auth, db } = setup();\n  const missing = await call("/api/projects", { method: "POST", headers: auth, body: JSON.stringify({ name: "No content type" }) });\n  const wrong = await call("/api/projects", { method: "POST", headers: { ...auth, "content-type": "text/plain" }, body: JSON.stringify({ name: "Wrong content type" }) });\n  assert.equal(missing.status, 415);\n  assert.equal(wrong.status, 415);\n  assert.equal(db.projects.length, 0);\n});\n\ntest("project creation is persisted and appears in list and summary", async () => {
   const { call, auth } = setup();
   const created = await call("/api/projects", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
