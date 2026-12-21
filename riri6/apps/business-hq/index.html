@@ -42,6 +42,25 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
 </form>
 </section>
 <section class="panel">
+<h2 class="section-title" style="margin-top:0">Add CRM client</h2>
+<form id="clientForm" class="fields" style="grid-template-columns:1fr 1fr 1fr auto">
+<div><label for="clientName">Client name</label><input id="clientName" maxlength="160" required placeholder="Client / contact name"></div>
+<div><label for="clientEmail">Email (optional)</label><input id="clientEmail" type="email" maxlength="254" placeholder="name@example.com"></div>
+<div><label for="clientCompany">Company (optional)</label><input id="clientCompany" maxlength="160" placeholder="Company name"></div>
+<div><button type="submit">Add client</button></div>
+</form>
+</section>
+<section class="panel">
+<h2 class="section-title" style="margin-top:0">Register social channel</h2>
+<form id="channelForm" class="fields" style="grid-template-columns:1fr 1fr 1fr auto">
+<div><label for="channelPlatform">Platform</label><select id="channelPlatform" required><option value="youtube">YouTube</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option><option value="other">Other</option></select></div>
+<div><label for="channelName">Channel / page name</label><input id="channelName" maxlength="160" required placeholder="Udaan Channel"></div>
+<div><label for="channelAccount">External account ID (optional)</label><input id="channelAccount" maxlength="180" placeholder="Account ID"></div>
+<div><button type="submit">Register channel</button></div>
+</form>
+<div class="muted">Registration stores channel details only. OAuth connection and publishing are not enabled.</div>
+</section>
+<section class="panel">
 <h2 class="section-title" style="margin-top:0">Queue agent task</h2>
 <form id="taskForm" class="fields" style="grid-template-columns:1fr 2fr auto">
 <div><label for="taskAgent">Agent ID</label><input id="taskAgent" maxlength="100" required placeholder="project-planner"></div>
@@ -59,7 +78,9 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
 </form>
 <div class="muted">Submitting creates a pending request only. It does not perform the action.</div>
 </section>
-<h2 class="section-title">Projects & Channels</h2><div id="projects" class="list"><div class="item muted">Connect to load project data.</div></div>
+<h2 class="section-title">Projects</h2><div id="projects" class="list"><div class="item muted">Connect to load project data.</div></div>
+<h2 class="section-title">CRM Clients</h2><div id="clients" class="list"><div class="item muted">Connect to load client records.</div></div>
+<h2 class="section-title">Social Channels</h2><div id="channels" class="list"><div class="item muted">Connect to load channel records.</div></div>
 <h2 class="section-title">Agent Tasks</h2><div id="tasks" class="list"><div class="item muted">Connect to load task records.</div></div>
 <h2 class="section-title">Owner Approvals</h2><div id="approvals" class="list"><div class="item muted">Connect to load approval requests.</div></div>
 <h2 class="section-title">Security Audit Log</h2><div id="audit" class="list"><div class="item muted">Connect to load audit events.</div></div>
@@ -82,14 +103,16 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
    byId(id).innerHTML = rows.length ? rows.map(makeHtml).join("") : '<div class="item muted">'+esc(empty)+'</div>';
  }
  async function refresh() {
-   const [summary, projects, tasks, approvals, audit] = await Promise.all([
-     api("/api/owner/summary"), api("/api/projects"), api("/api/tasks"), api("/api/approvals"), api("/api/audit-logs")
+   const [summary, projects, tasks, approvals, audit, clients, channels] = await Promise.all([
+     api("/api/owner/summary"), api("/api/projects"), api("/api/tasks"), api("/api/approvals"), api("/api/audit-logs"), api("/api/clients"), api("/api/channels")
    ]);
    byId("projectCount").textContent = summary.projects ?? 0;
    byId("taskCount").textContent = summary.tasks ?? 0;
    byId("approvalCount").textContent = summary.pendingApprovals ?? 0;
    byId("connectionState").textContent = "Online";
    renderList("projects", projects.projects || [], p => '<div class="item"><strong>'+esc(p.name)+'</strong><small>'+esc(p.status)+' · '+esc(p.description || "No description")+'</small></div>', "No projects yet.");
+   renderList("clients", clients.clients || [], client => '<div class="item"><strong>'+esc(client.name)+'</strong><small>'+esc(client.company || "No company")+' · '+esc(client.email || "No email")+' · '+esc(client.status || "lead")+'</small></div>', "No CRM clients yet.");
+   renderList("channels", channels.channels || [], channel => '<div class="item"><strong>'+esc(channel.display_name)+'</strong><small>'+esc(channel.platform)+' · '+esc(channel.status)+' · '+esc(channel.external_account_id || "No external account ID")+'</small></div>', "No social channels registered.");
    renderList("tasks", tasks.tasks || [], t => '<div class="item"><strong>'+esc(t.objective)+'</strong><small>'+esc(t.agent_id)+' · '+esc(t.status)+' · '+esc(t.id)+'</small></div>', "No task records yet.");
    renderList("approvals", approvals.approvals || [], a => {
      const buttons = a.status === "pending" ? '<button class="secondary" data-decision="approved" data-id="'+esc(a.id)+'">Approve</button><button class="secondary" data-decision="rejected" data-id="'+esc(a.id)+'">Reject</button>' : "";
@@ -104,6 +127,24 @@ main{max-width:1200px;margin:auto;padding:26px 5vw}.eyebrow{color:var(--gold);fo
      await api("/api/projects", {method:"POST",body:JSON.stringify({name:byId("projectName").value,description:byId("projectDescription").value})});
      byId("projectForm").reset(); message("Project created."); await refresh();
    } catch (error) { message("Project creation failed: " + error.message); }
+   finally { button.disabled = false; }
+ });
+ byId("clientForm").addEventListener("submit", async event => {
+   event.preventDefault();
+   const button = event.submitter; button.disabled = true;
+   try {
+     await api("/api/clients", {method:"POST",body:JSON.stringify({name:byId("clientName").value,email:byId("clientEmail").value,company:byId("clientCompany").value})});
+     byId("clientForm").reset(); message("CRM client added."); await refresh();
+   } catch (error) { message("Client creation failed: " + error.message); }
+   finally { button.disabled = false; }
+ });
+ byId("channelForm").addEventListener("submit", async event => {
+   event.preventDefault();
+   const button = event.submitter; button.disabled = true;
+   try {
+     await api("/api/channels", {method:"POST",body:JSON.stringify({platform:byId("channelPlatform").value,displayName:byId("channelName").value,externalAccountId:byId("channelAccount").value})});
+     byId("channelForm").reset(); message("Channel registered as disconnected."); await refresh();
+   } catch (error) { message("Channel registration failed: " + error.message); }
    finally { button.disabled = false; }
  });
  byId("taskForm").addEventListener("submit", async event => {
