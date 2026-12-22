@@ -25,7 +25,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
   });
   assert.equal(result.ok, true);
   assert.equal(result.report.status, "completed");
-  assert.equal(result.report.agents.github.evidence.length, 2);
+  assert.equal(result.report.agents.github.evidence.length, 3);
   assert.equal(result.report.agents.cloudflare.evidence.length, 2);
   assert.equal(logs.length, 1);
 });
