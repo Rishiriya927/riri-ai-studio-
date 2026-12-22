@@ -66,7 +66,7 @@ test("returns a safe failed task result when an adapter is not configured", asyn
 
   assert.equal(result.ok, true);
   assert.equal(result.failed, 1);
-  assert.equal(result.results[0].error, "task_executor_failed");
+  assert.equal(result.results[0].result.blockedReason, "adapter_not_configured");
 });
 
 test("rejects invalid plans before invoking any adapter", async () => {
