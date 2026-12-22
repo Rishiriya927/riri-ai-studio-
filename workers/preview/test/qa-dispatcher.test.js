@@ -19,13 +19,15 @@ function makeEnv({ claimChanges = 1, row = {
   const calls = { batches: [], statements: [], ai: 0 };
   const db = {
     prepare(sql) {
-      const entry = { sql, params: [] };
-      calls.statements.push(entry);
-      return {
-        bind(...params) { entry.params = params; return this; },
+      const entry = {
+        sql,
+        params: [],
+        bind(...params) { this.params = params; return this; },
         async first() { return row; },
         async run() { return { meta: { changes: 1 } }; }
       };
+      calls.statements.push(entry);
+      return entry;
     },
     async batch(items) {
       calls.batches.push(items);
