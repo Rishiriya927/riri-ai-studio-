@@ -40,6 +40,14 @@ function githubAdapter(env, fetchImpl) {
       if (typeof data.commit?.sha !== "string" || data.commit.sha.length < 7) throw new Error("provider_invalid_response");
       return { status: "completed", summary: "Development branch " + BRANCH + " is available at " + boundedText(data.commit.sha, 12) + ".", evidence: evidence("github:branch:" + BRANCH) };
     },
+    async read_commit(input = {}) {
+      const branchData = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/branches/" + BRANCH, headers, input.signal);
+      const sha = branchData.commit?.sha;
+      if (typeof sha !== "string" || !/^[a-f0-9]{40}$/i.test(sha)) throw new Error("provider_invalid_response");
+      const commit = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/commits/" + sha, headers, input.signal);
+      const message = boundedText(commit.commit?.message?.split("\\n")[0] || "Commit message unavailable.", 160);
+      return { status: "completed", summary: "Latest development-branch commit " + sha.slice(0, 12) + ": " + message, evidence: evidence("github:commit:" + sha) };
+    },
     async read_workflow_runs(input = {}) {
       const data = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/actions/runs?branch=" + BRANCH + "&per_page=10", headers, input.signal);
       const runs = requireArray(data.workflow_runs);
