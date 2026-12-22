@@ -14,7 +14,7 @@ const validResponse = {
 test("runs a bounded QA-only model analysis and labels it non-executing", async () => {
   const calls = [];
   const env = { AI: { async run(model, input) { calls.push({ model, input }); return validResponse; } } };
-  const result = await runQaAnalysis(env, { objective: "Review task intake", input: { route: "/api/tasks" } });
+  const result = await runQaAnalysis(env, { objective: "Review task intake", input: { changedFiles: ["src/index.js"], acceptanceCriteria: ["Reject invalid task payloads"] } });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, "@cf/zai-org/glm-4.7-flash");
   assert.equal(result.result.execution, "analysis_only");
