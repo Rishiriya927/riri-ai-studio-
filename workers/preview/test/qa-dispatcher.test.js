@@ -9,7 +9,7 @@ function makeEnv({ claimChanges = 1, row = {
   objective: "Review login validation",
   project_id: null,
   workflow_id: "223e4567-e89b-42d3-a456-426614174000",
-  input_json: JSON.stringify({ route: "/api/login" })
+  input_json: JSON.stringify({ changedFiles: ["src/auth/login.js"], acceptanceCriteria: ["Verify origin validation"] })
 }, aiResponse = { response: JSON.stringify({
   summary: "Review completed.",
   risks: ["Missing CSRF verification"],
