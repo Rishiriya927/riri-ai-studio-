@@ -14,7 +14,7 @@ const task = id => ({
 
 function envWithStore() {
   return { RIRI6_DB: {
-    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    prepare(sql) { return { bind(...args) { return { sql, args, async first() { return null; }, async run() { return { success: true }; } }; } }; },
     async batch(statements) { return statements.map(() => ({ success: true, meta: { changes: 1 } })); }
   } };
 }
