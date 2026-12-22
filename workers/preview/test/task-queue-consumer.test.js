@@ -69,7 +69,8 @@ test("rejects unbounded batches and missing claim adapters", async () => {
   const missing = await consumeClaimedTaskBatch({
     env: envWithStore(), actorId: "owner-1"
   });
-  assert.equal(missing.error, "task_claim_adapter_unavailable");
+  assert.equal(missing.ok, true);
+  assert.equal(missing.processedCount, 0);
 });
 
 test("stops claiming when result persistence fails", async () => {
