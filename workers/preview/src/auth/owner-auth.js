@@ -77,7 +77,7 @@ export async function handleOwnerAuth(request, env) {
         ok: true,
         authenticated: true,
         ownerId: session.owner_id,
-        expiresAt: session.expires_at,
+        expiresAt: new Date(session.expires_at).toISOString(),
         mfaVerified: session.mfa_verified === 1
       });
     } catch {
