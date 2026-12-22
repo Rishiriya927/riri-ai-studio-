@@ -66,6 +66,7 @@ export function createDevOpsCheckPlan({ repository, branch, workflowRunId = null
     { agentId: "github-ops", action: "read_commit", objective: "Inspect the latest commit on the approved development branch." },
     { agentId: "github-ops", action: "read_workflow_runs", objective: "Check recent CI runs and identify failures." },
     { agentId: "cloudflare-ops", action: "read_worker_metadata", objective: "Inspect preview Worker metadata without deploying." },
+    { agentId: "cloudflare-ops", action: "read_deployment_status", objective: "Inspect preview Worker deployment metadata without deploying." },
     { agentId: "cloudflare-ops", action: "read_d1_metadata", objective: "Inspect staging D1 metadata without writing data." }
   ];
   if (workflowRunId !== null) assignments.push({
