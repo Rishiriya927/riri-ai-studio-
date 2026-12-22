@@ -45,7 +45,7 @@ test("runs a bounded read-only plan sequentially and reports unavailable adapter
   const plan = createDevOpsCheckPlan({ repository: "Rishiriya927/riri-ai-studio-", branch: "riri-6.0-development" }).plan;
   const result = await runDevOpsCheckPlan({ plan, adapters: { "github-ops": { read_branch: async () => ({ status: "completed", summary: "Branch checked.", evidence: [{ reference: "branch:checked" }] }) } } });
   assert.equal(result.ok, true);
-  assert.equal(result.results.length, 5);
+  assert.equal(result.results.length, 6);
   assert.equal(result.results[0].status, "completed");
   assert.equal(result.results[2].status, "unavailable");
 });
