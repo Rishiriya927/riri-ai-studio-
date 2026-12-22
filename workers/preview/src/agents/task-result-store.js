@@ -14,10 +14,10 @@ export async function persistTaskResult(env, { taskId, workflowId, agentId, resu
   try {
     const writes = await env.RIRI6_DB.batch([
       env.RIRI6_DB.prepare(
-        "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND status='running'"
-      ).bind(envelope.value.taskStatus, envelope.serialized, recordedAt, taskId),
+        "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND status='running' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?5 AND task_id=?4 AND status='running')"
+      ).bind(envelope.value.taskStatus, envelope.serialized, recordedAt, taskId, workflowId),
       env.RIRI6_DB.prepare(
-        "UPDATE workflow_runs SET status=?1, result_json=?2, error_code=?3, finished_at=?4, updated_at=?4 WHERE id=?5 AND task_id=?6 AND status='running'"
+        "UPDATE workflow_runs SET status=?1, result_json=?2, error_code=?3, finished_at=?4, updated_at=?4 WHERE id=?5 AND task_id=?6 AND status='running' AND EXISTS (SELECT 1 FROM agent_tasks WHERE id=?6 AND status='running')"
       ).bind(
         envelope.value.taskStatus,
         envelope.serialized,
