@@ -43,8 +43,13 @@ test("serializes capabilities and schemas as JSON", () => {
   const db = fakeDb();
   const [statement] = buildAgentRegistryStatements(db, [AGENTS.find(agent => agent.id === "qa")]);
   assert.deepEqual(JSON.parse(statement.values[3]), AGENTS.find(agent => agent.id === "qa").capabilities);
-  assert.deepEqual(JSON.parse(statement.values[4]), {});
-  assert.deepEqual(JSON.parse(statement.values[5]), {});
+  const inputSchema = JSON.parse(statement.values[4]);
+  const outputSchema = JSON.parse(statement.values[5]);
+  assert.equal(inputSchema.type, "object");
+  assert.equal(inputSchema.additionalProperties, false);
+  assert.equal(outputSchema.type, "object");
+  assert.equal(outputSchema.properties.execution.const, "analysis_only");
+  assert.equal(outputSchema.properties.testsExecuted.const, false);
 });
 
 test("sync uses a single D1 batch and reports the number of specs", async () => {
