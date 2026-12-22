@@ -37,7 +37,10 @@ async function readLoginBody(request) {
 }
 
 async function limiterObject(env, ownerId) {
-  if (!env.OWNER_LOGIN_LIMITER || !env.OWNER_RATE_LIMIT_KEY) throw new Error("login_limiter_unavailable");
+  if (!env.OWNER_LOGIN_LIMITER || typeof env.OWNER_RATE_LIMIT_KEY !== "string" ||
+      new TextEncoder().encode(env.OWNER_RATE_LIMIT_KEY).byteLength < 32) {
+    throw new Error("login_limiter_unavailable");
+  }
   const keyMaterial = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(env.OWNER_RATE_LIMIT_KEY),
