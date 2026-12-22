@@ -94,3 +94,27 @@ test("rejects non-string summary and non-array QA sections", async () => {
     /qa_model_invalid_shape/
   );
 });
+
+test("rejects QA input fields outside the declared agent contract", async () => {
+  const env = { AI: { async run() { throw new Error("model_should_not_be_called"); } } };
+  await assert.rejects(
+    () => runQaAnalysis(env, { objective: "Review", input: { route: "/api/login" } }),
+    /qa_input_unknown_field/
+  );
+});
+
+test("rejects oversized QA test output before model inference", async () => {
+  const env = { AI: { async run() { throw new Error("model_should_not_be_called"); } } };
+  await assert.rejects(
+    () => runQaAnalysis(env, { objective: "Review", input: { testOutput: "x".repeat(12001) } }),
+    /qa_test_output_invalid/
+  );
+});
+
+test("rejects invalid QA field types before model inference", async () => {
+  const env = { AI: { async run() { throw new Error("model_should_not_be_called"); } } };
+  await assert.rejects(
+    () => runQaAnalysis(env, { objective: "Review", input: { changedFiles: "src/index.js" } }),
+    /qa_changed_files_invalid/
+  );
+});
