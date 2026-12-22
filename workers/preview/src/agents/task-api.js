@@ -1,0 +1,143 @@
+import { getOwnerSession } from "../auth/owner-session.js";
+import { validateTaskRequest } from "./task-contract.js";
+import { enqueueAgentTask } from "./task-queue.js";
+
+const MAX_BODY_BYTES = 36 * 1024;
+const SESSION_COOKIE = "__Host-riri6_session";
+const TASK_ID_PATTERN = /^[0-9a-f-]{36}$/i;
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store"
+    }
+  });
+}
+
+async function readJson(request) {
+  if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) return null;
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return null;
+  try {
+    const value = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+async function ownerFromRequest(request, env) {
+  const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
+  if (!session || session.owner_id !== env.OWNER_ID) return null;
+  return session.owner_id;
+}
+
+async function authorizeProject(env, ownerId, projectId) {
+  // This table is introduced by migration 0003_project_owners.sql.
+  const row = await env.RIRI6_DB.prepare(
+    "SELECT 1 AS allowed FROM project_owners WHERE project_id=?1 AND owner_id=?2 AND role IN ('owner','editor') LIMIT 1"
+  ).bind(projectId, ownerId).first();
+  return row?.allowed === 1;
+}
+
+async function ownerScopedIdempotencyKey(ownerId, clientKey) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(ownerId + "\u0000" + clientKey)
+  );
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function submitTask(request, env, ownerId) {
+  const body = await readJson(request);
+  if (!body) return json({ ok: false, error: "invalid_json_request" }, 400);
+  const validation = validateTaskRequest(body);
+  if (!validation.ok) return json({ ok: false, error: "invalid_task_request", details: validation.errors }, 400);
+
+  const task = {
+    ...validation.value,
+    idempotencyKey: await ownerScopedIdempotencyKey(ownerId, validation.value.idempotencyKey)
+  };
+
+  try {
+    const result = await enqueueAgentTask(
+      env,
+      ownerId,
+      task,
+      (actorId, projectId) => authorizeProject(env, actorId, projectId)
+    );
+    return json({
+      ok: result.ok,
+      taskId: result.taskId,
+      workflowId: result.workflowId,
+      state: result.state,
+      deduplicated: result.deduplicated,
+      error: result.error
+    }, result.status);
+  } catch {
+    // Missing ownership migration or D1 faults must fail closed, not bypass authorization.
+    return json({ ok: false, error: "task_queue_unavailable" }, 503);
+  }
+}
+
+async function readTask(request, env, ownerId, taskId) {
+  if (!TASK_ID_PATTERN.test(taskId)) return json({ ok: false, error: "invalid_task_id" }, 400);
+  try {
+    const row = await env.RIRI6_DB.prepare(
+      "SELECT t.id, t.agent_id, t.objective, t.status, t.result_json, t.created_at, t.updated_at, w.id AS workflow_id, w.status AS workflow_status, w.error_code, w.result_json AS workflow_result_json FROM agent_tasks t JOIN workflow_runs w ON w.task_id=t.id WHERE t.id=?1 AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.target_type='agent_task' AND a.target_id=t.id AND a.actor_id=?2 AND a.action='agent_task_queued') LIMIT 1"
+    ).bind(taskId, ownerId).first();
+    if (!row) return json({ ok: false, error: "task_not_found" }, 404);
+
+    let result = null;
+    const rawResult = row.result_json ?? row.workflow_result_json;
+    if (typeof rawResult === "string") {
+      try { result = JSON.parse(rawResult); } catch { result = null; }
+    }
+    return json({
+      ok: true,
+      task: {
+        id: row.id,
+        agentId: row.agent_id,
+        objective: row.objective,
+        status: row.status,
+        workflowId: row.workflow_id,
+        workflowStatus: row.workflow_status,
+        errorCode: row.error_code,
+        result,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at
+      }
+    });
+  } catch {
+    return json({ ok: false, error: "task_status_unavailable" }, 503);
+  }
+}
+
+// Authenticated owner-only task submission and status retrieval.
+// This module does not execute agents or expose the internal dispatcher.
+export async function handleAgentTaskApi(request, env) {
+  if (!env?.RIRI6_DB || !env?.OWNER_ID) return json({ ok: false, error: "service_unavailable" }, 503);
+  let ownerId;
+  try {
+    ownerId = await ownerFromRequest(request, env);
+  } catch {
+    return json({ ok: false, error: "authentication_unavailable" }, 503);
+  }
+  if (!ownerId) return json({ ok: false, error: "authentication_required" }, 401);
+
+  const url = new URL(request.url);
+  if (url.pathname === "/api/agents/tasks" && request.method === "POST") {
+    return submitTask(request, env, ownerId);
+  }
+
+  const match = url.pathname.match(/^\/api\/agents\/tasks\/([^/]+)$/);
+  if (match && request.method === "GET") {
+    return readTask(request, env, ownerId, match[1]);
+  }
+
+  return json({ ok: false, error: "method_not_allowed" }, 405, {
+    Allow: url.pathname === "/api/agents/tasks" ? "POST" : "GET"
+  });
+}
