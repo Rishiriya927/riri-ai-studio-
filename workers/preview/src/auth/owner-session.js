@@ -40,16 +40,16 @@ export async function createOwnerSession(env, ownerId, options = {}) {
   const token = base64Url(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)));
   const tokenDigest = await sha256Hex(token);
   const sessionId = crypto.randomUUID();
-  const createdAt = new Date();
-  const expiresAt = new Date(createdAt.getTime() + hours * 3600000);
+  const createdAtMs = Date.now();
+  const expiresAtMs = createdAtMs + hours * 3600000;
   await env.RIRI6_DB.prepare(
     "INSERT INTO owner_sessions (id, owner_id, token_digest, created_at, expires_at, mfa_verified) VALUES (?1, ?2, ?3, ?4, ?5, 0)"
-  ).bind(sessionId, ownerId, tokenDigest, createdAt.toISOString(), expiresAt.toISOString()).run();
+  ).bind(sessionId, ownerId, tokenDigest, createdAtMs, expiresAtMs).run();
   return {
     sessionId,
     token,
     tokenDigest,
-    expiresAt: expiresAt.toISOString(),
+    expiresAt: new Date(expiresAtMs).toISOString(),
     cookie: serializeSessionCookie(token, {
       name: options.cookieName,
       sameSite: options.sameSite,
@@ -63,7 +63,7 @@ export async function getOwnerSession(env, cookieHeader, options = {}) {
   const token = readCookie(cookieHeader, cookieName);
   if (!token || !TOKEN_PATTERN.test(token)) return null;
   const tokenDigest = await sha256Hex(token);
-  const now = (options.now instanceof Date ? options.now : new Date()).toISOString();
+  const now = (options.now instanceof Date ? options.now : new Date()).getTime();
   return env.RIRI6_DB.prepare(
     "SELECT id, owner_id, expires_at, mfa_verified FROM owner_sessions WHERE token_digest = ?1 AND revoked_at IS NULL AND expires_at > ?2 LIMIT 1"
   ).bind(tokenDigest, now).first();
@@ -78,7 +78,7 @@ export async function revokeOwnerSession(env, cookieHeader, options = {}) {
   const tokenDigest = await sha256Hex(token);
   const result = await env.RIRI6_DB.prepare(
     "UPDATE owner_sessions SET revoked_at = ?1 WHERE token_digest = ?2 AND revoked_at IS NULL"
-  ).bind(new Date().toISOString(), tokenDigest).run();
+  ).bind(Date.now(), tokenDigest).run();
   return {
     revoked: Number(result?.meta?.changes ?? result?.changes ?? 0) > 0,
     cookie: serializeSessionCookie(null, { name: cookieName })
