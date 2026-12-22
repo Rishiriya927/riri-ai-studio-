@@ -7,6 +7,11 @@ const MAX_BODY_BYTES = 36 * 1024;
 const SESSION_COOKIE = "__Host-riri6_session";
 const TASK_ID_PATTERN = /^[0-9a-f-]{36}$/i;
 
+function allowedOrigin(request, env) {
+  const origin = request.headers.get("Origin");
+  return typeof origin === "string" && origin === env.RIRI6_APP_ORIGIN;
+}
+
 function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -109,7 +114,7 @@ async function readTask(request, env, ownerId, taskId) {
 // Authenticated owner-only task submission and status retrieval.
 // This module does not execute agents or expose the internal dispatcher.
 export async function handleAgentTaskApi(request, env) {
-  if (!env?.RIRI6_DB || !env?.OWNER_ID) return json({ ok: false, error: "service_unavailable" }, 503);
+  if (!env?.RIRI6_DB || !env?.OWNER_ID || !env?.RIRI6_APP_ORIGIN) return json({ ok: false, error: "service_unavailable" }, 503);
   let ownerId;
   try {
     ownerId = await ownerFromRequest(request, env);
@@ -120,6 +125,7 @@ export async function handleAgentTaskApi(request, env) {
 
   const url = new URL(request.url);
   if (url.pathname === "/api/agents/tasks" && request.method === "POST") {
+    if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
     return submitTask(request, env, ownerId);
   }
 
