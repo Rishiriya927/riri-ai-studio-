@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handleOrchestratorApi } from "../src/agents/orchestrator-api.js";
+
+const plan = {
+  summary: "Run a safe internal review.",
+  tasks: [
+    { taskId: "inspect", agentId: "developer", objective: "Inspect the requested change." },
+    { taskId: "review", agentId: "security", objective: "Review the change.", dependsOn: ["inspect"] }
+  ]
+};
+
+function request({ origin = "https://app.example.test", cookie = "", body = { plan, idempotencyKey: "plan-test-1" }, method = "POST" } = {}) {
+  return new Request("https://worker.example.test/api/orchestrator/plans", {
+    method,
+    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+    body: method === "POST" ? JSON.stringify(body) : undefined
+  });
+}
+
+function envWithSession() {
+  const db = {
+    prepare(sql) {
+      return {
+        bind() {
+          return {
+            first: async () => sql.includes("owner_sessions")
+              ? { owner_id: "owner-1" }
+              : sql.includes("agent_registry") ? { id: "developer", enabled: 1 } : null
+          };
+        }
+      };
+    },
+    batch: async statements => statements.map(() => ({ success: true, meta: { changes: 1 } }))
+  };
+  return { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test" };
+}
+
+test("rejects untrusted origins before authentication or queue writes", async () => {
+  const response = await handleOrchestratorApi(request({ origin: "https://attacker.example" }), envWithSession());
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, "origin_not_allowed");
+});
+
+test("requires a valid owner session", async () => {
+  const response = await handleOrchestratorApi(request(), envWithSession());
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "authentication_required");
+});
+
+test("queues only first-wave tasks and reports dependencies as pending", async () => {
+  const token = "A".repeat(43);
+  const response = await handleOrchestratorApi(request({ cookie: "__Host-riri6_session=" + token }), envWithSession());
+  const body = await response.json();
+  assert.equal(response.status, 202);
+  assert.equal(body.ok, true);
+  assert.equal(body.queued.length, 1);
+  assert.equal(body.queued[0].agentId, "developer");
+  assert.deepEqual(body.pending, [{ taskId: "review", dependsOn: ["inspect"] }]);
+});
+
+test("rejects unknown request fields", async () => {
+  const response = await handleOrchestratorApi(request({
+    cookie: "__Host-riri6_session=" + "A".repeat(43),
+    body: { plan, idempotencyKey: "plan-test-1", adapters: {} }
+  }), envWithSession());
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "unknown_request_field");
+});
