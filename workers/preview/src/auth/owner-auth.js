@@ -56,7 +56,7 @@ async function rateLimit(env, ownerId, action) {
   const response = await stub.fetch("https://login-limiter.internal/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key: "account:" + ownerId.replace(/[^A-Za-z0-9:_-]/g, "_").slice(0, 100) + ":" + action, action })
+    body: JSON.stringify({ key: "account:" + opaqueKey, action })
   });
   if (!response.ok) throw new Error("login_limiter_unavailable");
   const result = await response.json();
