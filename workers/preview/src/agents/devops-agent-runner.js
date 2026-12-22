@@ -18,13 +18,17 @@ export async function runDevOpsAssignment({ assignment, adapters, timeoutMs = 10
   }
 
   let timer;
+  const controller = new AbortController();
   try {
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("timeout"));
+      }, timeoutMs);
     });
     const raw = await Promise.race([
       Promise.resolve().then(() => adapters[checked.value.agentId][checked.value.action](
-        Object.freeze({ objective: checked.value.objective, mode: "read_only" })
+        Object.freeze({ objective: checked.value.objective, mode: "read_only", signal: controller.signal })
       )),
       timeout
     ]);
