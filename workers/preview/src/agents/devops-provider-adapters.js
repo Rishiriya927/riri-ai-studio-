@@ -52,7 +52,10 @@ function githubAdapter(env, fetchImpl) {
       const data = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/actions/runs?branch=" + BRANCH + "&per_page=10", headers, input.signal);
       const runs = requireArray(data.workflow_runs);
       const failed = runs.filter(run => run.conclusion === "failure").length;
-      return { status: "completed", summary: "Checked " + runs.length + " recent workflow runs; " + failed + " failed.", evidence: evidence("github:actions:" + BRANCH) };
+      const active = runs.filter(run => ["queued", "in_progress", "waiting", "requested"].includes(run.status)).length;
+      const latest = runs[0];
+      const latestLabel = latest ? " Latest: " + boundedText(latest.name || "workflow", 80) + " (" + boundedText(latest.status || "unknown", 30) + "/" + boundedText(latest.conclusion || "pending", 30) + ")." : " No workflow runs found.";
+      return { status: "completed", summary: "Checked " + runs.length + " recent workflow runs; " + failed + " failed, " + active + " active." + latestLabel, evidence: evidence("github:actions:" + BRANCH) };
     },
     async read_workflow_jobs(input = {}) {
       const id = Number(String(input.objective).match(/\\d+/)?.[0]);
