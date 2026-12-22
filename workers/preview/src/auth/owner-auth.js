@@ -48,11 +48,11 @@ async function limiterObject(env, ownerId) {
   const digest = await crypto.subtle.sign("HMAC", keyMaterial, new TextEncoder().encode(ownerId));
   const opaqueKey = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
   const id = env.OWNER_LOGIN_LIMITER.idFromName(opaqueKey);
-  return env.OWNER_LOGIN_LIMITER.get(id);
+  return { stub: env.OWNER_LOGIN_LIMITER.get(id), opaqueKey };
 }
 
 async function rateLimit(env, ownerId, action) {
-  const stub = await limiterObject(env, ownerId);
+  const { stub, opaqueKey } = await limiterObject(env, ownerId);
   const response = await stub.fetch("https://login-limiter.internal/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -121,7 +121,7 @@ export async function handleOwnerAuth(request, env) {
 
     try {
       await rateLimit(env, env.OWNER_ID, "success");
-      const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE });
+      const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE, sameSite: "None" });
       return json({ ok: true, authenticated: true, expiresAt: session.expiresAt }, 200, {
         "Set-Cookie": session.cookie
       });
