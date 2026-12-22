@@ -4,14 +4,18 @@ function changedRows(result) {
   return result?.meta?.changes ?? result?.results?.[0]?.meta?.changes ?? 0;
 }
 
-export async function persistTaskResult(env, { taskId, workflowId, agentId, result, recordedAt }) {
+export async function persistTaskResult(env, { taskId, workflowId, agentId, actorId, result, recordedAt }) {
   if (!env?.RIRI6_DB || typeof env.RIRI6_DB.batch !== "function" || typeof env.RIRI6_DB.prepare !== "function") {
     return { ok: false, status: 503, error: "result_store_unavailable" };
+  }
+  if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) {
+    return { ok: false, status: 400, error: "invalid_result_actor" };
   }
   const envelope = createTaskResultEnvelope({ taskId, workflowId, agentId, result, recordedAt });
   if (!envelope.ok) return { ok: false, status: 400, error: "invalid_task_result", details: envelope.errors };
 
   try {
+    const auditId = crypto.randomUUID();
     const writes = await env.RIRI6_DB.batch([
       env.RIRI6_DB.prepare(
         "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND status='running' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?5 AND task_id=?4 AND status='running')"
@@ -25,17 +29,21 @@ export async function persistTaskResult(env, { taskId, workflowId, agentId, resu
         result.status === "partial" ? null : recordedAt,
         workflowId,
         taskId
-      )
+      ),
+      env.RIRI6_DB.prepare(
+        "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) VALUES (?1, ?2, 'agent_task_result_persisted', 'agent_task', ?3, ?4, ?5)"
+      ).bind(auditId, actorId, taskId, JSON.stringify({ workflowId, agentId, resultStatus: result.status }), recordedAt)
     ]);
-    if (!Array.isArray(writes) || writes.length !== 2 || writes.some(item => item?.success === false)) {
+    if (!Array.isArray(writes) || writes.length !== 3 || writes.some(item => item?.success === false)) {
       return { ok: false, status: 503, error: "result_store_write_failed" };
     }
     const taskChanges = changedRows(writes[0]);
     const workflowChanges = changedRows(writes[1]);
-    if (taskChanges !== 1 || workflowChanges !== 1) {
-      return { ok: false, status: 409, error: "task_state_conflict", taskChanges, workflowChanges };
+    const auditChanges = changedRows(writes[2]);
+    if (taskChanges !== 1 || workflowChanges !== 1 || auditChanges !== 1) {
+      return { ok: false, status: 409, error: "task_state_conflict", taskChanges, workflowChanges, auditChanges };
     }
-    return { ok: true, status: 200, taskId, workflowId, state: envelope.value.taskStatus };
+    return { ok: true, status: 200, taskId, workflowId, state: envelope.value.taskStatus, auditId };
   } catch {
     return { ok: false, status: 503, error: "result_store_unavailable" };
   }
