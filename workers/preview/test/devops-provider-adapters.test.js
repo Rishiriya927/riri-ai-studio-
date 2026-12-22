@@ -46,3 +46,17 @@ test("provider HTTP errors are not swallowed by the adapter", async () => {
   const adapters = createDevOpsProviderAdapters(ENV, async () => new Response("{}", { status: 403 }));
   await assert.rejects(() => adapters["github-ops"].read_branch(), /provider_http_error/);
 });
+
+test("Cloudflare API-level errors fail closed even with HTTP 200", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: "denied" }] }), { status: 200 })
+  );
+  await assert.rejects(() => adapters["cloudflare-ops"].read_worker_metadata(), /provider_api_error/);
+});
+
+test("invalid JSON payloads are rejected", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () =>
+    new Response("not-json", { status: 200 })
+  );
+  await assert.rejects(() => adapters["github-ops"].read_branch());
+});
