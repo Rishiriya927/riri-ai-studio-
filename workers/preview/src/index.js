@@ -1,6 +1,7 @@
 import { OwnerLoginRateLimiter } from "./auth/login-rate-limiter-do.js";
 export { OwnerLoginRateLimiter };
 import { publicAgentCatalog } from "./agents/registry.js";
+import { handleOwnerAuth } from "./auth/owner-auth.js";
 
 const ALLOWED_ORIGINS = new Set([
   "https://rishiriya927.github.io"
@@ -34,11 +35,27 @@ export default {
         status: 204,
         headers: {
           "Access-Control-Allow-Origin": origin,
-          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
           "Access-Control-Max-Age": "86400",
           "Vary": "Origin"
         }
+      });
+    }
+
+    if (url.pathname.startsWith("/api/auth/")) {
+      const authResponse = await handleOwnerAuth(request, env);
+      const headers = new Headers(authResponse.headers);
+      if (origin && ALLOWED_ORIGINS.has(origin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+        headers.set("Access-Control-Allow-Headers", "Content-Type");
+        headers.append("Vary", "Origin");
+      }
+      return new Response(authResponse.body, {
+        status: authResponse.status,
+        statusText: authResponse.statusText,
+        headers
       });
     }
 
