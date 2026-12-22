@@ -3,6 +3,7 @@ export { OwnerLoginRateLimiter };
 import { publicAgentCatalog } from "./agents/registry.js";
 import { handleOwnerAuth } from "./auth/owner-auth.js";
 import { handleAgentTaskApi } from "./agents/task-api.js";
+import { runScheduledDevOpsCheck } from "./agents/devops-scheduled-check.js";
 
 const ALLOWED_ORIGINS = new Set([
   "https://rishiriya927.github.io"
@@ -24,6 +25,10 @@ function json(data, status = 200, origin = "") {
 }
 
 export default {
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(runScheduledDevOpsCheck(env));
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
