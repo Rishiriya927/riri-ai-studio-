@@ -1,0 +1,183 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPasswordHash } from "../src/auth/password.js";
+import { handleOwnerAuth } from "../src/auth/owner-auth.js";
+
+const ORIGIN = "https://rishiriya927.github.io";
+const PASSWORD = "Correct-Horse-Battery-42!";
+
+function fakeDb() {
+  const rows = [];
+  return {
+    rows,
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async run() {
+          if (sql.startsWith("INSERT INTO owner_sessions")) {
+            rows.push({
+              id: values[0], owner_id: values[1], token_digest: values[2],
+              created_at: values[3], expires_at: values[4], revoked_at: null, mfa_verified: 0
+            });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.startsWith("UPDATE owner_sessions")) {
+            const row = rows.find(item => item.token_digest === values[1] && item.revoked_at === null);
+            if (row) row.revoked_at = values[0];
+            return { meta: { changes: row ? 1 : 0 } };
+          }
+          return { meta: { changes: 0 } };
+        },
+        async first() {
+          if (sql.includes("FROM owner_sessions")) {
+            return rows.find(row => row.token_digest === values[0] && row.revoked_at === null && row.expires_at > values[1]) ?? null;
+          }
+          return null;
+        }
+      };
+    }
+  };
+}
+
+function fakeLimiter({ blocked = false } = {}) {
+  const actions = [];
+  const keys = [];
+  const namespace = {
+    idFromName(name) { keys.push(name); return { name }; },
+    get() {
+      return {
+        async fetch(_url, init) {
+          const body = JSON.parse(init.body);
+          actions.push(body);
+          return new Response(JSON.stringify({
+            ok: true,
+            allowed: body.action === "check" ? !blocked : true,
+            reason: blocked ? "locked" : "allowed",
+            retryAfterMs: blocked ? 60_000 : 0
+          }), { status: 200 });
+        }
+      };
+    }
+  };
+  return { namespace, actions, keys };
+}
+
+async function request(path, { method = "GET", body, cookie, origin = ORIGIN } = {}) {
+  const headers = new Headers();
+  if (origin) headers.set("Origin", origin);
+  if (body !== undefined) headers.set("Content-Type", "application/json");
+  if (cookie) headers.set("Cookie", cookie);
+  return new Request("https://preview.example" + path, {
+    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+  });
+}
+
+async function makeEnv(options = {}) {
+  const RIRI6_DB = fakeDb();
+  const limiter = fakeLimiter(options);
+  const OWNER_PASSWORD_HASH = await createPasswordHash(PASSWORD);
+  return {
+    env: {
+      RIRI6_DB,
+      OWNER_ID: "ri6-owner",
+      OWNER_PASSWORD_HASH,
+      OWNER_RATE_LIMIT_KEY: "test-only-hmac-key-long-enough-for-tests",
+      RIRI6_APP_ORIGIN: ORIGIN,
+      OWNER_LOGIN_LIMITER: limiter.namespace
+    },
+    db: RIRI6_DB,
+    limiter
+  };
+}
+
+test("rejects login from an untrusted origin", async () => {
+  const { env, limiter } = await makeEnv();
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD }, origin: "https://evil.example" }),
+    env
+  );
+  assert.equal(response.status, 403);
+  assert.equal(limiter.actions.length, 0);
+});
+
+test("login requires a bounded JSON password request", async () => {
+  const { env } = await makeEnv();
+  const response = await handleOwnerAuth(
+    new Request("https://preview.example/api/auth/login", {
+      method: "POST",
+      headers: { Origin: ORIGIN, "Content-Type": "text/plain" },
+      body: "password"
+    }),
+    env
+  );
+  assert.equal(response.status, 400);
+});
+
+test("successful login creates a digest-only owner session and stable limiter key", async () => {
+  const { env, db, limiter } = await makeEnv();
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie").includes("HttpOnly"), true);
+  assert.equal(response.headers.get("set-cookie").includes("SameSite=None"), true);
+  assert.equal(db.rows.length, 1);
+  assert.notEqual(db.rows[0].token_digest, response.headers.get("set-cookie").split(";")[0].split("=")[1]);
+  assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
+  assert.equal(limiter.actions[0].key, limiter.actions[1].key);
+  assert.equal(limiter.keys[0], limiter.keys[1]);
+});
+
+test("invalid password increments the shared lockout counter", async () => {
+  const { env, limiter } = await makeEnv();
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: "Wrong-Password-123!" } }),
+    env
+  );
+  assert.equal(response.status, 401);
+  assert.deepEqual(limiter.actions.map(item => item.action), ["check", "failure"]);
+  assert.equal(limiter.actions[0].key, limiter.actions[1].key);
+});
+
+test("blocked login fails before password verification", async () => {
+  const { env, limiter } = await makeEnv({ blocked: true });
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  assert.equal(response.status, 429);
+  assert.equal(limiter.actions.length, 1);
+});
+
+test("session endpoint validates the owner cookie and logout revokes it", async () => {
+  const { env } = await makeEnv();
+  const login = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const session = await handleOwnerAuth(await request("/api/auth/session", { cookie }), env);
+  assert.equal(session.status, 200);
+  assert.equal((await session.json()).authenticated, true);
+
+  const logout = await handleOwnerAuth(
+    await request("/api/auth/logout", { method: "POST", body: {}, cookie }),
+    env
+  );
+  assert.equal(logout.status, 200);
+  assert.equal((await logout.json()).revoked, true);
+  const after = await handleOwnerAuth(await request("/api/auth/session", { cookie }), env);
+  assert.equal(after.status, 401);
+});
+
+test("fails closed when owner auth secrets or limiter binding are missing", async () => {
+  const { env } = await makeEnv();
+  delete env.OWNER_LOGIN_LIMITER;
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  assert.equal(response.status, 503);
+});
