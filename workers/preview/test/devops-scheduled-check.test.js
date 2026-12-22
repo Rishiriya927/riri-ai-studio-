@@ -21,7 +21,12 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
       read_d1_metadata: async () => ({ status: "completed", summary: "D1 checked.", evidence: [{ reference: "cf:d1" }] })
     }
   };
-  const result = await runScheduledDevOpsCheck({ DEVOPS_AUTONOMY_ENABLED: "true" }, {
+  const result = await runScheduledDevOpsCheck({
+    DEVOPS_AUTONOMY_ENABLED: "true",
+    GITHUB_READ_TOKEN: "test-github-read-token",
+    CLOUDFLARE_READ_TOKEN: "test-cloudflare-read-token",
+    CLOUDFLARE_ACCOUNT_ID: "test-cloudflare-account"
+  }, {
     adapters, now: () => new Date("2026-12-22T12:00:00.000Z"), log: value => logs.push(value)
   });
   assert.equal(result.ok, true);
