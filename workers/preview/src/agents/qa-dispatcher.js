@@ -22,6 +22,9 @@ function statement(db, sql, ...params) {
 // Call only from a trusted, authenticated dispatcher after verifying the owner.
 export async function executeQueuedQaTask(env, taskId, actorId = "system:qa-dispatcher") {
   if (!env?.RIRI6_DB || !env?.AI) throw new Error("dispatcher_bindings_unavailable");
+  if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) {
+    return { ok: false, status: 400, error: "invalid_actor" };
+  }
   if (typeof taskId !== "string" || !/^[0-9a-f-]{36}$/i.test(taskId)) {
     return { ok: false, status: 400, error: "invalid_task_id" };
   }
@@ -75,7 +78,8 @@ export async function executeQueuedQaTask(env, taskId, actorId = "system:qa-disp
     ]);
     return { ok: true, status: 200, taskId, workflowId: row.workflow_id, state: "succeeded", result: output.result };
   } catch (error) {
-    const errorCode = typeof error?.message === "string" ? error.message.slice(0, 100) : "qa_execution_failed";
+    const candidateCode = typeof error?.message === "string" ? error.message : "";
+    const errorCode = /^[a-z0-9_]{1,64}$/.test(candidateCode) ? candidateCode : "qa_execution_failed";
     await env.RIRI6_DB.batch([
       statement(env.RIRI6_DB,
         "UPDATE agent_tasks SET status = 'failed', result_json = ?1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?2 AND status = 'running'",
