@@ -24,6 +24,9 @@ export function evaluateLoginAttempt(state, now = Date.now(), limits = LOGIN_LIM
   if (lockedUntil > now) {
     return { allowed: false, reason: "locked", retryAfterMs: lockedUntil - now, state: { failures, windowStartedAt, lockedUntil } };
   }
+  if (lockedUntil > 0 && lockedUntil <= now) {
+    return { allowed: true, reason: "allowed", retryAfterMs: 0, state: { failures: 0, windowStartedAt: now, lockedUntil: 0 } };
+  }
 
   const activeWindow = now - windowStartedAt < windowMs && now >= windowStartedAt;
   const currentFailures = activeWindow ? failures : 0;
