@@ -31,7 +31,7 @@ test("rejects malformed or incomplete model responses", async () => {
   const env = { AI: { async run() { return { response: "not-json" }; } } };
   await assert.rejects(() => runQaAnalysis(env, { objective: "Review" }), /qa_model_invalid_json/);
   const incomplete = { AI: { async run() { return { response: JSON.stringify({ summary: "No checks" }) }; } } };
-  await assert.rejects(() => runQaAnalysis(incomplete, { objective: "Review" }), /qa_model_missing_required_fields/);
+  await assert.rejects(() => runQaAnalysis(incomplete, { objective: "Review" }), /qa_model_invalid_shape/);
 });
 
 test("bounds model output arrays and string lengths", async () => {
