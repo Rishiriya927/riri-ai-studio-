@@ -71,3 +71,11 @@ test("rejects invalid registry input before preparing statements", () => {
   assert.throws(() => buildAgentRegistryStatements(db, {}), /agents_array_required/);
   assert.equal(db.prepared.length, 0);
 });
+
+test("every registered agent has explicit bounded input and output contracts", () => {
+  for (const agent of AGENTS) {
+    assert.equal(agent.inputSchema?.type, "object", agent.id + " input schema");
+    assert.equal(agent.outputSchema?.type, "object", agent.id + " output schema");
+    assert.ok(agent.outputSchema.properties && Object.keys(agent.outputSchema.properties).length > 0);
+  }
+});
