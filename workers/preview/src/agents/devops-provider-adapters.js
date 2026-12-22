@@ -16,6 +16,11 @@ async function requestJson(fetchImpl, url, headers) {
   return body;
 }
 
+function requireArray(value) {
+  if (!Array.isArray(value)) throw new Error("provider_invalid_response");
+  return value;
+}
+
 function evidence(reference) {
   return [{ reference: boundedText(reference, 500) }];
 }
@@ -30,11 +35,12 @@ function githubAdapter(env, fetchImpl) {
   return {
     async read_branch() {
       const data = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/branches/" + BRANCH, headers);
-      return { status: "completed", summary: "Development branch " + BRANCH + " is available at " + boundedText(data.commit?.sha, 12) + ".", evidence: evidence("github:branch:" + BRANCH) };
+      if (typeof data.commit?.sha !== "string" || data.commit.sha.length < 7) throw new Error("provider_invalid_response");
+      return { status: "completed", summary: "Development branch " + BRANCH + " is available at " + boundedText(data.commit.sha, 12) + ".", evidence: evidence("github:branch:" + BRANCH) };
     },
     async read_workflow_runs() {
       const data = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/actions/runs?branch=" + BRANCH + "&per_page=10", headers);
-      const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];
+      const runs = requireArray(data.workflow_runs);
       const failed = runs.filter(run => run.conclusion === "failure").length;
       return { status: "completed", summary: "Checked " + runs.length + " recent workflow runs; " + failed + " failed.", evidence: evidence("github:actions:" + BRANCH) };
     },
@@ -42,7 +48,7 @@ function githubAdapter(env, fetchImpl) {
       const id = Number(String(input.objective).match(/\\d+/)?.[0]);
       if (!Number.isSafeInteger(id) || id < 1) return { status: "failed", summary: "A valid workflow run ID is required.", evidence: [] };
       const data = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/actions/runs/" + id + "/jobs?per_page=50", headers);
-      const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+      const jobs = requireArray(data.jobs);
       return { status: "completed", summary: "Checked " + jobs.length + " jobs for workflow run " + id + ".", evidence: evidence("github:workflow:" + id + ":jobs") };
     },
     async read_job_logs(input) {
@@ -63,19 +69,19 @@ function cloudflareAdapter(env, fetchImpl) {
   return {
     async read_worker_metadata() {
       const data = await requestJson(fetchImpl, CLOUDFLARE_API + accountPath + "/workers/scripts", headers);
-      const scripts = Array.isArray(data.result) ? data.result : [];
+      const scripts = requireArray(data.result);
       const preview = scripts.some(item => item.id === "riri6-api-preview");
       return { status: "completed", summary: "Listed " + scripts.length + " Workers; RiRi preview Worker " + (preview ? "is present." : "was not found in the list."), evidence: evidence("cloudflare:workers:" + account) };
     },
     async read_d1_metadata() {
       const data = await requestJson(fetchImpl, CLOUDFLARE_API + accountPath + "/d1/database?per_page=100", headers);
-      const databases = Array.isArray(data.result) ? data.result : [];
+      const databases = requireArray(data.result);
       const staging = databases.some(item => item.name === "riri6-staging-business-db");
       return { status: "completed", summary: "Listed " + databases.length + " D1 databases; RiRi staging database " + (staging ? "is present." : "was not found in the list."), evidence: evidence("cloudflare:d1:" + account) };
     },
     async read_deployment_status() {
       const data = await requestJson(fetchImpl, CLOUDFLARE_API + accountPath + "/workers/scripts/riri6-api-preview/deployments", headers);
-      const deployments = Array.isArray(data.result?.deployments) ? data.result.deployments : [];
+      const deployments = requireArray(data.result?.deployments);
       return { status: "completed", summary: "Checked " + deployments.length + " preview Worker deployments.", evidence: evidence("cloudflare:worker:riri6-api-preview:deployments") };
     },
     async read_logs() {
