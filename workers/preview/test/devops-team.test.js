@@ -46,3 +46,9 @@ test("rejects malformed or oversized agent evidence", () => {
   assert.equal(result.ok, false);
   assert.equal(result.error, "invalid_agent_evidence");
 });
+
+test("read-only plan includes latest development-branch commit inspection", () => {
+  const result = createDevOpsCheckPlan({ repository: "Rishiriya927/riri-ai-studio-", branch: "riri-6.0-development" });
+  assert.equal(result.ok, true);
+  assert.equal(result.plan.assignments.some(item => item.agentId === "github-ops" && item.action === "read_commit"), true);
+});
