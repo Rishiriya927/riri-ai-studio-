@@ -1,4 +1,5 @@
 import { executeClaimedAgentTask } from "./task-execution-service.js";
+import { claimNextQueuedTask } from "./task-claim-store.js";
 
 const MAX_BATCH_SIZE = 20;
 
@@ -13,9 +14,9 @@ export async function consumeClaimedTaskBatch({
   batchSize = 5,
   now = () => new Date()
 }) {
-  if (typeof claimNextTask !== "function") {
-    return { ok: false, status: 503, error: "task_claim_adapter_unavailable", processed: [] };
-  }
+  const claim = typeof claimNextTask === "function"
+    ? claimNextTask
+    : ({ actorId: claimantId }) => claimNextQueuedTask(env, { actorId: claimantId, nowMs: now().getTime() });
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
     return { ok: false, status: 400, error: "invalid_batch_size", processed: [] };
   }
@@ -27,7 +28,7 @@ export async function consumeClaimedTaskBatch({
   for (let index = 0; index < batchSize; index++) {
     let claim;
     try {
-      claim = await claimNextTask({ limit: 1, actorId });
+      claim = await claim({ limit: 1, actorId });
     } catch {
       return { ok: false, status: 503, error: "task_claim_failed", processed };
     }
