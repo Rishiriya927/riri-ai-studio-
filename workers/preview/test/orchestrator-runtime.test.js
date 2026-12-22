@@ -22,7 +22,11 @@ test("runs a validated plan through trusted agent adapters in dependency order",
       qa: async task => { calls.push(task.agentId); return completed("QA complete"); },
       security: async task => { calls.push(task.agentId); return completed("Security complete"); }
     },
-    context: { ownerId: "owner:test", traceId: "trace-1" }
+    context: {
+      ownerId: "owner:test",
+      traceId: "trace-1",
+      inputByTaskId: { second: { objective: "Check security boundaries" } }
+    }
   });
 
   assert.equal(result.ok, true);
