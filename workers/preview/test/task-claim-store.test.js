@@ -13,7 +13,7 @@ function fakeDb({ claimed = null, workflow = null, fail = false } = {}) {
             async first() {
               calls.push({ method: "first", sql, args });
               if (fail) throw new Error("database details");
-              if (sql.startsWith("UPDATE agent_tasks")) return claimed;
+              if (sql.startsWith("UPDATE agent_tasks")) return claimed ? { ...claimed, claim_token: args[0] } : null;
               return workflow;
             },
             async run() {
