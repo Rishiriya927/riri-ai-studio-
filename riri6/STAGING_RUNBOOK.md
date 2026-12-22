@@ -6,6 +6,7 @@ This runbook records the isolated staging environment and its verified deploymen
 
 - Keep RiRi 5.0 `main`, its Worker (`riri-ai-backend`), and production bindings untouched.
 - Deploy only to `riri-ai-business-os-6-staging`; never deploy to the production Worker.
+- Keep RiRi 5.0 `main` and `riri-ai-backend` unchanged. Never point staging at the production Worker, production D1, or production R2 resources.
 - Use only the staging D1 and R2 resources listed below.
 - Do not run destructive migrations against an existing database.
 - Never put Cloudflare credentials, API tokens, or Owner API tokens in Git or chat.
@@ -57,4 +58,5 @@ Deployment must remain manual and staging-only. Do not merge to `main` or alter 
 - Wrangler staging dry-run has succeeded with the expected staging D1/R2 bindings.
 - Staging D1 migrations through migration 0007 were applied and verified.
 - The limited `riri6-api-preview` Worker exists, but the full target staging Worker has not yet been verified as deployed.
+- The repository's unit tests use mocked D1/R2 bindings and are not real Cloudflare integration tests.
 - Real D1/R2 integration and end-to-end API tests remain pending until the full staging Worker is deployed and secrets are configured.
