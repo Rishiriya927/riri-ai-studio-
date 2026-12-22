@@ -181,3 +181,14 @@ test("fails closed when owner auth secrets or limiter binding are missing", asyn
   );
   assert.equal(response.status, 503);
 });
+
+test("fails closed when the HMAC rate-limit secret is too short", async () => {
+  const { env } = await makeEnv();
+  env.OWNER_RATE_LIMIT_KEY = "weak";
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "login_temporarily_unavailable");
+});
