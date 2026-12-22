@@ -25,7 +25,8 @@ export function canRecoverExpiredTask(task, nowMs = Date.now()) {
 }
 
 export function canStartQueuedTask(task) {
+  const attempts = Number(task?.attempt_count ?? 0);
   return Boolean(task && task.status === "queued" &&
-    Number.isInteger(Number(task.attempt_count ?? 0)) &&
-    Number(task.attempt_count ?? 0) < TASK_LEASE_POLICY.maxAttempts);
+    Number.isInteger(attempts) && attempts >= 0 &&
+    attempts < TASK_LEASE_POLICY.maxAttempts);
 }
