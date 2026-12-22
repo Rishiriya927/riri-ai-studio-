@@ -17,7 +17,9 @@ async function requestJson(fetchImpl, url, headers) {
 }
 
 function requireArray(value) {
-  if (!Array.isArray(value)) throw new Error("provider_invalid_response");
+  if (!Array.isArray(value) || value.some(item => !item || typeof item !== "object" || Array.isArray(item))) {
+    throw new Error("provider_invalid_response");
+  }
   return value;
 }
 
