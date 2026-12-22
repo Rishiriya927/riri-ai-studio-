@@ -104,3 +104,19 @@ test("provider fetch calls receive the runner abort signal", async () => {
   await adapters["github-ops"].read_branch({ signal: controller.signal });
   assert.equal(capturedSignal, controller.signal);
 });
+
+test("GitHub commit adapter inspects only the current development branch head", async () => {
+  const calls = [];
+  const sha = "a".repeat(40);
+  const adapters = createDevOpsProviderAdapters(ENV, async (url, options) => {
+    calls.push({ url: String(url), method: options.method });
+    return String(url).includes("/branches/")
+      ? new Response(JSON.stringify({ commit: { sha } }), { status: 200 })
+      : new Response(JSON.stringify({ commit: { message: "Latest safe commit\\nDetails" } }), { status: 200 });
+  });
+  const result = await adapters["github-ops"].read_commit();
+  assert.match(result.summary, new RegExp(sha.slice(0, 12)));
+  assert.equal(calls.length, 2);
+  assert.equal(calls.every(call => call.method === "GET"), true);
+  assert.equal(calls.every(call => call.url.includes("riri-6.0-development") || call.url.includes(sha)), true);
+});
