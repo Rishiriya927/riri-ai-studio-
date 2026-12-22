@@ -93,3 +93,14 @@ test("provider arrays containing malformed entries fail closed", async () => {
   );
   await assert.rejects(() => cloudflare["cloudflare-ops"].read_worker_metadata(), /provider_invalid_response/);
 });
+
+test("provider fetch calls receive the runner abort signal", async () => {
+  const controller = new AbortController();
+  let capturedSignal;
+  const adapters = createDevOpsProviderAdapters(ENV, async (_url, options) => {
+    capturedSignal = options.signal;
+    return new Response(JSON.stringify({ commit: { sha: "abcdef1234567890" } }), { status: 200 });
+  });
+  await adapters["github-ops"].read_branch({ signal: controller.signal });
+  assert.equal(capturedSignal, controller.signal);
+});
