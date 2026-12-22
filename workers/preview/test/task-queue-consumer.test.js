@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { consumeClaimedTaskBatch } from "../src/agents/task-queue-consumer.js";
+
+const task = id => ({
+  taskId: "task-" + id,
+  workflowId: "workflow-" + id,
+  agentId: "developer",
+  objective: "Inspect change " + id,
+  status: "running",
+  actionType: "internal",
+  input: {}
+});
+
+function envWithStore() {
+  return { RIRI6_DB: {
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch(statements) { return statements.map(() => ({ success: true, meta: { changes: 1 } })); }
+  } };
+}
+
+test("consumes a bounded batch of atomically claimed tasks and persists each result", async () => {
+  const claims = [task("1"), task("2"), null];
+  let calls = 0;
+  const result = await consumeClaimedTaskBatch({
+    env: envWithStore(), actorId: "owner-1", batchSize: 5,
+    claimNextTask: async () => {
+      calls++;
+      const next = claims.shift();
+      return next ? { ok: true, task: next } : null;
+    },
+    executeAgent: async taskInfo => ({
+      status: "completed",
+      summary: "Completed " + taskInfo.taskId,
+      evidence: [{ kind: "test", reference: "test-" + taskInfo.taskId }]
+    }),
+    now: () => new Date("2026-12-23T00:00:00.000Z")
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.processedCount, 2);
+  assert.equal(calls, 3);
+});
+
+test("stops after a claim adapter failure and preserves prior outcomes", async () => {
+  let calls = 0;
+  const result = await consumeClaimedTaskBatch({
+    env: envWithStore(), actorId: "owner-1",
+    claimNextTask: async () => {
+      calls++;
+      if (calls === 1) return { ok: true, task: task("1") };
+      throw new Error("database details");
+    },
+    executeAgent: async taskInfo => ({
+      status: "completed", summary: "Done.",
+      evidence: [{ kind: "test", reference: "test-1" }]
+    })
+  });
+  assert.equal(result.error, "task_claim_failed");
+  assert.equal(result.processed.length, 1);
+  assert.equal(JSON.stringify(result).includes("database details"), false);
+});
+
+test("rejects unbounded batches and missing claim adapters", async () => {
+  const invalid = await consumeClaimedTaskBatch({
+    env: envWithStore(), actorId: "owner-1", batchSize: 100,
+    claimNextTask: async () => null, executeAgent: async () => ({})
+  });
+  assert.equal(invalid.error, "invalid_batch_size");
+  const missing = await consumeClaimedTaskBatch({
+    env: envWithStore(), actorId: "owner-1"
+  });
+  assert.equal(missing.error, "task_claim_adapter_unavailable");
+});
+
+test("stops claiming when result persistence fails", async () => {
+  let claims = 0;
+  const env = { RIRI6_DB: {
+    prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+    async batch() { return []; }
+  } };
+  const result = await consumeClaimedTaskBatch({
+    env, actorId: "owner-1",
+    claimNextTask: async () => { claims++; return { ok: true, task: task("1") }; },
+    executeAgent: async () => ({
+      status: "completed", summary: "Done.",
+      evidence: [{ kind: "test", reference: "test-1" }]
+    })
+  });
+  assert.equal(result.ok, false);
+  assert.equal(claims, 1);
+  assert.equal(result.error, "result_store_write_failed");
+});
