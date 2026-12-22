@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runScheduledDevOpsCheck } from "../src/agents/devops-scheduled-check.js";
+
+test("scheduled checks remain disabled until explicitly enabled by owner", async () => {
+  const result = await runScheduledDevOpsCheck({});
+  assert.equal(result.state, "disabled");
+});
+
+test("chief orchestrator aggregates both provider agents into a bounded report", async () => {
+  const logs = [];
+  const adapters = {
+    "github-ops": {
+      read_branch: async () => ({ status: "completed", summary: "Branch checked.", evidence: [{ reference: "github:branch" }] }),
+      read_workflow_runs: async () => ({ status: "completed", summary: "CI checked.", evidence: [{ reference: "github:ci" }] })
+    },
+    "cloudflare-ops": {
+      read_worker_metadata: async () => ({ status: "completed", summary: "Worker checked.", evidence: [{ reference: "cf:worker" }] }),
+      read_d1_metadata: async () => ({ status: "completed", summary: "D1 checked.", evidence: [{ reference: "cf:d1" }] })
+    }
+  };
+  const result = await runScheduledDevOpsCheck({ DEVOPS_AUTONOMY_ENABLED: "true" }, {
+    adapters, now: () => new Date("2026-12-22T12:00:00.000Z"), log: value => logs.push(value)
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.report.status, "completed");
+  assert.equal(result.report.agents.github.evidence.length, 2);
+  assert.equal(result.report.agents.cloudflare.evidence.length, 2);
+  assert.equal(logs.length, 1);
+});
+
+test("scheduled checks report missing provider credentials as partial, not success", async () => {
+  const result = await runScheduledDevOpsCheck({ DEVOPS_AUTONOMY_ENABLED: "true" }, {
+    adapters: { "github-ops": {}, "cloudflare-ops": {} },
+    now: () => new Date("2026-12-22T12:00:00.000Z"),
+    log: () => {}
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.report.status, "partial");
+});
