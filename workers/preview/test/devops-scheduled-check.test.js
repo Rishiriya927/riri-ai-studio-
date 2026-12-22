@@ -12,6 +12,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
   const adapters = {
     "github-ops": {
       read_branch: async () => ({ status: "completed", summary: "Branch checked.", evidence: [{ reference: "github:branch" }] }),
+      read_commit: async () => ({ status: "completed", summary: "Latest commit checked.", evidence: [{ reference: "github:commit" }] }),
       read_workflow_runs: async () => ({ status: "completed", summary: "CI checked.", evidence: [{ reference: "github:ci" }] })
     },
     "cloudflare-ops": {
