@@ -38,7 +38,7 @@ test("requeues expired running tasks below retry ceiling and clears lease", asyn
   assert.equal(taskUpdate.params[0], "queued");
   assert.match(taskUpdate.sql, /claim_token=\?5/);
   assert.equal(workflowUpdate.params[0], "queued");
-  assert.match(audit.sql, /agent_task_lease_requeued/);
+  assert.equal(audit.params[2], "agent_task_lease_requeued");
 });
 
 test("marks expired tasks failed after maximum attempts", async () => {
@@ -48,7 +48,7 @@ test("marks expired tasks failed after maximum attempts", async () => {
   assert.equal(result.outcomes[0].state, "failed");
   assert.equal(calls.batches[0][0].params[0], "failed");
   assert.equal(calls.batches[0][1].params[1], "lease_attempt_limit_reached");
-  assert.match(calls.batches[0][2].sql, /agent_task_lease_exhausted/);
+  assert.equal(calls.batches[0][2].params[2], "agent_task_lease_exhausted");
 });
 
 test("does not overwrite a task whose lease claim has changed", async () => {
