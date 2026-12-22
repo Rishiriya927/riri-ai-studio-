@@ -15,7 +15,7 @@ This document is the single implementation checklist for RiRi 6.0. It consolidat
 ## Product modules and acceptance criteria
 
 ### 1. Owner Business HQ
-- Owner-only sign-in, secure session lifecycle, MFA-ready architecture, logout and session revocation.
+- Minimal owner sign-in, secure session lifecycle, logout and session revocation. Advanced MFA/TOTP enrollment is deferred to a later phase.
 - Overview for projects, channels, clients, tasks, approvals, provider usage, costs, revenue and alerts.
 - Project, client, channel and campaign CRUD with validation and audit history.
 - Responsive desktop/mobile layout, clear empty/loading/error states, exportable reports.
@@ -94,7 +94,7 @@ This document is the single implementation checklist for RiRi 6.0. It consolidat
 - Acceptance: every financial adjustment has actor, reason, source and audit record; no autonomous transfer or payment.
 
 ### 10. Security, governance and reliability
-- Owner authentication, session revocation, role/permission checks and least-privilege service bindings.
+- Minimal owner authentication, session revocation, deny-by-default authorization for critical routes and least-privilege service bindings. Advanced MFA/TOTP and granular role administration are deferred.
 - Rate limits, request size limits, strict content types, origin policy, secure headers and secret rotation runbook.
 - Approval requests are action-specific, expire, and cannot be reused for a different action.
 - Append-only audit trail for login, configuration, provider use, approvals, data export and protected actions.
@@ -102,7 +102,7 @@ This document is the single implementation checklist for RiRi 6.0. It consolidat
 - Acceptance: protected actions fail closed when identity, scope, budget or policy is uncertain.
 
 ### 11. Operations and observability
-- Queue depth, task latency, failure rate, provider errors, cost, storage and quota dashboards.
+- Basic task status, failure reporting and structured operational logs. Live dashboard, queue-depth/latency analytics and advanced alerting are deferred.
 - Structured logs with request/task IDs; redact secrets and sensitive personal data.
 - Alerts for repeated failures, budget thresholds, unusual login activity and storage growth.
 - Safe retry/replay tooling with idempotency protection.
@@ -110,11 +110,11 @@ This document is the single implementation checklist for RiRi 6.0. It consolidat
 
 ## Delivery order
 
-### Milestone A — Safe foundation
-Owner authentication design, strict API boundary, D1 schema, audit/approval enforcement, test harness, isolated staging plan.
+### Milestone A — Agent-first safe foundation
+Minimal owner login, strict API boundary, essential action-approval gate, audit events, D1 schema, task/agent contracts, test harness and isolated staging plan. Defer TOTP/MFA enrollment, advanced role administration and live operations dashboards.
 
-### Milestone B — Working control plane
-Business HQ connected to authenticated APIs; projects, clients, tasks, agent registry, workflow state and owner approvals.
+### Milestone B — Working agent control plane (priority)
+Build and verify agent registry, task queue/dispatcher, workflow state, retries/recovery, project context and basic authenticated owner controls. Keep dashboard to essential status only.
 
 ### Milestone C — Media production vertical
 Provider Gateway, cost preflight, asset storage, Story Studio, Characters, Scene Planner, Audio Studio and render/export workflow.
@@ -123,7 +123,7 @@ Provider Gateway, cost preflight, asset storage, Story Studio, Characters, Scene
 YouTube analytics and publishing preparation, social repurposing, CRM, proposals and client delivery.
 
 ### Milestone E — Finance and autonomy
-Provider/internal credit ledgers, budget controls, reporting, safe autonomous schedules, monitoring, backup/restore and incident workflows.
+Provider/internal credit ledgers, budget controls, reporting, safe autonomous schedules, basic monitoring, backup/restore and incident workflows. Advanced MFA, granular permission administration and live dashboards remain a later-phase backlog.
 
 ## Definition of done for every module
 
