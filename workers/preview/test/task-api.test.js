@@ -5,7 +5,7 @@ import { handleAgentTaskApi } from "../src/agents/task-api.js";
 const ORIGIN = "https://rishiriya927.github.io";
 const COOKIE = "__Host-riri6_session=" + "A".repeat(43);
 
-function makeDb({ authenticated = true, agentEnabled = 1, projectAllowed = true, taskVisible = true, fail = false } = {}) {
+function makeDb({ authenticated = true, agentEnabled = 1, projectAllowed = true, taskVisible = true, auditVisible = true, fail = false } = {}) {
   const calls = [];
   const db = {
     calls,
@@ -21,6 +21,14 @@ function makeDb({ authenticated = true, agentEnabled = 1, projectAllowed = true,
           }
           if (sql.includes("FROM agent_registry")) return { id: params[0], enabled: agentEnabled };
           if (sql.includes("FROM project_owners")) return projectAllowed ? { allowed: 1 } : null;
+          if (sql.includes("FROM audit_logs") && sql.includes("agent_task_result_persisted")) {
+            return auditVisible ? {
+              id: "audit-1", actor_id: params[0], action: "agent_task_result_persisted",
+              target_type: "agent_task", target_id: params[1],
+              detail_json: JSON.stringify({ workflowId: "workflow-1", agentId: "qa", resultStatus: "completed" }),
+              created_at: "2026-12-22T12:00:00.000Z"
+            } : null;
+          }
           if (sql.includes("FROM agent_tasks t JOIN workflow_runs")) {
             return taskVisible ? {
               id: params[0], agent_id: "qa", objective: "Review API", status: "queued",
@@ -131,6 +139,23 @@ test("task status is returned only when owner audit ownership matches", async ()
 test("unknown task status is not disclosed", async () => {
   const env = envFor({ taskVisible: false });
   const response = await handleAgentTaskApi(request("/api/agents/tasks/123e4567-e89b-12d3-a456-426614174000"), env);
+  assert.equal(response.status, 404);
+});
+
+test("returns task result audit only to the authenticated owner", async () => {
+  const env = envFor();
+  const response = await handleAgentTaskApi(request("/api/agents/tasks/123e4567-e89b-12d3-a456-426614174000/audit"), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.audit.agentId, "qa");
+  assert.equal(body.audit.resultStatus, "completed");
+  assert.equal(Object.hasOwn(body.audit, "detail_json"), false);
+});
+
+test("does not disclose missing task audit records", async () => {
+  const env = envFor({ auditVisible: false });
+  const response = await handleAgentTaskApi(request("/api/agents/tasks/123e4567-e89b-12d3-a456-426614174000/audit"), env);
   assert.equal(response.status, 404);
 });
 
