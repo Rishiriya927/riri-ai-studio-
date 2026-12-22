@@ -10,6 +10,14 @@ test("does not configure provider calls without read-only credentials", () => {
   assert.deepEqual(Object.keys(adapters["cloudflare-ops"]), []);
 });
 
+test("does not configure Cloudflare adapter with malformed account identifiers", () => {
+  const adapters = createDevOpsProviderAdapters({
+    CLOUDFLARE_READ_TOKEN: "cf-read-token-example",
+    CLOUDFLARE_ACCOUNT_ID: "not-a-valid-account-id"
+  });
+  assert.deepEqual(Object.keys(adapters["cloudflare-ops"]), []);
+});
+
 test("GitHub adapter performs GET-only branch and CI metadata reads", async () => {
   const calls = [];
   const fetchMock = async (url, options) => {
