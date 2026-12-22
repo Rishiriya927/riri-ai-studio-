@@ -1,6 +1,7 @@
 import { getOwnerSession } from "../auth/owner-session.js";
 import { validateTaskRequest } from "./task-contract.js";
 import { enqueueAgentTask } from "./task-queue.js";
+import { readBoundedJsonRequest } from "../http/body.js";
 
 const MAX_BODY_BYTES = 36 * 1024;
 const SESSION_COOKIE = "__Host-riri6_session";
@@ -17,17 +18,6 @@ function json(body, status = 200, extraHeaders = {}) {
   });
 }
 
-async function readJson(request) {
-  if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) return null;
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return null;
-  try {
-    const value = JSON.parse(raw);
-    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
 
 async function ownerFromRequest(request, env) {
   const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
@@ -52,7 +42,7 @@ async function ownerScopedIdempotencyKey(ownerId, clientKey) {
 }
 
 async function submitTask(request, env, ownerId) {
-  const body = await readJson(request);
+  const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
   if (!body) return json({ ok: false, error: "invalid_json_request" }, 400);
   const validation = validateTaskRequest(body);
   if (!validation.ok) return json({ ok: false, error: "invalid_task_request", details: validation.errors }, 400);
