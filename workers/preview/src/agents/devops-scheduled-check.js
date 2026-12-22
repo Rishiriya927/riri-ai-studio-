@@ -26,12 +26,27 @@ export async function runScheduledDevOpsCheck(env, {
     summary: items.map(item => item.action + ": " + item.summary).join(" | ").slice(0, 1800),
     evidence: items.flatMap(item => item.evidence).slice(0, 20)
   });
+  const githubSummary = summarize(group("github-ops"));
+  const cloudflareSummary = summarize(group("cloudflare-ops"));
+
+  // A mocked or stale adapter result must never make the report look fully
+  // healthy when the credentials needed for live provider checks are absent.
+  if (!configurationReadiness.checks.githubReadToken && githubSummary.status === "completed") {
+    githubSummary.status = "partial";
+    githubSummary.summary = "Configuration incomplete (GitHub read token missing); " + githubSummary.summary;
+  }
+  if ((!configurationReadiness.checks.cloudflareReadToken || !configurationReadiness.checks.cloudflareAccountId) &&
+      cloudflareSummary.status === "completed") {
+    cloudflareSummary.status = "partial";
+    cloudflareSummary.summary = "Configuration incomplete (Cloudflare read token or account ID missing); " + cloudflareSummary.summary;
+  }
+
   const report = createChiefReport({
     repository: planResult.plan.repository,
     branch: planResult.plan.branch,
     generatedAt: now().toISOString(),
-    github: summarize(group("github-ops")),
-    cloudflare: summarize(group("cloudflare-ops"))
+    github: githubSummary,
+    cloudflare: cloudflareSummary
   });
   if (!report.ok) return { ok: false, error: "chief_report_invalid" };
 
