@@ -4,6 +4,8 @@
 export const AGENTS = Object.freeze([
   {
     id: "orchestrator",
+    inputSchema: {"type":"object","properties":{"goal":{"type":"string","maxLength":4000},"constraints":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20},"availableAgentIds":{"type":"array","items":{"type":"string"},"maxItems":7}},"required":["goal"],"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"plan":{"type":"array","items":{"type":"object"}},"approvalRequired":{"type":"boolean"}},"required":["summary","plan","approvalRequired"],"additionalProperties":false},
     name: "Central Orchestrator",
     version: "0.1.0",
     status: "specification_ready",
@@ -14,6 +16,8 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "developer",
+    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"string"},"maxItems":30},"acceptanceCriteria":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"required":["objective"],"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"filesChanged":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"string"}},"requiresReview":{"type":"boolean"}},"required":["summary","filesChanged","tests","requiresReview"],"additionalProperties":false},
     name: "Developer Agent",
     version: "0.1.0",
     status: "specification_ready",
@@ -24,6 +28,8 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "backend",
+    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"routes":{"type":"array","items":{"type":"string"},"maxItems":30},"constraints":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"required":["objective"],"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"apiChanges":{"type":"array","items":{"type":"string"}},"securityNotes":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"string"}},"requiresApproval":{"type":"boolean"}},"required":["summary","apiChanges","securityNotes","tests","requiresApproval"],"additionalProperties":false},
     name: "Backend & API Agent",
     version: "0.1.0",
     status: "specification_ready",
@@ -34,6 +40,8 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "database",
+    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"tables":{"type":"array","items":{"type":"string"},"maxItems":50},"readOnly":{"type":"boolean"}},"required":["objective"],"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"schemaFindings":{"type":"array","items":{"type":"string"}},"migrationDrafts":{"type":"array","items":{"type":"string"}},"writesPerformed":{"type":"boolean"}},"required":["summary","schemaFindings","migrationDrafts","writesPerformed"],"additionalProperties":false},
     name: "Database Agent",
     version: "0.1.0",
     status: "specification_ready",
@@ -44,6 +52,8 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "qa",
+    inputSchema: {"type":"object","properties":{"changedFiles":{"type":"array","items":{"type":"string"},"maxItems":50},"testOutput":{"type":"string","maxLength":12000},"acceptanceCriteria":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"risks":{"type":"array","items":{"type":"string"},"maxItems":8},"checks":{"type":"array","items":{"type":"string"},"maxItems":10},"questions":{"type":"array","items":{"type":"string"},"maxItems":5},"execution":{"const":"analysis_only"},"testsExecuted":{"const":false}},"required":["summary","risks","checks","questions","execution","testsExecuted"],"additionalProperties":false},
     name: "QA & Testing Agent",
     version: "0.1.0",
     status: "specification_ready",
@@ -54,6 +64,8 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "security",
+    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"string"},"maxItems":30},"threatModel":{"type":"string","maxLength":4000}},"required":["objective"],"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object"}},"severity":{"type":"string"},"approvalRequired":{"type":"boolean"}},"required":["summary","findings","severity","approvalRequired"],"additionalProperties":false},
     name: "Security Agent",
     version: "0.1.0",
     status: "specification_ready",
@@ -64,6 +76,8 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "research",
+    inputSchema: {"type":"object","properties":{"question":{"type":"string","maxLength":4000},"providers":{"type":"array","items":{"type":"string"},"maxItems":20},"budgetLimitMinor":{"type":"integer","minimum":0}},"required":["question"],"additionalProperties":false},
+    outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"sources":{"type":"array","items":{"type":"object"}},"recommendations":{"type":"array","items":{"type":"string"}},"estimatedCostMinor":{"type":"integer","minimum":0}},"required":["summary","sources","recommendations"],"additionalProperties":false},
     name: "Research & Integration Agent",
     version: "0.1.0",
     status: "specification_ready",
