@@ -32,3 +32,12 @@ This is the first model adapter, not an end-to-end autonomous agent. The task qu
 - Output remains bounded and explicitly marked `analysis_only`; `testsExecuted` is always false.
 - Added regression tests for prompt-injection content and malformed structured model responses.
 - This is still a model adapter only. Live model availability and inference have not been verified, and no task execution route is enabled.
+
+
+## QA input contract hardening (2026-12-22)
+
+- QA model adapter now accepts only the declared fields: `changedFiles`, `testOutput`, and `acceptanceCriteria`.
+- Each field has type, item-count, per-item length, and serialized byte limits. Unknown fields and oversized values are rejected before model inference; input is no longer silently truncated.
+- Dispatcher test fixtures now use the same declared QA input contract.
+- Registry description now accurately states that the current QA agent analyzes supplied context and proposes checks; it does not claim to run tests.
+- Latest CI run: 79/79 passed.
