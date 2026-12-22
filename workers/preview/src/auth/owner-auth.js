@@ -70,15 +70,19 @@ export async function handleOwnerAuth(request, env) {
   if (!env?.RIRI6_DB) return json({ ok: false, error: "auth_unavailable" }, 503);
 
   if (path === "/api/auth/session" && method === "GET") {
-    const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
-    if (!session || session.owner_id !== env.OWNER_ID) return json({ ok: false, authenticated: false }, 401);
-    return json({
-      ok: true,
-      authenticated: true,
-      ownerId: session.owner_id,
-      expiresAt: session.expires_at,
-      mfaVerified: session.mfa_verified === 1
-    });
+    try {
+      const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
+      if (!session || session.owner_id !== env.OWNER_ID) return json({ ok: false, authenticated: false }, 401);
+      return json({
+        ok: true,
+        authenticated: true,
+        ownerId: session.owner_id,
+        expiresAt: session.expires_at,
+        mfaVerified: session.mfa_verified === 1
+      });
+    } catch {
+      return json({ ok: false, error: "auth_temporarily_unavailable" }, 503);
+    }
   }
 
   if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
