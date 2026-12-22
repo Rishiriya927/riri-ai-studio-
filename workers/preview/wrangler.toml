@@ -16,3 +16,6 @@ class_name = "OwnerLoginRateLimiter"
 [[migrations]]
 tag = "v1-owner-login-limiter"
 new_sqlite_classes = ["OwnerLoginRateLimiter"]
+
+[ai]
+binding = "AI"
