@@ -192,3 +192,42 @@ test("fails closed when the HMAC rate-limit secret is too short", async () => {
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error, "login_temporarily_unavailable");
 });
+
+
+test("logout rejects an untrusted origin without revoking the session", async () => {
+  const { env, db } = await makeEnv();
+  const login = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const response = await handleOwnerAuth(
+    await request("/api/auth/logout", { method: "POST", body: {}, cookie, origin: "https://attacker.example" }),
+    env
+  );
+  assert.equal(response.status, 403);
+  assert.equal(db.rows[0].revoked_at, null);
+});
+
+test("session endpoint rejects a cookie belonging to a different owner", async () => {
+  const { env } = await makeEnv();
+  const login = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  env.OWNER_ID = "different-owner";
+  const response = await handleOwnerAuth(await request("/api/auth/session", { cookie }), env);
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).authenticated, false);
+});
+
+test("unsupported auth methods return 405 without changing session state", async () => {
+  const { env, db } = await makeEnv();
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "GET" }),
+    env
+  );
+  assert.equal(response.status, 405);
+  assert.equal(db.rows.length, 0);
+});
