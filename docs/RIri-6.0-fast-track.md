@@ -32,12 +32,13 @@ A 21–28 day preview is an aggressive planning target, not a delivery guarantee
 3. Record required environment variables and bindings by name only; never copy secret values into Git.
 4. Confirm a separate 6.0 Worker name, preview URL, and development credentials before connecting the frontend.
 
-### Phase A — Preview foundation
+### Phase A — Lean preview foundation (minimum required)
 1. Create an isolated 6.0 Worker project and deployment configuration.
 2. Add a health endpoint and automated smoke test.
-3. Add authentication and owner authorization before enabling owner APIs.
+3. Add minimal owner login, deny-by-default protection for critical owner APIs, and essential action-scoped approval checks.
 4. Add a separate persistence design and migration plan; select the database only after checking current Cloudflare account capabilities and data requirements.
 5. Add preview-only environment configuration and a repeatable deployment workflow.
+6. Defer Authenticator App TOTP/MFA enrollment, granular role administration and live dashboard/advanced observability until after core agents are working.
 
 ### Phase B — Production workflow
 1. Move project, story, character, and scene persistence behind authenticated APIs.
@@ -45,11 +46,13 @@ A 21–28 day preview is an aggressive planning target, not a delivery guarantee
 3. Add job status, failure reporting, retry limits, and usage metering.
 4. Connect the Music Studio provider handoff/import flow and selectable voice configuration only after provider behavior is verified.
 
-### Phase C — Business OS
-1. Add the agent/task orchestration layer with explicit approval gates for publishing.
-2. Integrate YouTube and social publishing workflows with human approval.
-3. Add audit logs, owner controls, and usage/credit reporting.
-4. Test mobile layouts and end-to-end workflows.
+### Phase C — Agent-first Business OS (highest priority)
+1. Complete agent registry, task orchestration, dispatcher, task status, retries, recovery and agent-to-agent workflow.
+2. Add specialist AI agents and connect them through the provider gateway.
+3. Keep essential audit logs and approval gates for external/paid actions.
+4. Add YouTube/social publishing preparation with human approval.
+5. Defer TOTP/MFA enrollment, advanced role administration, live dashboard and advanced observability until after the core agent suite is operational.
+6. Run end-to-end tests for the core agent workflows.
 
 ### Phase D — Release readiness
 1. Run automated checks and documented manual tests.
