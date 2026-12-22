@@ -1,4 +1,4 @@
-import { createDevOpsCheckPlan, createChiefReport } from "./devops-team.js";
+import { createDevOpsCheckPlan, createChiefReport, getDevOpsConfigurationReadiness } from "./devops-team.js";
 import { createDevOpsProviderAdapters } from "./devops-provider-adapters.js";
 import { runDevOpsCheckPlan } from "./devops-agent-runner.js";
 
@@ -7,8 +7,9 @@ export async function runScheduledDevOpsCheck(env, {
   now = () => new Date(),
   log = value => console.log(value)
 } = {}) {
-  if (env?.DEVOPS_AUTONOMY_ENABLED !== "true") {
-    return { ok: true, state: "disabled", reason: "owner_enablement_required" };
+  const configurationReadiness = getDevOpsConfigurationReadiness(env);
+  if (!configurationReadiness.checks.ownerEnablement) {
+    return { ok: true, state: "disabled", reason: "owner_enablement_required", configurationReadiness };
   }
   const planResult = createDevOpsCheckPlan({
     repository: "Rishiriya927/riri-ai-studio-",
@@ -45,5 +46,5 @@ export async function runScheduledDevOpsCheck(env, {
     cloudflareStatus: safeReport.agents.cloudflare.status,
     evidenceCount: safeReport.agents.github.evidence.length + safeReport.agents.cloudflare.evidence.length
   }));
-  return { ok: true, state: "completed", report: safeReport };
+  return { ok: true, state: "completed", report: safeReport, configurationReadiness };
 }
