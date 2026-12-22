@@ -25,7 +25,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
     DEVOPS_AUTONOMY_ENABLED: "true",
     GITHUB_READ_TOKEN: "test-github-read-token",
     CLOUDFLARE_READ_TOKEN: "test-cloudflare-read-token",
-    CLOUDFLARE_ACCOUNT_ID: "test-cloudflare-account"
+    CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef"
   }, {
     adapters, now: () => new Date("2026-12-22T12:00:00.000Z"), log: value => logs.push(value)
   });
