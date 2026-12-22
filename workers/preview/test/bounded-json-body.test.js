@@ -35,13 +35,13 @@ test("rejects non-JSON, arrays, malformed JSON, and declared oversized bodies", 
   assert.equal(await readBoundedJsonRequest(oversized, 10), null);
 });
 
-test("cancels a streamed body as soon as its byte limit is exceeded", async () => {
+test("rejects a streamed body as soon as its byte limit is exceeded", async () => {
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(new TextEncoder().encode('{"value":"' + "x".repeat(80)));
       controller.enqueue(new TextEncoder().encode('"}'));
       controller.close();
-    },
+    }
   });
   const request = new Request("https://example.test", {
     method: "POST",
@@ -50,5 +50,4 @@ test("cancels a streamed body as soon as its byte limit is exceeded", async () =
     duplex: "half"
   });
   assert.equal(await readBoundedJsonRequest(request, 20), null);
-  // A body exceeding the limit is rejected before JSON parsing.
 });
