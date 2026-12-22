@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createDevOpsProviderAdapters } from "../src/agents/devops-provider-adapters.js";
+
+const ENV = { GITHUB_READ_TOKEN: "gh-read-token-example", CLOUDFLARE_READ_TOKEN: "cf-read-token-example", CLOUDFLARE_ACCOUNT_ID: "a".repeat(32) };
+
+test("does not configure provider calls without read-only credentials", () => {
+  const adapters = createDevOpsProviderAdapters({});
+  assert.deepEqual(Object.keys(adapters["github-ops"]), []);
+  assert.deepEqual(Object.keys(adapters["cloudflare-ops"]), []);
+});
+
+test("GitHub adapter performs GET-only branch and CI metadata reads", async () => {
+  const calls = [];
+  const fetchMock = async (url, options) => {
+    calls.push({ url: String(url), method: options.method });
+    return new Response(JSON.stringify({ commit: { sha: "abcdef1234567890" }, workflow_runs: [{ conclusion: "success" }] }), { status: 200 });
+  };
+  const adapters = createDevOpsProviderAdapters(ENV, fetchMock);
+  const branch = await adapters["github-ops"].read_branch();
+  const runs = await adapters["github-ops"].read_workflow_runs();
+  assert.equal(branch.status, "completed");
+  assert.match(runs.summary, /1 recent workflow runs/);
+  assert.equal(calls.every(call => call.method === "GET"), true);
+  assert.equal(calls.every(call => call.url.includes("riri-6.0-development")), true);
+});
+
+test("Cloudflare adapter reads Worker and D1 metadata only", async () => {
+  const calls = [];
+  const fetchMock = async (url, options) => {
+    calls.push({ url: String(url), method: options.method });
+    const result = String(url).includes("/workers/scripts")
+      ? [{ id: "riri6-api-preview" }]
+      : [{ name: "riri6-staging-business-db" }];
+    return new Response(JSON.stringify({ success: true, result }), { status: 200 });
+  };
+  const adapters = createDevOpsProviderAdapters(ENV, fetchMock);
+  const worker = await adapters["cloudflare-ops"].read_worker_metadata();
+  const db = await adapters["cloudflare-ops"].read_d1_metadata();
+  assert.match(worker.summary, /is present/);
+  assert.match(db.summary, /is present/);
+  assert.equal(calls.every(call => call.method === "GET"), true);
+});
+
+test("provider HTTP errors are not swallowed by the adapter", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () => new Response("{}", { status: 403 }));
+  await assert.rejects(() => adapters["github-ops"].read_branch(), /provider_http_error/);
+});
