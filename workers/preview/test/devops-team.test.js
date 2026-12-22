@@ -12,7 +12,7 @@ test("creates a bounded read-only plan only for the protected development branch
   const result = createDevOpsCheckPlan({ repository: "Rishiriya927/riri-ai-studio-", branch: "riri-6.0-development", workflowRunId: 12345 });
   assert.equal(result.ok, true);
   assert.equal(result.plan.mode, "read_only");
-  assert.equal(result.plan.assignments.length, 6);
+  assert.equal(result.plan.assignments.length, 7);
   assert.equal(createDevOpsCheckPlan({ repository: "Rishiriya927/riri-ai-studio-", branch: "main" }).error, "invalid_team_scope");
 });
 
