@@ -60,3 +60,24 @@ test("invalid JSON payloads are rejected", async () => {
   );
   await assert.rejects(() => adapters["github-ops"].read_branch());
 });
+
+test("GitHub success responses with missing required fields fail closed", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ workflow_runs: "not-an-array" }), { status: 200 })
+  );
+  await assert.rejects(() => adapters["github-ops"].read_workflow_runs(), /provider_invalid_response/);
+});
+
+test("Cloudflare success responses with malformed result shape fail closed", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ success: true, result: null }), { status: 200 })
+  );
+  await assert.rejects(() => adapters["cloudflare-ops"].read_worker_metadata(), /provider_invalid_response/);
+});
+
+test("GitHub branch response must contain a commit SHA", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ commit: {} }), { status: 200 })
+  );
+  await assert.rejects(() => adapters["github-ops"].read_branch(), /provider_invalid_response/);
+});
