@@ -3,9 +3,7 @@ import { claimNextQueuedTask } from "./task-claim-store.js";
 
 const MAX_BATCH_SIZE = 20;
 
-// A queue adapter must atomically claim a task and return its claim metadata.
-// This module deliberately does not query or mutate D1 directly: the existing
-// staging schema must be reconciled before a concrete claim SQL adapter ships.
+// Uses the atomic D1 claim store by default; tests may inject a deterministic adapter.
 export async function consumeClaimedTaskBatch({
   env,
   actorId,
@@ -14,7 +12,7 @@ export async function consumeClaimedTaskBatch({
   batchSize = 5,
   now = () => new Date()
 }) {
-  const claim = typeof claimNextTask === "function"
+  const claimTask = typeof claimNextTask === "function"
     ? claimNextTask
     : ({ actorId: claimantId }) => claimNextQueuedTask(env, { actorId: claimantId, nowMs: now().getTime() });
   if (!Number.isInteger(batchSize) || batchSize < 1 || batchSize > MAX_BATCH_SIZE) {
@@ -28,7 +26,7 @@ export async function consumeClaimedTaskBatch({
   for (let index = 0; index < batchSize; index++) {
     let claim;
     try {
-      claim = await claim({ limit: 1, actorId });
+      claim = await claimTask({ limit: 1, actorId });
     } catch {
       return { ok: false, status: 503, error: "task_claim_failed", processed };
     }
