@@ -22,3 +22,7 @@ new_sqlite_classes = ["OwnerLoginRateLimiter"]
 
 [ai]
 binding = "AI"
+
+# Scheduled checks are inert until DEVOPS_AUTONOMY_ENABLED is explicitly set to "true".
+[triggers]
+crons = ["0 */6 * * *"]
