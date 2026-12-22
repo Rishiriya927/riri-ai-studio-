@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { claimNextQueuedTask } from "../src/agents/task-claim-store.js";
+
+function fakeDb({ claimed = null, workflow = null, fail = false } = {}) {
+  const calls = [];
+  return {
+    calls,
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              calls.push({ method: "first", sql, args });
+              if (fail) throw new Error("database details");
+              if (sql.startsWith("UPDATE agent_tasks")) return claimed;
+              return workflow;
+            },
+            async run() {
+              calls.push({ method: "run", sql, args });
+              if (fail) throw new Error("database details");
+              return { success: true };
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
+const claimed = {
+  id: "11111111-1111-4111-8111-111111111111",
+  project_id: null,
+  agent_id: "developer",
+  objective: "Inspect the patch.",
+  status: "running",
+  attempt_count: 1,
+  claim_token: "opaque-claim-token",
+  lease_expires_at: "2026-12-23T00:02:00.000Z"
+};
+
+test("atomically claims one queued task and loads its workflow input", async () => {
+  const db = fakeDb({
+    claimed,
+    workflow: { id: "22222222-2222-4222-8222-222222222222", input_json: '{"objective":"Inspect"}' }
+  });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, {
+    actorId: "owner-1", nowMs: Date.parse("2026-12-23T00:00:00.000Z")
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.task.taskId, claimed.id);
+  assert.equal(result.task.input.objective, "Inspect");
+  assert.match(db.calls[0].sql, /^UPDATE agent_tasks/);
+  assert.match(db.calls[0].sql, /RETURNING/);
+  assert.equal(db.calls.length, 4);
+});
+
+test("returns an empty queue without follow-up writes", async () => {
+  const db = fakeDb({ claimed: null });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });
+  assert.deepEqual(result, { ok: true, task: null });
+  assert.equal(db.calls.length, 1);
+});
+
+test("fails closed when the lease migration or D1 is unavailable", async () => {
+  const db = fakeDb({ fail: true });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });
+  assert.equal(result.error, "task_claim_unavailable");
+});
+
+test("rejects invalid actor and lease settings", async () => {
+  const db = fakeDb();
+  const noActor = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "" });
+  assert.equal(noActor.error, "invalid_task_actor");
+  const badLease = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1", leaseDurationMs: 2 });
+  assert.equal(badLease.error, "invalid_task_lease");
+});
