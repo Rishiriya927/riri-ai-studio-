@@ -231,3 +231,22 @@ test("unsupported auth methods return 405 without changing session state", async
   assert.equal(response.status, 405);
   assert.equal(db.rows.length, 0);
 });
+
+
+test("session endpoint fails closed when the session database lookup errors", async () => {
+  const { env } = await makeEnv();
+  env.RIRI6_DB = {
+    prepare() {
+      return { bind() { return this; }, async first() { throw new Error("sensitive database failure"); } };
+    }
+  };
+  const response = await handleOwnerAuth(
+    await request("/api/auth/session", { cookie: "__Host-riri6_session=" + "A".repeat(43) }),
+    env
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    ok: false,
+    error: "auth_temporarily_unavailable"
+  });
+});
