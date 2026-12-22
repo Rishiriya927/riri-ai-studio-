@@ -10,7 +10,7 @@ function setup({ claimChanges = 1, completionChanges = 1, aiError = null } = {})
   const row = {
     objective: "Review password login",
     workflow_id: workflowId,
-    input_json: JSON.stringify({ endpoint: "/api/login" })
+    input_json: JSON.stringify({ changedFiles: ["src/auth/login.js"], acceptanceCriteria: ["Verify rate limits"] })
   };
   const db = {
     prepare(sql) {
