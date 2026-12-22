@@ -54,3 +54,21 @@ test("rejects non-development or non-read-only plans", async () => {
   const result = await runDevOpsCheckPlan({ plan: { mode: "write", branch: "main", assignments: [] }, adapters: {} });
   assert.equal(result.error, "invalid_check_plan");
 });
+
+test("aborts provider work when the assignment timeout is reached", async () => {
+  let signal;
+  const result = await runDevOpsAssignment({
+    assignment: { agentId: "github-ops", action: "read_branch", objective: "Inspect branch" },
+    timeoutMs: 5,
+    adapters: {
+      "github-ops": {
+        read_branch: input => new Promise((resolve, reject) => {
+          signal = input.signal;
+          input.signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        })
+      }
+    }
+  });
+  assert.equal(result.error, "provider_timeout");
+  assert.equal(signal.aborted, true);
+});
