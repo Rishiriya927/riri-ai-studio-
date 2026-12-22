@@ -1,4 +1,5 @@
 import { verifyPassword } from "./password.js";
+import { readBoundedJsonRequest } from "../http/body.js";
 import {
   createOwnerSession,
   getOwnerSession,
@@ -24,17 +25,6 @@ function allowedOrigin(request, env) {
   return typeof origin === "string" && origin === env.RIRI6_APP_ORIGIN;
 }
 
-async function readLoginBody(request) {
-  if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) return null;
-  const text = await request.text();
-  if (new TextEncoder().encode(text).byteLength > MAX_BODY_BYTES) return null;
-  try {
-    const body = JSON.parse(text);
-    return body && typeof body === "object" && !Array.isArray(body) ? body : null;
-  } catch {
-    return null;
-  }
-}
 
 async function limiterObject(env, ownerId) {
   if (!env.OWNER_LOGIN_LIMITER || typeof env.OWNER_RATE_LIMIT_KEY !== "string" ||
@@ -97,7 +87,7 @@ export async function handleOwnerAuth(request, env) {
     if (!env.OWNER_ID || !env.OWNER_PASSWORD_HASH || !env.OWNER_RATE_LIMIT_KEY || !env.RIRI6_APP_ORIGIN) {
       return json({ ok: false, error: "auth_not_configured" }, 503);
     }
-    const body = await readLoginBody(request);
+    const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
     if (!body || typeof body.password !== "string" || body.password.length > 1024) {
       return json({ ok: false, error: "invalid_request" }, 400);
     }
