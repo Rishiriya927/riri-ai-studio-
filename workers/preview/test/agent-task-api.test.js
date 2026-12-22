@@ -80,7 +80,7 @@ function makeDb() {
 
 async function setup() {
   const db = makeDb();
-  const env = { RIRI6_DB: db, OWNER_ID: "ri6-owner" };
+  const env = { RIRI6_DB: db, OWNER_ID: "ri6-owner", RIRI6_APP_ORIGIN: "https://rishiriya927.github.io" };
   const session = await createOwnerSession(env, env.OWNER_ID);
   const cookie = session.cookie.split(";")[0];
   return { env, db, cookie };
@@ -88,6 +88,7 @@ async function setup() {
 
 function req(path, { method = "GET", body, cookie } = {}) {
   const headers = new Headers();
+  headers.set("Origin", "https://rishiriya927.github.io");
   if (cookie) headers.set("Cookie", cookie);
   if (body !== undefined) headers.set("Content-Type", "application/json");
   return new Request("https://preview.example" + path, {
@@ -152,4 +153,21 @@ test("does not reveal another owner's task identifier", async () => {
   const { env, cookie } = await setup();
   const response = await handleAgentTaskApi(req("/api/agents/tasks/00000000-0000-4000-8000-000000000000", { cookie }), env);
   assert.equal(response.status, 404);
+});
+
+test("rejects task submission from an untrusted or missing origin", async () => {
+  const { env, cookie } = await setup();
+  const evil = new Request("https://preview.example/api/agents/tasks", {
+    method: "POST",
+    headers: { Origin: "https://evil.example", Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(taskBody)
+  });
+  assert.equal((await handleAgentTaskApi(evil, env)).status, 403);
+
+  const noOrigin = new Request("https://preview.example/api/agents/tasks", {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(taskBody)
+  });
+  assert.equal((await handleAgentTaskApi(noOrigin, env)).status, 403);
 });
