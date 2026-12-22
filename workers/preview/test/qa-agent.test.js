@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runQaAnalysis } from "../src/agents/qa-agent.js";
+
+const validResponse = {
+  response: JSON.stringify({
+    summary: "Review the input validation and task lifecycle.",
+    risks: ["Missing authorization checks"],
+    checks: ["Verify invalid payloads return 400"],
+    questions: ["Which API route will consume this task?"]
+  })
+};
+
+test("runs a bounded QA-only model analysis and labels it non-executing", async () => {
+  const calls = [];
+  const env = { AI: { async run(model, input) { calls.push({ model, input }); return validResponse; } } };
+  const result = await runQaAnalysis(env, { objective: "Review task intake", input: { route: "/api/tasks" } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "@cf/zai-org/glm-4.7-flash");
+  assert.equal(result.result.execution, "analysis_only");
+  assert.equal(result.result.testsExecuted, false);
+  assert.match(calls[0].input.messages[1].content, /Review task intake/);
+});
+
+test("rejects missing AI binding and blank objectives", async () => {
+  await assert.rejects(() => runQaAnalysis({}, { objective: "test" }), /workers_ai_binding_unavailable/);
+  await assert.rejects(() => runQaAnalysis({ AI: { run() {} } }, { objective: " " }), /qa_objective_required/);
+});
+
+test("rejects malformed or incomplete model responses", async () => {
+  const env = { AI: { async run() { return { response: "not-json" }; } } };
+  await assert.rejects(() => runQaAnalysis(env, { objective: "Review" }), /qa_model_invalid_json/);
+  const incomplete = { AI: { async run() { return { response: JSON.stringify({ summary: "No checks" }) }; } } };
+  await assert.rejects(() => runQaAnalysis(incomplete, { objective: "Review" }), /qa_model_missing_required_fields/);
+});
+
+test("bounds model output arrays and string lengths", async () => {
+  const payload = {
+    summary: "S".repeat(3000),
+    risks: Array.from({ length: 20 }, () => "R".repeat(1000)),
+    checks: Array.from({ length: 20 }, () => "C".repeat(1000)),
+    questions: Array.from({ length: 20 }, () => "Q".repeat(1000))
+  };
+  const env = { AI: { async run() { return { response: JSON.stringify(payload) }; } } };
+  const result = await runQaAnalysis(env, { objective: "Review" });
+  assert.equal(result.result.summary.length, 1200);
+  assert.equal(result.result.risks.length, 8);
+  assert.equal(result.result.risks[0].length, 400);
+  assert.equal(result.result.checks.length, 10);
+  assert.equal(result.result.questions.length, 5);
+});
