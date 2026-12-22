@@ -42,3 +42,33 @@ test("scheduled checks report missing provider credentials as partial, not succe
   assert.equal(result.configurationReadiness.checks.githubReadToken, false);
   assert.equal(result.configurationReadiness.checks.cloudflareReadToken, false);
 });
+
+test("successful adapter responses cannot hide missing live provider configuration", async () => {
+  const completed = (name) => async () => ({
+    status: "completed",
+    summary: name + " mock response",
+    evidence: [{ reference: "mock:" + name }]
+  });
+  const adapters = {
+    "github-ops": {
+      read_branch: completed("branch"),
+      read_commit: completed("commit"),
+      read_workflow_runs: completed("workflow")
+    },
+    "cloudflare-ops": {
+      read_worker_metadata: completed("worker"),
+      read_deployment_status: completed("deployment"),
+      read_d1_metadata: completed("d1")
+    }
+  };
+  const result = await runScheduledDevOpsCheck({ DEVOPS_AUTONOMY_ENABLED: "true" }, {
+    adapters,
+    now: () => new Date("2026-12-22T12:00:00.000Z"),
+    log: () => {}
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.report.status, "partial");
+  assert.equal(result.report.agents.github.status, "partial");
+  assert.equal(result.report.agents.cloudflare.status, "partial");
+  assert.equal(result.configurationReadiness.ready, false);
+});
