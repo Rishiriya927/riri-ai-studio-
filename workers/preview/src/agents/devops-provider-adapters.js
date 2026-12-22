@@ -53,10 +53,10 @@ function githubAdapter(env, fetchImpl) {
       const jobs = requireArray(data.jobs);
       return { status: "completed", summary: "Checked " + jobs.length + " jobs for workflow run " + id + ".", evidence: evidence("github:workflow:" + id + ":jobs") };
     },
-    async read_job_logs(input) {
+    async read_job_logs(input = {}) {
       const id = Number(String(input.objective).match(/\\d+/)?.[0]);
       if (!Number.isSafeInteger(id) || id < 1) return { status: "failed", summary: "A valid job ID is required.", evidence: [] };
-      const response = await fetchImpl(GITHUB_API + "/repos/" + REPOSITORY + "/actions/jobs/" + id + "/logs", { method: "GET", headers });
+      const response = await fetchImpl(GITHUB_API + "/repos/" + REPOSITORY + "/actions/jobs/" + id + "/logs", { method: "GET", headers, signal: input.signal });
       if (!response.ok) throw new Error("provider_http_error");
       return { status: "completed", summary: "Retrieved workflow job logs for inspection; raw logs are not stored in the report.", evidence: evidence("github:job:" + id + ":logs") };
     }
