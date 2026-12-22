@@ -84,3 +84,19 @@ test("records model errors as failed task and workflow states", async () => {
   assert.match(calls.batches[1][0].sql, /status = 'failed'/);
   assert.match(calls.batches[1][1].sql, /error_code =/);
 });
+
+test("rejects missing actor identity before claiming a task", async () => {
+  const { env, calls } = makeEnv();
+  const result = await executeQueuedQaTask(env, taskId, "");
+  assert.equal(result.error, "invalid_actor");
+  assert.equal(calls.batches.length, 0);
+  assert.equal(calls.ai, 0);
+});
+
+test("does not persist arbitrary provider error text", async () => {
+  const { env, calls } = makeEnv({ aiError: new Error("provider failed: token=do-not-store-this") });
+  const result = await executeQueuedQaTask(env, taskId);
+  assert.equal(result.error, "qa_execution_failed");
+  const auditInsert = calls.batches[1][2];
+  assert.doesNotMatch(JSON.stringify(auditInsert.params), /do-not-store-this/);
+});
