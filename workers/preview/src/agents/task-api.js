@@ -2,6 +2,7 @@ import { getOwnerSession } from "../auth/owner-session.js";
 import { validateTaskRequest } from "./task-contract.js";
 import { enqueueAgentTask } from "./task-queue.js";
 import { readBoundedJsonRequest } from "../http/body.js";
+import { validateTaskAuditRecord } from "./task-audit-read.js";
 
 const MAX_BODY_BYTES = 36 * 1024;
 const SESSION_COOKIE = "__Host-riri6_session";
@@ -111,6 +112,21 @@ async function readTask(request, env, ownerId, taskId) {
   }
 }
 
+async function readTaskAudit(request, env, ownerId, taskId) {
+  if (!TASK_ID_PATTERN.test(taskId)) return json({ ok: false, error: "invalid_task_id" }, 400);
+  try {
+    const row = await env.RIRI6_DB.prepare(
+      "SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_logs WHERE actor_id=?1 AND target_type='agent_task' AND target_id=?2 AND action='agent_task_result_persisted' ORDER BY created_at DESC LIMIT 1"
+    ).bind(ownerId, taskId).first();
+    if (!row) return json({ ok: false, error: "task_audit_not_found" }, 404);
+    const checked = validateTaskAuditRecord(row, ownerId, taskId);
+    if (!checked.ok) return json({ ok: false, error: "task_audit_unavailable" }, 503);
+    return json({ ok: true, audit: checked.value });
+  } catch {
+    return json({ ok: false, error: "task_audit_unavailable" }, 503);
+  }
+}
+
 // Authenticated owner-only task submission and status retrieval.
 // This module does not execute agents or expose the internal dispatcher.
 export async function handleAgentTaskApi(request, env) {
@@ -132,6 +148,11 @@ export async function handleAgentTaskApi(request, env) {
   const match = url.pathname.match(/^\/api\/agents\/tasks\/([^/]+)$/);
   if (match && request.method === "GET") {
     return readTask(request, env, ownerId, match[1]);
+  }
+
+  const auditMatch = url.pathname.match(/^\\/api\\/agents\\/tasks\\/([^/]+)\\/audit$/);
+  if (auditMatch && request.method === "GET") {
+    return readTaskAudit(request, env, ownerId, auditMatch[1]);
   }
 
   return json({ ok: false, error: "method_not_allowed" }, 405, {
