@@ -94,3 +94,17 @@ test("rejects invalid owner IDs and excessive session durations", async () => {
   await assert.rejects(() => createOwnerSession({ RIRI6_DB: db }, ""), /invalid_owner_id/);
   await assert.rejects(() => createOwnerSession({ RIRI6_DB: db }, "owner-1", { sessionHours: 1000 }), /invalid_session_duration/);
 });
+
+
+test("persists session timestamps as integer milliseconds for the staging D1 schema", async () => {
+  const db = fakeDb();
+  const created = await createOwnerSession({ RIRI6_DB: db }, "owner-123", { sessionHours: 2 });
+  const insert = db.calls.find(call => call.sql.startsWith("INSERT INTO owner_sessions"));
+  assert.equal(Number.isInteger(insert.values[3]), true);
+  assert.equal(Number.isInteger(insert.values[4]), true);
+  assert.equal(insert.values[4] - insert.values[3], 2 * 60 * 60 * 1000);
+  assert.equal(created.expiresAt, new Date(insert.values[4]).toISOString());
+  await revokeOwnerSession({ RIRI6_DB: db }, `__Host-riri6_session=${created.token}`);
+  const update = db.calls.find(call => call.sql.startsWith("UPDATE owner_sessions"));
+  assert.equal(Number.isInteger(update.values[0]), true);
+});
