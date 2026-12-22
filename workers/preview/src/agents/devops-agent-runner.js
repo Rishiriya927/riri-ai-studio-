@@ -22,8 +22,8 @@ export async function runDevOpsAssignment({ assignment, adapters, timeoutMs = 10
   try {
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => {
-        controller.abort();
         reject(new Error("timeout"));
+        controller.abort();
       }, timeoutMs);
     });
     const raw = await Promise.race([
