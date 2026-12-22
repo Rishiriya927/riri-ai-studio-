@@ -1,3 +1,5 @@
+import { publicAgentCatalog } from "./agents/registry.js";
+
 const ALLOWED_ORIGINS = new Set([
   "https://rishiriya927.github.io"
 ]);
@@ -36,6 +38,17 @@ export default {
           "Vary": "Origin"
         }
       });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/agents/catalog") {
+      return json({
+        ok: true,
+        service: "RiRi 6.0 Agent Workforce",
+        execution: "not_enabled",
+        count: publicAgentCatalog().length,
+        agents: publicAgentCatalog(),
+        note: "Agent specifications are registered. Authenticated task dispatch and model/provider execution are not yet enabled."
+      }, 200, origin);
     }
 
     if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/api/health")) {
