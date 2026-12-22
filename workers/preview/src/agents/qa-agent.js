@@ -2,6 +2,37 @@
 // It produces a review plan only; it does not run tests, access repositories, or mutate systems.
 const MODEL = "@cf/zai-org/glm-4.7-flash";
 const MAX_PROMPT_CHARS = 12000;
+const MAX_INPUT_BYTES = 6000;
+
+function validateQaInput(value) {
+  if (value === undefined) return {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("qa_input_must_be_object");
+  }
+  const allowed = new Set(["changedFiles", "testOutput", "acceptanceCriteria"]);
+  if (Object.keys(value).some(key => !allowed.has(key))) {
+    throw new TypeError("qa_input_unknown_field");
+  }
+  if (value.changedFiles !== undefined &&
+      (!Array.isArray(value.changedFiles) || value.changedFiles.length > 50 ||
+       !value.changedFiles.every(item => typeof item === "string" && item.length <= 500))) {
+    throw new TypeError("qa_changed_files_invalid");
+  }
+  if (value.testOutput !== undefined &&
+      (typeof value.testOutput !== "string" || value.testOutput.length > 12000)) {
+    throw new TypeError("qa_test_output_invalid");
+  }
+  if (value.acceptanceCriteria !== undefined &&
+      (!Array.isArray(value.acceptanceCriteria) || value.acceptanceCriteria.length > 20 ||
+       !value.acceptanceCriteria.every(item => typeof item === "string" && item.length <= 500))) {
+    throw new TypeError("qa_acceptance_criteria_invalid");
+  }
+  const serialized = JSON.stringify(value);
+  if (new TextEncoder().encode(serialized).byteLength > MAX_INPUT_BYTES) {
+    throw new RangeError("qa_input_too_large");
+  }
+  return value;
+}
 
 function safeText(value, max = 4000) {
   if (typeof value !== "string") return "";
@@ -39,10 +70,9 @@ function parseModelText(result) {
 export async function runQaAnalysis(env, task) {
   if (!env?.AI || typeof env.AI.run !== "function") throw new Error("workers_ai_binding_unavailable");
   const objective = safeText(task?.objective, 4000);
-  const input = task?.input && typeof task.input === "object" && !Array.isArray(task.input)
-    ? JSON.stringify(task.input).slice(0, 6000)
-    : "{}";
   if (!objective.trim()) throw new TypeError("qa_objective_required");
+  const validatedInput = validateQaInput(task?.input);
+  const input = JSON.stringify(validatedInput);
 
   const prompt = [
     "Review this software task as a cautious QA engineer.",
