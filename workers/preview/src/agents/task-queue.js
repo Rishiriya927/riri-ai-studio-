@@ -1,13 +1,15 @@
 // D1-backed queue repository. Call only after a server-side session has been verified.
-export async function enqueueAgentTask(env, actorId, task, authorizeProject = async () => true) {
+export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   if (typeof actorId !== "string" || !actorId.trim()) {
     return { ok: false, status: 401, error: "authentication_required" };
   }
   if (!task || typeof task.agentId !== "string" || typeof task.objective !== "string") {
     return { ok: false, status: 400, error: "invalid_task" };
   }
-  if (task.projectId && !(await authorizeProject(actorId, task.projectId))) {
-    return { ok: false, status: 404, error: "project_not_found" };
+  if (task.projectId) {
+    if (typeof authorizeProject !== "function" || !(await authorizeProject(actorId, task.projectId))) {
+      return { ok: false, status: 404, error: "project_not_found" };
+    }
   }
 
   const agent = await env.RIRI6_DB.prepare(
