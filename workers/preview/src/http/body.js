@@ -2,7 +2,7 @@
 export async function readBoundedJsonRequest(request, maxBytes) {
   if (!Number.isInteger(maxBytes) || maxBytes < 1) throw new TypeError("invalid_body_limit");
   const contentType = request.headers.get("Content-Type") ?? "";
-  if (!/^\\s*application\\/json\\s*(?:;|$)/i.test(contentType)) return null;
+  if (!/^\s*application\/json\s*(?:;|$)/i.test(contentType)) return null;
 
   const declaredLength = request.headers.get("Content-Length");
   if (declaredLength && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes)) return null;
