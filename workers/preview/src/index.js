@@ -1,3 +1,5 @@
+import { OwnerLoginRateLimiter } from "./auth/login-rate-limiter-do.js";
+export { OwnerLoginRateLimiter };
 import { publicAgentCatalog } from "./agents/registry.js";
 
 const ALLOWED_ORIGINS = new Set([
