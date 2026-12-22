@@ -17,6 +17,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
     },
     "cloudflare-ops": {
       read_worker_metadata: async () => ({ status: "completed", summary: "Worker checked.", evidence: [{ reference: "cf:worker" }] }),
+      read_deployment_status: async () => ({ status: "completed", summary: "Deployment metadata checked.", evidence: [{ reference: "cf:deployments" }] }),
       read_d1_metadata: async () => ({ status: "completed", summary: "D1 checked.", evidence: [{ reference: "cf:d1" }] })
     }
   };
@@ -26,7 +27,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
   assert.equal(result.ok, true);
   assert.equal(result.report.status, "completed");
   assert.equal(result.report.agents.github.evidence.length, 3);
-  assert.equal(result.report.agents.cloudflare.evidence.length, 2);
+  assert.equal(result.report.agents.cloudflare.evidence.length, 3);
   assert.equal(logs.length, 1);
 });
 
