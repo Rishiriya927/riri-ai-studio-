@@ -38,5 +38,5 @@ test("scheduled checks report missing provider credentials as partial, not succe
     log: () => {}
   });
   assert.equal(result.ok, true);
-  assert.equal(result.report.status, "partial");
+  assert.equal(result.report.status, "partial");\n  assert.equal(result.configurationReadiness.checks.githubReadToken, false);\n  assert.equal(result.configurationReadiness.checks.cloudflareReadToken, false);
 });
