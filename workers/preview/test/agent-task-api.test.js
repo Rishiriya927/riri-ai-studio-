@@ -134,7 +134,7 @@ test("rejects malformed task payloads and oversized request bodies", async () =>
 
   const oversized = new Request("https://preview.example/api/agents/tasks", {
     method: "POST",
-    headers: { Cookie: cookie, "Content-Type": "application/json" },
+    headers: { Origin: "https://rishiriya927.github.io", Cookie: cookie, "Content-Type": "application/json" },
     body: JSON.stringify({ ...taskBody, input: { huge: "x".repeat(40_000) } })
   });
   assert.equal((await handleAgentTaskApi(oversized, env)).status, 400);
