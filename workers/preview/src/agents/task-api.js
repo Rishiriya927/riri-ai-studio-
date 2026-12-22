@@ -150,7 +150,7 @@ export async function handleAgentTaskApi(request, env) {
     return readTask(request, env, ownerId, match[1]);
   }
 
-  const auditMatch = url.pathname.match(/^\\/api\\/agents\\/tasks\\/([^/]+)\\/audit$/);
+  const auditMatch = url.pathname.match(/^\/api\/agents\/tasks\/([^/]+)\/audit$/);
   if (auditMatch && request.method === "GET") {
     return readTaskAudit(request, env, ownerId, auditMatch[1]);
   }
