@@ -30,7 +30,7 @@ export async function consumeClaimedTaskBatch({
     } catch {
       return { ok: false, status: 503, error: "task_claim_failed", processed };
     }
-    if (claim == null) break;
+    if (claim == null || (claim.ok === true && claim.task == null)) break;
     if (!claim || claim.ok !== true || !claim.task) {
       return { ok: false, status: 503, error: "invalid_task_claim", processed };
     }
