@@ -6,12 +6,13 @@ const MAX_BODY_BYTES = 36 * 1024;
 const SESSION_COOKIE = "__Host-riri6_session";
 const TASK_ID_PATTERN = /^[0-9a-f-]{36}$/i;
 
-function json(body, status = 200) {
+function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store"
+      "Cache-Control": "no-store",
+      ...extraHeaders
     }
   });
 }
