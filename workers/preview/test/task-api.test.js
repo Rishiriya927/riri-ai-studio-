@@ -153,6 +153,19 @@ test("returns task result audit only to the authenticated owner", async () => {
   assert.equal(Object.hasOwn(body.audit, "detail_json"), false);
 });
 
+test("requires an authenticated owner for task audit retrieval", async () => {
+  const env = envFor({ authenticated: false });
+  const response = await handleAgentTaskApi(request("/api/agents/tasks/123e4567-e89b-12d3-a456-426614174000/audit"), env);
+  assert.equal(response.status, 401);
+  assert.equal(env.RIRI6_DB.calls.some(call => call.sql?.includes("FROM audit_logs")), false);
+});
+
+test("fails closed when task audit storage is unavailable", async () => {
+  const env = envFor({ fail: true });
+  const response = await handleAgentTaskApi(request("/api/agents/tasks/123e4567-e89b-12d3-a456-426614174000/audit"), env);
+  assert.equal(response.status, 503);
+});
+
 test("does not disclose missing task audit records", async () => {
   const env = envFor({ auditVisible: false });
   const response = await handleAgentTaskApi(request("/api/agents/tasks/123e4567-e89b-12d3-a456-426614174000/audit"), env);
