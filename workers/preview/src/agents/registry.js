@@ -57,7 +57,7 @@ export const AGENTS = Object.freeze([
     name: "QA & Testing Agent",
     version: "0.1.0",
     status: "specification_ready",
-    description: "Creates test plans, runs automated checks, reproduces defects, and reports verifiable outcomes.",
+    description: "Analyzes supplied change context and test output, creates verifiable QA checklists, and reports risks without claiming to execute tests.",
     capabilities: ["test_planning", "unit_testing", "integration_testing", "regression_checks"],
     permissionScope: "preview_and_test_only",
     requiresApprovalFor: ["production_test", "destructive_test"]
