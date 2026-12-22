@@ -171,3 +171,36 @@ test("rejects task submission from an untrusted or missing origin", async () => 
   });
   assert.equal((await handleAgentTaskApi(noOrigin, env)).status, 403);
 });
+
+
+test("fails closed when owner session lookup is unavailable", async () => {
+  const { env, cookie } = await setup();
+  const originalPrepare = env.RIRI6_DB.prepare.bind(env.RIRI6_DB);
+  env.RIRI6_DB.prepare = sql => {
+    if (sql.includes("FROM owner_sessions")) {
+      return { bind() { return this; }, async first() { throw new Error("private database detail"); } };
+    }
+    return originalPrepare(sql);
+  };
+  const response = await handleAgentTaskApi(req("/api/agents/tasks", {
+    method: "POST", body: taskBody, cookie
+  }), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "authentication_unavailable" });
+});
+
+test("fails closed when task status storage is unavailable", async () => {
+  const { env, cookie } = await setup();
+  const originalPrepare = env.RIRI6_DB.prepare.bind(env.RIRI6_DB);
+  env.RIRI6_DB.prepare = sql => {
+    if (sql.includes("FROM agent_tasks t JOIN workflow_runs")) {
+      return { bind() { return this; }, async first() { throw new Error("private database detail"); } };
+    }
+    return originalPrepare(sql);
+  };
+  const response = await handleAgentTaskApi(req(
+    "/api/agents/tasks/00000000-0000-4000-8000-000000000000", { cookie }
+  ), env);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "task_status_unavailable" });
+});
