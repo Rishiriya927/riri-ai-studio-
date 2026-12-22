@@ -11,7 +11,8 @@ async function requestJson(fetchImpl, url, headers) {
   const response = await fetchImpl(url, { method: "GET", headers });
   if (!response.ok) throw new Error("provider_http_error");
   const body = await response.json();
-  if (!body || typeof body !== "object") throw new Error("provider_invalid_response");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("provider_invalid_response");
+  if (body.success === false) throw new Error("provider_api_error");
   return body;
 }
 
