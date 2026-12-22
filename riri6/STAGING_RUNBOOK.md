@@ -1,58 +1,60 @@
 # RiRi 6.0 staging integration runbook
 
-This runbook prepares an isolated Cloudflare staging environment. It does not create resources, configure secrets, or deploy anything.
+This runbook records the isolated staging environment and its verified deployment gates.
 
 ## Isolation rules
 
-- Keep RiRi 5.0 `main`, its Worker (`riri-ai-backend`), and its production bindings untouched.
-- Use a dedicated staging Worker name, D1 database, and R2 bucket. Never point staging at the existing development D1/R2 resources or any RiRi 5.0 resource.
+- Keep RiRi 5.0 `main`, its Worker (`riri-ai-backend`), and production bindings untouched.
+- Deploy only to `riri-ai-business-os-6-staging`; never deploy to the production Worker.
+- Use only the staging D1 and R2 resources listed below.
 - Do not run destructive migrations against an existing database.
-- Do not put API tokens, Cloudflare credentials, or other secrets in Git or chat.
+- Never put Cloudflare credentials, API tokens, or Owner API tokens in Git or chat.
 
-## Required staging resources
+## Provisioned staging resources
 
-Create these separately in the Cloudflare dashboard only after owner approval:
-
-| Resource | Suggested name | Purpose |
+| Resource | Name | Identifier / binding |
 | --- | --- | --- |
-| Worker | `riri-ai-business-os-6-staging` | Isolated API runtime |
-| D1 database | `riri6-staging-business-db` | Staging application data |
-| R2 bucket | `riri6-staging-media-storage` | Private staging uploads |
+| Worker (target) | `riri-ai-business-os-6-staging` | Wrangler staging environment |
+| D1 database | `riri6-staging-business-db` | `a562212b-0b2e-4dea-94df-1f6f6133007d`, binding `RIRI_DB` |
+| R2 bucket | `riri6-staging-media-storage` | binding `RIRI_MEDIA` |
+| Pages dashboard | `riri6-staging.pages.dev` | allowed origin |
 
-Record the new D1 database ID. Keep the R2 bucket private and do not enable public access.
+A separate Worker named `riri6-api-preview` exists. It is a limited preview/health-check Worker with a different API surface and a `RIRI6_DB` binding. It is not the target staging API and must not be mistaken for a successful deployment of the full API Worker.
 
-## Database setup
+## Worker configuration
 
-For a brand-new staging D1 database only, apply migrations in order:
+The source configuration is `apps/api-worker/wrangler.jsonc`. Its `staging` environment targets the dedicated staging Worker, D1, and R2 resources and sets:
+- `ENVIRONMENT=staging`
+- `ALLOWED_ORIGIN=https://riri6-staging.pages.dev`
+- `RIRI_DB` → staging D1
+- `RIRI_MEDIA` → staging R2
 
-1. `database/migrations/0001_initial.sql`
-2. `database/migrations/0002_approval_compatibility.sql`
+Secrets must be configured outside Git:
+- `OWNER_API_TOKEN` → generated owner credential, stored as a Worker secret.
+- `CLOUDFLARE_API_TOKEN` → GitHub Actions repository secret used only for manual staging deployment.
 
-Do not apply migration 0002 again if its columns already exist. Verify the expected application tables before connecting the Worker.
+The Cloudflare deployment token must be scoped to the relevant account and the minimum permissions needed to deploy Workers and access the referenced D1/R2 resources. Never use the Global API Key.
 
-## Worker configuration checklist
+## CI and deployment
 
-Create a staging-specific Wrangler environment/configuration that uses only the staging Worker name, staging D1 ID, and staging R2 bucket. Do not copy production resource identifiers. Required bindings:
+The workflow `.github/workflows/riri6-ci.yml` runs typecheck, validation, tests, and a staging dry-run on branch changes. A real staging deploy is gated to manual `workflow_dispatch` only and uses `secrets.CLOUDFLARE_API_TOKEN`. If the secret is absent, the workflow explicitly skips deployment.
 
-- `RIRI_DB` → staging D1 database
-- `RIRI_MEDIA` → staging R2 bucket
-- `ENVIRONMENT` → `staging`
-- `OWNER_API_TOKEN` → set as a Cloudflare Worker secret outside Git
-- `ALLOWED_ORIGIN` → exact staging dashboard origin
-
-The current base `wrangler.jsonc` is the development configuration. The staging deployment script is not evidence that a staging environment is fully configured.
+Deployment must remain manual and staging-only. Do not merge to `main` or alter `riri-ai-backend`.
 
 ## Verification sequence
 
-1. Run `npm ci` from `riri6/`.
-2. Run `npm run check` and `npm test`.
-3. Confirm the staging Worker configuration references only staging resources.
-4. Configure secrets and variables directly in Cloudflare.
-5. Deploy only after explicit owner approval.
-6. Verify `GET /health`, authenticated owner summary, project/task/approval flows, audit logging, and private R2 upload/download behavior using non-production test data.
-7. Confirm unauthenticated API requests fail and unapproved CORS origins are rejected.
-8. Delete test records/files through an approved cleanup process; do not drop or reset the database as a shortcut.
+1. Run `npm install`, `npm run check`, and `npm test` from `riri6/`.
+2. Confirm the dry-run uses the staging Worker name and only staging D1/R2 bindings.
+3. Add the scoped Cloudflare API token to GitHub Actions as `CLOUDFLARE_API_TOKEN`; never paste it into chat.
+4. Configure `OWNER_API_TOKEN` as a Cloudflare Worker secret for the staging Worker only.
+5. Manually dispatch the workflow and verify that the deploy job completes successfully.
+6. Verify `GET /health`, unauthenticated API rejection, authenticated owner flows, CORS rejection for unapproved origins, D1 reads/writes, and private R2 upload/download using non-production test data.
+7. Clean up only explicitly created test records/files; never reset or drop the staging database as a shortcut.
 
 ## Current verification boundary
 
-The repository's Node tests use mocked D1/R2 bindings. They validate Worker request handling but are not real Cloudflare integration tests. Real D1/R2 verification remains pending until an isolated staging environment is explicitly provisioned and deployed.
+- Repository CI has passed typecheck/validation and 116 tests.
+- Wrangler staging dry-run has succeeded with the expected staging D1/R2 bindings.
+- Staging D1 migrations through migration 0007 were applied and verified.
+- The limited `riri6-api-preview` Worker exists, but the full target staging Worker has not yet been verified as deployed.
+- Real D1/R2 integration and end-to-end API tests remain pending until the full staging Worker is deployed and secrets are configured.
