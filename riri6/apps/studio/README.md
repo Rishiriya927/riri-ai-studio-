@@ -37,7 +37,7 @@ This is a migration inventory, not a claim that the 5.0 modules have already bee
 - [x] Migration treatment assigned to all 11 top-level pages.
 - [x] 6.0 Studio shell and navigation preview ported (local preview only; not production-integrated).
 - [ ] Dashboard parity and full 6.0 API adapter (project create/list is connected when an isolated development API is explicitly configured; remaining dashboard data is not wired).
-- [ ] Story, Characters and Scene Planner parity.
+- [ ] Full Story, Characters and Scene Planner parity (basic project-scoped CRUD is wired through `/api/story-projects`; richer module UX, independent record APIs, and end-to-end staging verification remain).
 - [ ] Generation, Audio and Music workflows.
 - [ ] Movie Editor, Credit Manager, Owner Security and Settings.
 - [ ] Automated parity and security acceptance tests.
@@ -45,6 +45,15 @@ This is a migration inventory, not a claim that the 5.0 modules have already bee
 
 ## Development API integration status
 
-The Studio Settings page can connect to a user-supplied RiRi 6.0 API over HTTPS (localhost is allowed for local development). The temporary bearer token is held in page memory and cleared on disconnect or reload. The Studio verifies the API `/health` identity before using it. Project list and create operations use `/api/projects`; when disconnected, project drafts remain browser-local. No production API URL or token is configured. The API connection has not been validated against a provisioned isolated staging environment, and story/character/scene persistence remains browser-local.
+The Studio Settings page can connect to a user-supplied RiRi 6.0 API over HTTPS (localhost is allowed for local development). The temporary bearer token is held in page memory and cleared on disconnect or reload. The Studio verifies the API `/health` identity before using it. Project list/create use `/api/projects`. Story, character, and scene records are grouped under a project in `/api/story-projects`; the Studio reads the project's story and writes the story plus its character/scene collections as one API payload. When disconnected, drafts remain browser-local. No production API URL or token is configured. The UI integration has not been verified against a provisioned isolated staging database; do not claim cloud persistence is operational until that environment is explicitly provisioned and tested.
 
 Update the parity checklist only when the corresponding implementation and tests exist.
+
+
+### Story, character and scene integration notes
+
+- The Character Library and Scene Planner require a selected project and an existing story project when connected to the development API.
+- Character and scene edits preserve the sibling collection when saving the aggregate story-project record.
+- The API's story-project save path validates unique character IDs and scene IDs/sequence numbers and persists the aggregate through a D1 batch.
+- Local preview mode remains available without an API connection and uses browser storage only.
+- The UI currently stores character profile notes and scene direction as JSON metadata; dedicated asset/character endpoints and richer schema parity remain future work.
