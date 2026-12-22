@@ -81,3 +81,15 @@ test("GitHub branch response must contain a commit SHA", async () => {
   );
   await assert.rejects(() => adapters["github-ops"].read_branch(), /provider_invalid_response/);
 });
+
+test("provider arrays containing malformed entries fail closed", async () => {
+  const github = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ workflow_runs: [null] }), { status: 200 })
+  );
+  await assert.rejects(() => github["github-ops"].read_workflow_runs(), /provider_invalid_response/);
+
+  const cloudflare = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ success: true, result: [null] }), { status: 200 })
+  );
+  await assert.rejects(() => cloudflare["cloudflare-ops"].read_worker_metadata(), /provider_invalid_response/);
+});
