@@ -120,3 +120,16 @@ test("GitHub commit adapter inspects only the current development branch head", 
   assert.equal(calls.every(call => call.method === "GET"), true);
   assert.equal(calls.every(call => call.url.includes("riri-6.0-development") || call.url.includes(sha)), true);
 });
+
+test("workflow summary distinguishes failed and active runs", async () => {
+  const adapters = createDevOpsProviderAdapters(ENV, async () =>
+    new Response(JSON.stringify({ workflow_runs: [
+      { name: "Build", status: "in_progress", conclusion: null },
+      { name: "Tests", status: "completed", conclusion: "failure" },
+      { name: "Docs", status: "completed", conclusion: "success" }
+    ] }), { status: 200 })
+  );
+  const result = await adapters["github-ops"].read_workflow_runs();
+  assert.match(result.summary, /1 failed, 1 active/);
+  assert.match(result.summary, /Build \(in_progress\/pending\)/);
+});
