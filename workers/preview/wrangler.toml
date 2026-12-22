@@ -8,3 +8,11 @@ preview_urls = false
 binding = "RIRI6_DB"
 database_name = "riri6-staging-business-db"
 database_id = "a562212b-0b2e-4dea-94df-1f6f6133007d"
+
+[[durable_objects.bindings]]
+name = "OWNER_LOGIN_LIMITER"
+class_name = "OwnerLoginRateLimiter"
+
+[[migrations]]
+tag = "v1-owner-login-limiter"
+new_sqlite_classes = ["OwnerLoginRateLimiter"]
