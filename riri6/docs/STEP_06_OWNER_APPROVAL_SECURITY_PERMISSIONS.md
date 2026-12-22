@@ -2,7 +2,7 @@
 
 Date: 2026-12-23
 Branch: riri-6.0-development
-Status: IN PROGRESS — policy foundations exist; end-to-end owner authorization is not yet complete.
+Status: IN PROGRESS — reduced MVP scope; core agent delivery is prioritized. Advanced MFA/TOTP and granular role administration are deferred.
 
 ## Roadmap objective
 
@@ -21,20 +21,20 @@ Implement owner approval and security permissions so agents can perform bounded 
 
 1. **No integrated owner identity:** API Worker routes still use the development `OWNER_API_TOKEN` bearer guard. Owner-session verification is not wired into the request-authentication path.
 2. **Hard-coded audit actor:** approval creation/decision records use the literal actor `owner-token`; this is not a server-verified owner identity.
-3. **No complete credential/MFA login:** credential and MFA verifier interfaces are contracts only. Do not trust owner IDs or MFA flags supplied by browser requests.
+3. **No complete credential login:** credential verifier interfaces are contracts only. Do not trust owner IDs or privilege flags supplied by browser requests. Authenticator App TOTP/MFA enrollment is explicitly deferred; it is not part of the current agent-first MVP.
 4. **Approval is not yet execution-bound:** the approval endpoints record decisions, but there is no demonstrated dispatcher gate that consumes a valid, unexpired, exact-action approval immediately before executing a protected action.
-5. **No complete role/permission enforcement:** there is no verified role-based permission matrix and route-level authorization policy covering owner, admin, agent, and read-only access.
+5. **No complete granular role/permission enforcement:** defer full owner/admin/agent/read-only role administration. The MVP still requires deny-by-default checks on critical owner APIs and must not grant agents owner privileges.
 6. **Sensitive routes still need a route-by-route authorization audit:** verify that audit logs, media, client/channel data, provider operations, task endpoints, and approval routes all require the correct authenticated principal and permission.
 7. **No end-to-end security evidence:** unit tests and mocked D1 tests do not prove deployed Worker authentication, approval enforcement, or audit attribution.
 
 ## Required implementation sequence
 
 1. Define a server-trusted principal contract and explicit permission matrix. Deny by default.
-2. Integrate owner credential verification, MFA challenge verification, secure session issuance/validation, expiry, revocation, and logout. Never accept identity or MFA status from request JSON.
+2. Integrate minimal owner credential verification, secure session issuance/validation, expiry, revocation, and logout. Never accept identity or privilege status from request JSON. TOTP/MFA enrollment is deferred.
 3. Replace hard-coded audit actor values with the verified principal ID.
 4. Add action-scoped approval records: exact action, target/resource, canonical request fingerprint, budget/currency where applicable, expiry, requester, approver, decision, and consumed timestamp.
 5. Add a server-side execution gate that fails closed and atomically consumes approval before any protected side effect. A rejected, expired, mismatched, replayed, or already-consumed approval must block execution.
-6. Enforce role/permission checks on every API route; add negative tests for missing permission and cross-project access.
+6. Enforce minimum deny-by-default authorization on critical owner routes and protected actions; add negative tests for unauthenticated access, agent privilege escalation and cross-project access. Defer granular role administration.
 7. Add security tests for unauthenticated, invalid, expired, revoked, non-MFA, wrong-role, replay, expiry, target mismatch, budget overrun, and audit attribution cases.
 8. Run typecheck, validation, unit tests, staging dry-run, then isolated staging end-to-end tests after the owner explicitly configures secrets. No production deployment.
 
@@ -43,13 +43,21 @@ Implement owner approval and security permissions so agents can perform bounded 
 Step 6 is complete only when all of the following are evidenced:
 
 - Authenticated owner identity comes from server-verified credentials and a valid session, not request fields or a shared development token.
-- MFA is verified server-side before privileged owner operations.
-- Each role has least-privilege permissions; unknown roles/actions fail closed.
+- TOTP/MFA enrollment is deferred from the MVP; no browser-supplied MFA claim may ever be treated as verified.
+- Critical owner routes and protected actions enforce minimum least-privilege checks; unknown actions fail closed. Full role matrix is deferred.
 - All protected actions are blocked until a valid owner approval is recorded for that exact action and target.
 - Approval is single-use, time-limited, budget-bounded where relevant, and replay-resistant.
 - Audit entries identify the verified actor and capture request, decision, and execution outcome.
 - Automated negative and positive tests pass, followed by isolated staging verification.
 - RiRi 5.0, production Worker, production D1/R2, and `main` remain untouched.
+
+## Deferred from current MVP
+
+- Authenticator App TOTP/MFA enrollment and recovery-code management.
+- Full granular role administration and role-management UI.
+- Live dashboard, queue-depth/latency analytics and advanced operational alerting.
+
+These items remain in the later-phase backlog and are not deleted from the product vision. The MVP still requires basic owner login, secure session handling, deny-by-default protection for critical owner APIs, action-scoped approval for paid/public/irreversible actions, audit logging, and end-to-end tests of core agent workflows.
 
 ## Safety boundary
 
