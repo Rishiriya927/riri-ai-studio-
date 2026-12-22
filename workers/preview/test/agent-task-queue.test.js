@@ -75,3 +75,41 @@ test("returns existing task on idempotency collision", async () => {
   assert.equal(result.taskId, "task-existing");
   assert.equal(result.workflowId, "wf-existing");
 });
+
+
+test("rejects project tasks before any write when project authorization is denied", async () => {
+  const db = fakeDb({ enabled: 1 });
+  const result = await enqueueAgentTask(
+    { RIRI6_DB: db },
+    "owner-1",
+    { agentId: "qa", objective: "Review project", projectId: "private-project", idempotencyKey: "k-project-denied" },
+    async () => false
+  );
+  assert.deepEqual(result, { ok: false, status: 404, error: "project_not_found" });
+  assert.equal(db.calls.some(call => call.kind === "batch"), false);
+});
+
+test("does not write when project authorization cannot be completed", async () => {
+  const db = fakeDb({ enabled: 1 });
+  await assert.rejects(
+    enqueueAgentTask(
+      { RIRI6_DB: db },
+      "owner-1",
+      { agentId: "qa", objective: "Review project", projectId: "private-project", idempotencyKey: "k-project-error" },
+      async () => { throw new Error("private authorization detail"); }
+    ),
+    /private authorization detail/
+  );
+  assert.equal(db.calls.some(call => call.kind === "batch"), false);
+});
+
+test("propagates a queue write failure when no idempotent task exists", async () => {
+  const db = fakeDb({ enabled: 1, existing: null });
+  db.batch = async () => { throw new Error("private database detail"); };
+  await assert.rejects(
+    enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+      agentId: "qa", objective: "Run a test", idempotencyKey: "k-db-failure"
+    }),
+    /private database detail/
+  );
+});
