@@ -133,3 +133,16 @@ test("workflow summary distinguishes failed and active runs", async () => {
   assert.match(result.summary, /1 failed, 1 active/);
   assert.match(result.summary, /Build \(in_progress\/pending\)/);
 });
+
+test("Cloudflare deployment metadata is read without issuing writes", async () => {
+  const calls = [];
+  const adapters = createDevOpsProviderAdapters(ENV, async (url, options) => {
+    calls.push({ url: String(url), method: options.method });
+    return new Response(JSON.stringify({ success: true, result: { deployments: [{ id: "preview-deploy" }] } }), { status: 200 });
+  });
+  const result = await adapters["cloudflare-ops"].read_deployment_status();
+  assert.match(result.summary, /Checked 1 preview Worker deployments/);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "GET");
+  assert.match(calls[0].url, /riri6-api-preview\/deployments/);
+});
