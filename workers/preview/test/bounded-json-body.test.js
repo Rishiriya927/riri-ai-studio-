@@ -51,3 +51,22 @@ test("rejects a streamed body as soon as its byte limit is exceeded", async () =
   });
   assert.equal(await readBoundedJsonRequest(request, 20), null);
 });
+
+
+test("accepts JSON with parameters but rejects JSON-like media types", async () => {
+  const withCharset = new Request("https://example.test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+    body: '{"safe":true}'
+  });
+  assert.deepEqual(await readBoundedJsonRequest(withCharset, 100), { safe: true });
+
+  for (const contentType of ["application/jsonp", "application/json-seq", "text/application/json"]) {
+    const request = new Request("https://example.test", {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body: '{"safe":true}'
+    });
+    assert.equal(await readBoundedJsonRequest(request, 100), null, contentType);
+  }
+});
