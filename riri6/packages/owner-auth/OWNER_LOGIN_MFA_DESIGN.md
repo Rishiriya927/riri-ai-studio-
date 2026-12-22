@@ -113,3 +113,15 @@ Before implementing browser login, explicitly choose and test the transport:
 
 Until these decisions and gates are satisfied, keep the development bearer-token
 guard unchanged and do not connect the session repository to production.
+
+## Approved decisions — 2026-12-23
+
+The project owner selected the following implementation requirements:
+
+- MFA method: authenticator-app TOTP (RFC 6238), using a six-digit code.
+- Browser session transport: Secure, HttpOnly cookie; the raw session token must not be exposed to JavaScript or browser-readable storage.
+- CSRF protection: state-changing cookie-authenticated requests must use a server-validated CSRF defence in addition to strict Origin/Referer validation. Credentialed CORS must allow only the configured exact application origin; wildcard origins are forbidden.
+- Session cookie policy: host-only cookie (no Domain attribute), Path=/, Secure, HttpOnly, SameSite=Lax; use a short bounded session lifetime and revoke on logout. Re-evaluate SameSite only if the deployed frontend/API topology requires it.
+- The cookie is only issued after server-side password and TOTP verification. No browser-provided owner ID, role, or MFA flag is trusted.
+
+These decisions do not authorize secret provisioning, migrations, Cloudflare configuration changes, or deployment. The credential record/password-hashing scheme, recovery-code policy, CSRF token construction, and isolated staging configuration still require implementation and tests before the login flow can be enabled.
