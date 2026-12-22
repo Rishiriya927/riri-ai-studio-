@@ -1,0 +1,10 @@
+name = "riri6-api-preview"
+main = "src/index.js"
+compatibility_date = "2026-12-22"
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "RIRI6_DB"
+database_name = "riri6-staging-business-db"
+database_id = "a562212b-0b2e-4dea-94df-1f6f6133007d"

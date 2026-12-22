@@ -1,0 +1,14 @@
+-- BLOCKED / DESIGN DRAFT — DO NOT APPLY TO riri6-staging-business-db.
+--
+-- A read-only inspection on 2026-12-22 found that the staging database already
+-- contains an established RiRi 6.0 schema (including projects, story_projects,
+-- story_scenes, agent_tasks, approvals, channels, provider_usage, media_assets,
+-- owner_sessions and other tables). Its existing projects table does not match
+-- this proposed owner_user_id/title schema.
+--
+-- This file is intentionally non-executable until the existing schema has been
+-- fully inventoried and reconciled. Do not run this draft against staging or
+-- production. Create a forward-only migration after reviewing the actual schema.
+--
+-- Required next step: inspect every existing table, foreign key and index,
+-- compare it with the application code, and write a compatible additive migration.

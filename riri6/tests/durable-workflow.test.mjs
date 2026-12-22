@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+const source=readFileSync(fileURLToPath(new URL("../packages/workflow-engine/src/durable-task.ts",import.meta.url)),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const workflow=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const task={id:"t1",workflowId:"w1",agentId:"planner",status:"draft",idempotencyKey:"k1",attempt:0,maxAttempts:2,dependencies:[],createdAt:"2026-12-21T00:00:00Z",updatedAt:"2026-12-21T00:00:00Z"};
+test("workflow task state machine validates and advances allowed transitions",()=>{const queued=workflow.transitionDurableTask(task,"queued");const running=workflow.transitionDurableTask(queued,"running");assert.equal(running.attempt,1);assert.equal(workflow.transitionDurableTask(running,"succeeded").status,"succeeded");});
+test("workflow rejects illegal transitions and retry exhaustion",()=>{assert.throws(()=>workflow.transitionDurableTask(task,"succeeded"),/Invalid task transition/);const failed={...task,status:"failed",attempt:2};assert.throws(()=>workflow.transitionDurableTask(failed,"queued"),/retry limit/);});
+test("workflow dependency gate requires succeeded dependencies",()=>{const dependent={...task,dependencies:["parent"]};assert.throws(()=>workflow.assertDependenciesSucceeded(dependent,new Map([["parent","running"]])),/not complete/);assert.doesNotThrow(()=>workflow.assertDependenciesSucceeded(dependent,new Map([["parent","succeeded"]])));});
+test("workflow rejects self-dependency and duplicate dependencies",()=>{assert.throws(()=>workflow.validateDurableTask({...task,dependencies:["t1"]}),/unique/);assert.throws(()=>workflow.validateDurableTask({...task,dependencies:["x","x"]}),/unique/);});

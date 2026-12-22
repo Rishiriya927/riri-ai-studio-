@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { enqueueAgentTask } from "../src/agents/task-queue.js";
+
+function fakeDb({ enabled = 1, existing = null } = {}) {
+  const calls = [];
+  const db = {
+    calls,
+    prepare(sql) {
+      const statement = {
+        sql,
+        values: [],
+        bind(...values) { this.values = values; return this; },
+        async first() {
+          calls.push({ kind: "first", sql, values: this.values });
+          if (sql.includes("FROM agent_registry")) return { id: "qa", enabled };
+          if (sql.includes("FROM workflow_runs w")) return existing;
+          return null;
+        }
+      };
+      return statement;
+    },
+    async batch(statements) {
+      calls.push({ kind: "batch", statements });
+      return statements.map(() => ({ success: true }));
+    }
+  };
+  return db;
+}
+
+test("does not enqueue when actor is missing", async () => {
+  const db = fakeDb();
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "", {
+    agentId: "qa", objective: "test", idempotencyKey: "k1"
+  });
+  assert.equal(result.status, 401);
+  assert.equal(db.calls.length, 0);
+});
+
+test("does not enqueue disabled agents", async () => {
+  const db = fakeDb({ enabled: 0 });
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    agentId: "qa", objective: "test", idempotencyKey: "k2"
+  });
+  assert.equal(result.error, "agent_not_enabled");
+  assert.equal(db.calls.some(call => call.kind === "batch"), false);
+});
+
+test("writes task, workflow and audit together for an enabled agent", async () => {
+  const db = fakeDb({ enabled: 1 });
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    agentId: "qa", objective: "Run a test", input: { branch: "riri-6.0-development" },
+    idempotencyKey: "k3"
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 202);
+  assert.equal(result.state, "queued");
+  const batch = db.calls.find(call => call.kind === "batch");
+  assert.equal(batch.statements.length, 3);
+  assert.match(batch.statements[0].sql, /INSERT INTO agent_tasks/);
+  assert.match(batch.statements[1].sql, /INSERT INTO workflow_runs/);
+  assert.match(batch.statements[2].sql, /INSERT INTO audit_logs/);
+});
+
+test("returns existing task on idempotency collision", async () => {
+  const db = fakeDb({
+    enabled: 1,
+    existing: { workflow_id: "wf-existing", task_id: "task-existing", status: "queued" }
+  });
+  db.batch = async () => { throw new Error("unique constraint"); };
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    agentId: "qa", objective: "Run a test", idempotencyKey: "same-key"
+  });
+  assert.equal(result.deduplicated, true);
+  assert.equal(result.taskId, "task-existing");
+  assert.equal(result.workflowId, "wf-existing");
+});

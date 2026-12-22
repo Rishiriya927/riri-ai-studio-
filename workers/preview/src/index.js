@@ -1,0 +1,77 @@
+import { publicAgentCatalog } from "./agents/registry.js";
+
+const ALLOWED_ORIGINS = new Set([
+  "https://rishiriya927.github.io"
+]);
+
+function json(data, status = 200, origin = "") {
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Vary": "Origin"
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+    headers["Access-Control-Allow-Headers"] = "Content-Type";
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const origin = request.headers.get("Origin") || "";
+
+    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      return json({ ok: false, error: "Origin not allowed" }, 403);
+    }
+
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type",
+          "Access-Control-Max-Age": "86400",
+          "Vary": "Origin"
+        }
+      });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/agents/catalog") {
+      return json({
+        ok: true,
+        service: "RiRi 6.0 Agent Workforce",
+        execution: "not_enabled",
+        count: publicAgentCatalog().length,
+        agents: publicAgentCatalog(),
+        note: "Agent specifications are registered. Authenticated task dispatch and model/provider execution are not yet enabled."
+      }, 200, origin);
+    }
+
+    if (request.method === "GET" && (url.pathname === "/health" || url.pathname === "/api/health")) {
+      try {
+        const dbCheck = await env.RIRI6_DB.prepare("SELECT 1 AS ok").first();
+        return json({
+          ok: true,
+          service: "RiRi AI Autonomous Business OS 6.0 Preview API",
+          environment: "preview",
+          database: dbCheck?.ok === 1 ? "connected" : "unavailable",
+          timestamp: new Date().toISOString()
+        }, 200, origin);
+      } catch (error) {
+        return json({
+          ok: false,
+          service: "RiRi AI Autonomous Business OS 6.0 Preview API",
+          environment: "preview",
+          database: "error",
+          error: "Preview database health check failed"
+        }, 503, origin);
+      }
+    }
+
+    return json({ ok: false, error: "Route not found" }, 404, origin);
+  }
+};

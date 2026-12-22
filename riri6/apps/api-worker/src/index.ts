@@ -1,0 +1,698 @@
+export interface Env {
+  RIRI_DB?: D1Database;
+  RIRI_MEDIA?: R2Bucket;
+  OWNER_API_TOKEN?: string;
+  ELEVENLABS_API_KEY?: string;
+  GOOGLE_CLOUD_PROJECT_ID?: string;
+  GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
+  GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?: string;
+  ENVIRONMENT?: string;
+  ALLOWED_ORIGIN?: string;
+}
+
+
+function base64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replaceAll("=", "").replaceAll("+", "-").replaceAll("/", "_");
+}
+
+function utf8Base64Url(value: string): string {
+  return base64Url(new TextEncoder().encode(value));
+}
+
+async function googleAccessToken(env: Env): Promise<string | null> {
+  const email = env.GOOGLE_SERVICE_ACCOUNT_EMAIL ?? "";
+  const pem = (env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY ?? "").replace(/\\n/g, "\n");
+  if (!email || !pem || !env.GOOGLE_CLOUD_PROJECT_ID) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const header = utf8Base64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = utf8Base64Url(JSON.stringify({
+    iss: email,
+    scope: "https://www.googleapis.com/auth/cloud-platform",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600
+  }));
+  const unsigned = header + "." + claims;
+  const keyBytes = Uint8Array.from(atob(pem.replaceAll("-----BEGIN PRIVATE KEY-----", "").replaceAll("-----END PRIVATE KEY-----", "").replaceAll("\n", "").replaceAll("\r", "").replaceAll(" ", "")), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", keyBytes.buffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(unsigned)));
+  const assertion = unsigned + "." + base64Url(signature);
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion })
+  });
+  if (!response.ok) return null;
+  const data = await response.json() as { access_token?: string };
+  return data.access_token ?? null;
+}
+
+type JsonRecord = Record<string, unknown>;
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+
+function json(data: JsonRecord, status = 200, origin?: string): Response {
+  const headers = new Headers(JSON_HEADERS);
+  if (origin) {
+    headers.set("access-control-allow-origin", origin);
+    headers.set("vary", "Origin");
+    headers.set("access-control-allow-headers", "authorization, content-type");
+    headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
+  }
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+function safeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+function isAuthorized(request: Request, env: Env): boolean {
+  const expected = env.OWNER_API_TOKEN ?? "";
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  return Boolean(expected && supplied && safeEqual(expected, supplied));
+}
+
+async function readJson(request: Request): Promise<JsonRecord | null> {
+  const maxBytes = 64 * 1024;
+  const declaredLength = request.headers.get("content-length");
+  if (declaredLength !== null) {
+    const length = Number(declaredLength);
+    if (!Number.isSafeInteger(length) || length < 0 || length > maxBytes) return null;
+  }
+  try {
+    const bytes = await readBodyLimited(request, maxBytes);
+    if (!bytes) return null;
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+  } catch {
+    return null;
+  }
+}
+
+async function readBodyLimited(request: Request, maxBytes: number): Promise<Uint8Array | null> {
+  if (!request.body) return null;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel("Upload exceeds size limit");
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const result = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    result.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return result;
+}
+
+function textField(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 && trimmed.length <= max ? trimmed : null;
+}
+
+function corsOrigin(request: Request, env: Env): string | undefined {
+  const origin = request.headers.get("origin");
+  if (!origin) return undefined;
+  const allowed = new Set([env.ALLOWED_ORIGIN, "http://localhost:5173", "http://127.0.0.1:5173"].filter(Boolean));
+  return allowed.has(origin) ? origin : undefined;
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const origin = corsOrigin(request, env);
+
+    if (request.method === "OPTIONS") {
+      if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
+      return new Response(null, { status: 204, headers: origin ? {
+        "access-control-allow-origin": origin,
+        "access-control-allow-headers": "authorization, content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-max-age": "600",
+        "vary": "Origin"
+      } : {} });
+    }
+
+    if (request.method === "GET" && url.pathname === "/health") {
+      return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development", mediaStorageConfigured: Boolean(env.RIRI_MEDIA) }, 200, origin);
+    }
+
+    if (!url.pathname.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404, origin);
+    if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
+    if (!isAuthorized(request, env)) return json({ ok: false, error: "Unauthorized" }, 401, origin);
+    if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
+    if (request.method === "POST" && url.pathname !== "/api/media") {
+      const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+      if (contentType !== "application/json") {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415, origin);
+      }
+    }
+
+    try {
+      const mediaContentMatch = url.pathname.match(/^\/api\/media\/([A-Za-z0-9_-]{1,128})\/content$/);
+      if (request.method === "GET" && mediaContentMatch) {
+        if (!env.RIRI_MEDIA) return json({ ok: false, error: "Media storage is not configured" }, 503, origin);
+        const assetId = mediaContentMatch[1];
+        const asset = await env.RIRI_DB!.prepare(
+          "SELECT id, object_key, media_type, mime_type, size_bytes, visibility FROM media_assets WHERE id=?"
+        ).bind(assetId).first<{ id: string; object_key: string; media_type: string; mime_type: string; size_bytes: number; visibility: string }>();
+        if (!asset) return json({ ok: false, error: "Media asset not found" }, 404, origin);
+        if (asset.visibility !== "private" && asset.visibility !== "restricted") return json({ ok: false, error: "Media asset is not available" }, 404, origin);
+        const object = await env.RIRI_MEDIA.get(asset.object_key);
+        if (!object) return json({ ok: false, error: "Media object is missing from storage" }, 404, origin);
+        const headers = new Headers({
+          "content-type": asset.mime_type,
+          "content-length": String(asset.size_bytes),
+          "content-disposition": "inline",
+          "cache-control": "private, no-store, max-age=0",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; sandbox"
+        });
+        if (origin) { headers.set("access-control-allow-origin", origin); headers.set("vary", "Origin"); }
+        return new Response(object.body, { status: 200, headers });
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/media") {
+        const projectId = textField(url.searchParams.get("projectId"), 128);
+        if (projectId) {
+          const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+          if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        }
+        const result = projectId
+          ? await env.RIRI_DB!.prepare("SELECT id, project_id, media_type, mime_type, size_bytes, checksum_sha256, language, metadata_json, visibility, created_at FROM media_assets WHERE project_id=? ORDER BY created_at DESC LIMIT 100").bind(projectId).all()
+          : await env.RIRI_DB!.prepare("SELECT id, project_id, media_type, mime_type, size_bytes, checksum_sha256, language, metadata_json, visibility, created_at FROM media_assets ORDER BY created_at DESC LIMIT 100").all();
+        if (!result.success) throw new Error("Media assets could not be loaded");
+        return json({ ok: true, assets: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/media") {
+        if (!env.RIRI_MEDIA) return json({ ok: false, error: "Media storage is not configured" }, 503, origin);
+        const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+        const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/webm", "audio/mpeg", "audio/wav", "audio/mp4", "audio/ogg"]);
+        if (!allowedTypes.has(contentType)) return json({ ok: false, error: "Unsupported media type" }, 415, origin);
+        const declaredLengthHeader = request.headers.get("content-length");
+        const maxBytes = 20 * 1024 * 1024;
+        if (declaredLengthHeader !== null) {
+          const declaredLength = Number(declaredLengthHeader);
+          if (!Number.isSafeInteger(declaredLength) || declaredLength <= 0 || declaredLength > maxBytes) {
+            return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+          }
+        }
+        const bytes = await readBodyLimited(request, maxBytes);
+        if (!bytes || bytes.byteLength === 0) return json({ ok: false, error: "A file up to 20 MB is required" }, 413, origin);
+        const extensionByType: Record<string, string> = {
+          "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif",
+          "video/mp4": "mp4", "video/webm": "webm", "audio/mpeg": "mp3", "audio/wav": "wav",
+          "audio/mp4": "m4a", "audio/ogg": "ogg"
+        };
+        const projectId = textField(url.searchParams.get("projectId"), 128);
+        if (projectId) {
+          const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+          if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        }
+        const key = "uploads/" + new Date().toISOString().slice(0, 10) + "/" + crypto.randomUUID() + "." + extensionByType[contentType];
+        const digestInput = new Uint8Array(bytes.byteLength);
+        digestInput.set(bytes);
+        const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", digestInput.buffer))).map(value => value.toString(16).padStart(2, "0")).join("");
+        const assetId = crypto.randomUUID();
+        const mediaType = contentType.startsWith("image/") ? "image" : contentType.startsWith("video/") ? "video" : "audio";
+        await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token", assetId, checksumSha256: checksum } });
+        try {
+          await env.RIRI_DB!.prepare(
+            "INSERT INTO media_assets (id, project_id, object_key, media_type, mime_type, size_bytes, checksum_sha256, visibility, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'private', ?)"
+          ).bind(assetId, projectId, key, mediaType, contentType, bytes.byteLength, checksum, JSON.stringify({ uploadedBy: "owner-token" })).run();
+          await env.RIRI_DB!.prepare(
+            "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+          ).bind(crypto.randomUUID(), "owner-token", "media.uploaded", "media_asset", assetId, JSON.stringify({ objectKey: key, contentType, sizeBytes: bytes.byteLength, checksumSha256: checksum, projectId })).run();
+        } catch (error) {
+          await env.RIRI_MEDIA.delete(key);
+          throw error;
+        }
+        return json({ ok: true, asset: { id: assetId, projectId, objectKey: key, mediaType, contentType, sizeBytes: bytes.byteLength, checksumSha256: checksum, visibility: "private" } }, 201, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/agents") {
+        return json({ ok: true, agents: [
+          { id: "project-planner", name: "Project Planner", capabilities: ["project planning", "episode outline", "story planning"], status: "available", execution: "not_connected" }
+        ] }, 200, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/owner/summary") {
+        const result = await env.RIRI_DB!.prepare("SELECT COUNT(*) AS total FROM projects").first<{ total: number }>();
+        const tasks = await env.RIRI_DB!.prepare("SELECT COUNT(*) AS total FROM agent_tasks").first<{ total: number }>();
+        const approvals = await env.RIRI_DB!.prepare("SELECT COUNT(*) AS total FROM approvals WHERE status = 'pending'").first<{ total: number }>();
+        return json({ ok: true, projects: result?.total ?? 0, tasks: tasks?.total ?? 0, pendingApprovals: approvals?.total ?? 0 }, 200, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/clients") {
+        const result = await env.RIRI_DB!.prepare("SELECT id, name, email, company, status, source, created_at, updated_at FROM clients ORDER BY updated_at DESC LIMIT 100").all();
+        return json({ ok: true, clients: result.results ?? [] }, 200, origin);
+      }
+      if (request.method === "POST" && url.pathname === "/api/clients") {
+        const body = await readJson(request);
+        const name = textField(body?.name, 160);
+        const email = typeof body?.email === "string" && body.email.trim() ? body.email.trim().slice(0, 254) : null;
+        const company = typeof body?.company === "string" ? body.company.trim().slice(0, 160) : null;
+        const source = typeof body?.source === "string" ? body.source.trim().slice(0, 120) : null;
+        if (!name) return json({ ok: false, error: "Client name is required" }, 400, origin);
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "A valid email address is required" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB!.prepare("INSERT INTO clients (id, name, email, company, source) VALUES (?, ?, ?, ?, ?)").bind(id, name, email, company, source).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "client.created", "client", id, JSON.stringify({ source })).run();
+        return json({ ok: true, client: { id, name, email, company, source, status: "lead" } }, 201, origin);
+      }
+      if (request.method === "GET" && url.pathname === "/api/channels") {
+        const result = await env.RIRI_DB!.prepare("SELECT id, platform, display_name, external_account_id, status, created_at, updated_at FROM channels ORDER BY updated_at DESC LIMIT 100").all();
+        return json({ ok: true, channels: result.results ?? [] }, 200, origin);
+      }
+      if (request.method === "POST" && url.pathname === "/api/channels") {
+        const body = await readJson(request);
+        const platform = textField(body?.platform, 24)?.toLowerCase();
+        const displayName = textField(body?.displayName, 160);
+        const externalAccountId = typeof body?.externalAccountId === "string" && body.externalAccountId.trim() ? body.externalAccountId.trim().slice(0, 180) : null;
+        if (!platform || !new Set(["youtube", "instagram", "facebook", "other"]).has(platform) || !displayName) return json({ ok: false, error: "A supported platform and displayName are required" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB!.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
+        return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/audio-voices/catalog") {
+        if (!env.ELEVENLABS_API_KEY) return json({ok:false,error:"ElevenLabs is not configured on this development API. Add ELEVENLABS_API_KEY as a Worker secret."},503,origin);
+        const language=textField(url.searchParams.get("language"),8);
+        const gender=textField(url.searchParams.get("gender"),16);
+        const age=textField(url.searchParams.get("age"),24);
+        const search=textField(url.searchParams.get("search"),120);
+        const pageSizeRaw=Number(url.searchParams.get("pageSize")??"24");
+        const pageSize=Number.isSafeInteger(pageSizeRaw)?Math.min(100,Math.max(1,pageSizeRaw)):24;
+        const cursor=textField(url.searchParams.get("cursor"),500);
+        if(language&&!new Set(["en","hi"]).has(language)) return json({ok:false,error:"language must be en or hi"},400,origin);
+        if(gender&&!new Set(["male","female","neutral"]).has(gender)) return json({ok:false,error:"gender must be male, female or neutral"},400,origin);
+        if(age&&!new Set(["young","middle_aged","old"]).has(age)) return json({ok:false,error:"Provider age filter supports young, middle_aged or old. Baby, child and teen remain target-profile labels."},400,origin);
+        const params=new URLSearchParams({page_size:String(pageSize)});
+        if(language) params.set("language",language);
+        if(gender) params.set("gender",gender);
+        if(age) params.set("age",age);
+        if(search) params.set("search",search);
+        if(cursor) params.set("next_page_token",cursor);
+        const upstream=await fetch("https://api.elevenlabs.io/v2/voices?"+params.toString(),{headers:{"xi-api-key":env.ELEVENLABS_API_KEY,"accept":"application/json"}});
+        if(!upstream.ok) return json({ok:false,error:upstream.status===401||upstream.status===403?"ElevenLabs rejected the configured API key or its permissions.":"ElevenLabs voice catalogue request failed.",providerStatus:upstream.status},502,origin);
+        const payload=await upstream.json() as {voices?:Array<{voice_id?:string;name?:string;category?:string;description?:string;labels?:Record<string,string>;preview_url?:string}>;has_more?:boolean;next_page_token?:string|null;total_count?:number};
+        return json({ok:true,provider:"elevenlabs",voices:(payload.voices??[]).map(voice=>({voiceId:voice.voice_id??"",name:voice.name??"Unnamed voice",category:voice.category??null,description:voice.description??null,labels:voice.labels??{},previewUrl:voice.preview_url??null})).filter(voice=>voice.voiceId),hasMore:Boolean(payload.has_more),nextPageToken:payload.next_page_token??null,totalCount:payload.total_count??null},200,origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/audio-voices/google/catalog") {
+        if (!env.GOOGLE_CLOUD_PROJECT_ID || !env.GOOGLE_SERVICE_ACCOUNT_EMAIL || !env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY) {
+          return json({ok:false,error:"Google Gemini TTS is not configured. Add the Google Cloud project ID and service-account credentials as development Worker secrets."},503,origin);
+        }
+        const search=textField(url.searchParams.get("search"),120);
+        const type=textField(url.searchParams.get("type"),24)??"prebuilt";
+        const pageSizeRaw=Number(url.searchParams.get("pageSize")??"50");
+        const pageSize=Number.isSafeInteger(pageSizeRaw)?Math.min(50,Math.max(1,pageSizeRaw)):50;
+        const pageToken=textField(url.searchParams.get("pageToken"),1000);
+        if(!new Set(["prebuilt","prompted","replicated"]).has(type)) return json({ok:false,error:"type must be prebuilt, prompted or replicated"},400,origin);
+        const accessToken=await googleAccessToken(env);
+        if(!accessToken) return json({ok:false,error:"Google Cloud service-account authentication failed. Check the credentials and Vertex AI permissions."},502,origin);
+        const params=new URLSearchParams({type,pageSize:String(pageSize)});
+        if(search) params.set("search",search);
+        if(pageToken) params.set("pageToken",pageToken);
+        const upstream=await fetch("https://aiplatform.googleapis.com/v1beta1/projects/"+encodeURIComponent(env.GOOGLE_CLOUD_PROJECT_ID)+"/locations/global/voices?"+params.toString(),{headers:{authorization:"Bearer "+accessToken,accept:"application/json"}});
+        if(!upstream.ok) return json({ok:false,error:upstream.status===401||upstream.status===403?"Google Cloud rejected the service account or its Vertex AI permissions.":"Google voice catalogue request failed.",providerStatus:upstream.status},502,origin);
+        const payload=await upstream.json() as {voices?:Array<{id?:string;name?:string;languageCode?:string;language_code?:string;gender?:string;accent?:string;pitch?:string;persona?:string;description?:string;type?:string}>;nextPageToken?:string};
+        const voices=(payload.voices??[]).map(voice=>({voiceId:voice.id??"",name:voice.name??voice.id??"Unnamed voice",languageCode:voice.languageCode??voice.language_code??null,gender:voice.gender??null,accent:voice.accent??null,pitch:voice.pitch??null,persona:voice.persona??null,description:voice.description??null,type:voice.type??type})).filter(voice=>voice.voiceId);
+        return json({ok:true,provider:"google_gemini_tts",modelOptions:["gemini-3.8-flash-tts","gemini-3.8-flash-lite-tts"],voices,nextPageToken:payload.nextPageToken??null},200,origin);
+      }
+
+      if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/audio-voices") {
+        if (request.method === "GET") {
+          const projectId=textField(url.searchParams.get("projectId"),128);
+          if(!projectId) return json({ok:false,error:"projectId query parameter is required"},400,origin);
+          const project=await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{id:string}>();
+          if(!project) return json({ok:false,error:"Project not found"},404,origin);
+          const result=await env.RIRI_DB!.prepare("SELECT id,project_id,language,voice_gender,age_category,voice_label,provider,provider_voice_id FROM audio_voice_selections WHERE project_id=? ORDER BY language").bind(projectId).all<{id:string;project_id:string;language:string;voice_gender:string;age_category:string;voice_label:string;provider:string;provider_voice_id:string|null}>();
+          if(!result.success) throw new Error("Audio voice selections could not be loaded");
+          return json({ok:true,selections:(result.results??[]).map(row=>({id:row.id,projectId:row.project_id,language:row.language,gender:row.voice_gender,ageCategory:row.age_category,voiceLabel:row.voice_label,provider:row.provider,providerVoiceId:row.provider_voice_id}))},200,origin);
+        }
+        const body=await readJson(request);
+        const projectId=textField(body?.projectId,128), language=textField(body?.language,8), gender=textField(body?.gender,16);
+        const ageCategory=textField(body?.ageCategory,24)??"mature_adult";
+        const label=textField(body?.voiceLabel,120), provider=textField(body?.provider,60)??"manual";
+        const providerVoiceId=typeof body?.providerVoiceId==="string"&&body.providerVoiceId.trim()?body.providerVoiceId.trim().slice(0,180):null;
+        if(!projectId || !language || !new Set(["en","hi"]).has(language) || !gender || !new Set(["male","female"]).has(gender) || !new Set(["baby","child","young","teen","mature_adult","senior"]).has(ageCategory) || !label) {
+          return json({ok:false,error:"projectId, language (en/hi), gender (male/female), supported ageCategory and voiceLabel are required"},400,origin);
+        }
+        const project=await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{id:string}>();
+        if(!project) return json({ok:false,error:"Project not found"},404,origin);
+        const existing=await env.RIRI_DB!.prepare("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?").bind(projectId,language).first<{id:string}>();
+        const id=existing?.id??crypto.randomUUID(), updatedAt=new Date().toISOString();
+        await env.RIRI_DB!.prepare("INSERT INTO audio_voice_selections (id,project_id,language,voice_gender,age_category,voice_label,provider,provider_voice_id,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id,language) DO UPDATE SET voice_gender=excluded.voice_gender,age_category=excluded.age_category,voice_label=excluded.voice_label,provider=excluded.provider,provider_voice_id=excluded.provider_voice_id,updated_at=excluded.updated_at").bind(id,projectId,language,gender,ageCategory,label,provider,providerVoiceId,updatedAt).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"owner-token","audio_voice.selected","project",projectId,JSON.stringify({language,gender,ageCategory,provider})).run();
+        return json({ok:true,selection:{id,projectId,language,gender,ageCategory,voiceLabel:label,provider,providerVoiceId}},200,origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/audio-generation/approvals/consume") {
+        const body = await readJson(request);
+        const requestId = textField(body?.requestId,128);
+        const fingerprint = textField(body?.requestFingerprint,2048);
+        const approvedBy = textField(body?.approvedBy,128);
+        const approvedAt = textField(body?.approvedAt,64);
+        const expiresAt = textField(body?.expiresAt,64);
+        const currency = textField(body?.currency,3);
+        const maxCostMinor = body?.maxCostMinor;
+        const estimatedCostMinor = body?.estimatedCostMinor;
+        const requestMaxCostMinor = body?.requestMaxCostMinor;
+        const approvedMs = approvedAt ? Date.parse(approvedAt) : NaN;
+        const expiryMs = expiresAt ? Date.parse(expiresAt) : NaN;
+        const now = Date.now();
+        if (!requestId || !fingerprint || !approvedBy || !approvedAt || !expiresAt || !currency ||
+            currency.length !== 3 || !Number.isSafeInteger(maxCostMinor) || (maxCostMinor as number) < 0 ||
+            !Number.isSafeInteger(estimatedCostMinor) || (estimatedCostMinor as number) < 0 ||
+            !Number.isSafeInteger(requestMaxCostMinor) || (requestMaxCostMinor as number) < 0) {
+          return json({ok:false,error:"A request fingerprint, owner, valid timestamps, currency and integer cost limits are required"},400,origin);
+        }
+        if (!Number.isFinite(approvedMs) || !Number.isFinite(expiryMs) || approvedMs > now || expiryMs <= now || expiryMs <= approvedMs) {
+          return json({ok:false,error:"Owner approval is not active or has expired"},409,origin);
+        }
+        if ((maxCostMinor as number) > (requestMaxCostMinor as number) || (estimatedCostMinor as number) > (maxCostMinor as number)) {
+          return json({ok:false,error:"Estimated cost exceeds the owner-approved maximum"},409,origin);
+        }
+        const inserted = await env.RIRI_DB!.prepare(
+          "INSERT OR IGNORE INTO speech_approval_consumptions (request_id,request_fingerprint,approved_by,approved_at,expires_at,max_cost_minor,currency,consumed_at) VALUES (?,?,?,?,?,?,?,?)"
+        ).bind(requestId,fingerprint,approvedBy,approvedAt,expiresAt,maxCostMinor,currency,new Date(now).toISOString()).run();
+        if (!inserted.success) throw new Error("Speech approval consumption could not be persisted");
+        if ((inserted.meta?.changes ?? 0) !== 1) return json({ok:false,error:"Owner approval has already been consumed"},409,origin);
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)")
+          .bind(crypto.randomUUID(),"owner-token","speech_approval.consumed","speech_request",requestId,JSON.stringify({requestFingerprint:fingerprint,maxCostMinor,currency})).run();
+        return json({ok:true,consumed:true,requestId,consumedAt:new Date(now).toISOString()},200,origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/audio-generation/preflight") {
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId, 128);
+        const language = textField(body?.language, 8);
+        const textValue = textField(body?.text, 10000);
+        if (!projectId || !language || !new Set(["en", "hi"]).has(language) || !textValue) {
+          return json({ ok: false, error: "projectId, language (en/hi) and non-empty text (up to 10000 characters) are required" }, 400, origin);
+        }
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+        if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        const voice = await env.RIRI_DB!.prepare("SELECT voice_gender, age_category, voice_label, provider, provider_voice_id FROM audio_voice_selections WHERE project_id=? AND language=?").bind(projectId, language).first<{ voice_gender: string; age_category: string; voice_label: string; provider: string; provider_voice_id: string | null }>();
+        if (!voice) return json({ ok: false, error: "Save a voice selection for this project and language before requesting speech" }, 409, origin);
+        const providerConfigured = Boolean(voice.provider && voice.provider !== "manual" && voice.provider_voice_id);
+        return json({
+          ok: true,
+          preflight: {
+            projectId,
+            language,
+            voice: { gender: voice.voice_gender, ageCategory: voice.age_category, label: voice.voice_label, provider: voice.provider, providerVoiceIdConfigured: Boolean(voice.provider_voice_id) },
+            canGenerate: false,
+            execution: "not_connected",
+            reason: providerConfigured ? "The selected provider adapter is not connected to RiRi 6.0 yet." : "A non-manual provider and provider voice ID are required before generation can be connected.",
+            textCharacters: textValue.length
+          }
+        }, 200, origin);
+      }
+
+      if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/movie-timelines") {
+        if (request.method === "GET") {
+          const id = textField(url.searchParams.get("id"), 128);
+          const projectId = textField(url.searchParams.get("projectId"), 128);
+          if (!id || !projectId) return json({ ok:false, error:"id and projectId query parameters are required" },400,origin);
+          const row = await env.RIRI_DB!.prepare("SELECT id,project_id,duration_ms FROM movie_timelines WHERE id=? AND project_id=?").bind(id,projectId).first<{id:string;project_id:string;duration_ms:number}>();
+          if (!row) return json({ok:false,error:"Movie timeline not found"},404,origin);
+          const tracks = await env.RIRI_DB!.prepare("SELECT id,kind,language,asset_id,start_ms,duration_ms,gain_millidb,muted FROM movie_timeline_tracks WHERE timeline_id=? ORDER BY start_ms,id").bind(id).all<{id:string;kind:string;language:string;asset_id:string;start_ms:number;duration_ms:number;gain_millidb:number;muted:number}>();
+          if (!tracks.success) throw new Error("Movie timeline tracks could not be loaded");
+          return json({ok:true,timeline:{id:row.id,projectId:row.project_id,durationMs:row.duration_ms,tracks:(tracks.results??[]).map(t=>({id:t.id,kind:t.kind,language:t.language,assetId:t.asset_id,startMs:t.start_ms,durationMs:t.duration_ms,gainMilliDb:t.gain_millidb,muted:t.muted===1}))}},200,origin);
+        }
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId,128);
+        const durationMs = body?.durationMs;
+        if (!projectId || !Number.isSafeInteger(durationMs) || (durationMs as number)<=0 || (durationMs as number)>86400000 || !Array.isArray(body?.tracks)) {
+          return json({ok:false,error:"projectId, durationMs (1 ms to 24 hours) and tracks[] are required"},400,origin);
+        }
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{id:string}>();
+        if (!project) return json({ok:false,error:"Project not found"},404,origin);
+        const timelineId = textField(body?.id,128) ?? crypto.randomUUID();
+        const tracks = body.tracks;
+        const ids = new Set<string>();
+        const allowedKinds = new Set(["dialogue","narration","music","sound_effect","subtitle"]);
+        for (const value of tracks) {
+          if (!value || typeof value!=="object" || Array.isArray(value)) return json({ok:false,error:"Each track must be an object"},400,origin);
+          const t=value as JsonRecord;
+          const id=textField(t.id,128), kind=textField(t.kind,32), language=textField(t.language,16), assetId=textField(t.assetId,128);
+          if (!id || ids.has(id) || !kind || !allowedKinds.has(kind) || !language || !assetId ||
+              !Number.isSafeInteger(t.startMs) || (t.startMs as number)<0 ||
+              !Number.isSafeInteger(t.durationMs) || (t.durationMs as number)<=0 ||
+              (t.startMs as number)+(t.durationMs as number)>(durationMs as number) ||
+              !Number.isSafeInteger(t.gainMilliDb) || (t.gainMilliDb as number)<-60000 || (t.gainMilliDb as number)>12000 ||
+              (t.muted!==true && t.muted!==false)) return json({ok:false,error:"Track fields, timing, gain or muted value are invalid"},400,origin);
+          ids.add(id);
+        }
+        const existing = await env.RIRI_DB!.prepare("SELECT project_id FROM movie_timelines WHERE id=?").bind(timelineId).first<{project_id:string}>();
+        if (existing && existing.project_id!==projectId) return json({ok:false,error:"Timeline id belongs to a different project"},409,origin);
+        for (const value of tracks) {
+          const assetId=(value as JsonRecord).assetId as string;
+          const asset=await env.RIRI_DB!.prepare("SELECT id FROM media_assets WHERE id=? AND project_id=?").bind(assetId,projectId).first<{id:string}>();
+          if (!asset) return json({ok:false,error:"Every timeline asset must belong to the same project"},400,origin);
+        }
+        const statements = [
+          env.RIRI_DB!.prepare("INSERT INTO movie_timelines (id,project_id,duration_ms,updated_at) VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET duration_ms=excluded.duration_ms,updated_at=excluded.updated_at WHERE movie_timelines.project_id=excluded.project_id").bind(timelineId,projectId,durationMs,new Date().toISOString()),
+          env.RIRI_DB!.prepare("DELETE FROM movie_timeline_tracks WHERE timeline_id=?").bind(timelineId),
+          ...tracks.map((value:unknown)=>{const t=value as JsonRecord;return env.RIRI_DB!.prepare("INSERT INTO movie_timeline_tracks (id,timeline_id,kind,language,asset_id,start_ms,duration_ms,gain_millidb,muted) VALUES (?,?,?,?,?,?,?,?,?)").bind(t.id,timelineId,t.kind,t.language,t.assetId,t.startMs,t.durationMs,t.gainMilliDb,t.muted?1:0);})
+        ];
+        const batch = await env.RIRI_DB!.batch(statements);
+        if (batch.length!==statements.length || batch.some(result=>!result.success)) throw new Error("Movie timeline batch save failed");
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"owner-token","movie_timeline.saved","movie_timeline",timelineId,JSON.stringify({projectId,trackCount:tracks.length})).run();
+        return json({ok:true,timeline:{id:timelineId,projectId,durationMs,tracks}},200,origin);
+      }
+
+      if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/story-projects") {
+        if (request.method === "GET") {
+          const projectId = textField(url.searchParams.get("projectId"), 128);
+          if (!projectId) return json({ ok: false, error: "projectId query parameter is required" }, 400, origin);
+          const storyRow = await env.RIRI_DB!.prepare("SELECT id,project_id,title,logline,language,target_audience FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string;project_id:string;title:string;logline:string;language:string;target_audience:string}>();
+          if (!storyRow) return json({ ok: false, error: "Story project not found" }, 404, origin);
+          const characterRows = await env.RIRI_DB!.prepare("SELECT id,name,species,role,profile_json FROM story_characters WHERE story_project_id=? ORDER BY created_at,id").bind(storyRow.id).all<{id:string;name:string;species:string;role:string;profile_json:string}>();
+          const sceneRows = await env.RIRI_DB!.prepare("SELECT id,sequence,scene_json FROM story_scenes WHERE story_project_id=? ORDER BY sequence").bind(storyRow.id).all<{id:string;sequence:number;scene_json:string}>();
+          if (!characterRows.success || !sceneRows.success) throw new Error("Story children could not be loaded");
+          const story = { id: storyRow.id, projectId: storyRow.project_id, title: storyRow.title, logline: storyRow.logline, language: storyRow.language, targetAudience: storyRow.target_audience,
+            characters: (characterRows.results ?? []).map(item => ({ id:item.id, name:item.name, species:item.species, role:item.role, profileJson:item.profile_json })),
+            scenes: (sceneRows.results ?? []).map(item => ({ id:item.id, sequence:item.sequence, sceneJson:item.scene_json })) };
+          return story ? json({ ok: true, story }, 200, origin) : json({ ok: false, error: "Story project not found" }, 404, origin);
+        }
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId, 128);
+        const title = textField(body?.title, 200);
+        const logline = textField(body?.logline, 4000);
+        const language = textField(body?.language, 16);
+        const targetAudience = textField(body?.targetAudience, 160);
+        if (!projectId || !title || !logline || !language || !targetAudience ||
+            !Array.isArray(body?.characters) || !Array.isArray(body?.scenes)) {
+          return json({ ok: false, error: "projectId, title, logline, language, targetAudience, characters[] and scenes[] are required" }, 400, origin);
+        }
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id = ?").bind(projectId).first<{ id: string }>();
+        if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        if (body.characters.some((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return true;
+          const item=value as JsonRecord;
+          return !textField(item.id,128) || !textField(item.name,120) || !textField(item.species,80) || !textField(item.role,120) || !item.profile || typeof item.profile!=="object" || Array.isArray(item.profile);
+        })) return json({ok:false,error:"Each character needs id, name, species, role and profile object"},400,origin);
+        if (body.scenes.some((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return true;
+          const item=value as JsonRecord;
+          return !textField(item.id,128) || !Number.isSafeInteger(item.sequence) || (item.sequence as number)<1 || !item.scene || typeof item.scene!=="object" || Array.isArray(item.scene);
+        })) return json({ok:false,error:"Each scene needs id, positive sequence and scene object"},400,origin);
+        const characters = body.characters.map((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid character record");
+          const item = value as JsonRecord;
+          const id = textField(item.id, 128), name = textField(item.name, 120);
+          const species = textField(item.species, 80), role = textField(item.role, 120);
+          const profile = item.profile && typeof item.profile === "object" && !Array.isArray(item.profile) ? item.profile : null;
+          if (!id || !name || !species || !role || !profile) throw new Error("Each character needs id, name, species, role and profile object");
+          return { id, name, species, role, profileJson: JSON.stringify(profile) };
+        });
+        const scenes = body.scenes.map((value: unknown) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid scene record");
+          const item = value as JsonRecord;
+          const id = textField(item.id, 128);
+          const sequence = item.sequence;
+          const scene = item.scene && typeof item.scene === "object" && !Array.isArray(item.scene) ? item.scene : null;
+          if (!id || !Number.isSafeInteger(sequence) || !scene) throw new Error("Each scene needs id, positive sequence and scene object");
+          return { id, sequence: sequence as number, sceneJson: JSON.stringify(scene) };
+        });
+        const existing = await env.RIRI_DB!.prepare("SELECT id FROM story_projects WHERE project_id=?").bind(projectId).first<{id:string}>();
+        const storyId = textField(body?.id, 128) ?? existing?.id ?? crypto.randomUUID();
+        if (existing && existing.id !== storyId) return json({ok:false,error:"Project already has a different story project id"},409,origin);
+        const existingId = await env.RIRI_DB!.prepare("SELECT project_id FROM story_projects WHERE id=?").bind(storyId).first<{project_id:string}>();
+        if (existingId && existingId.project_id !== projectId) return json({ok:false,error:"Story project id belongs to a different project"},409,origin);
+        const characterIds = new Set<string>();
+        for (const character of characters) {
+          if (characterIds.has(character.id)) return json({ok:false,error:"Character ids must be unique"},400,origin);
+          characterIds.add(character.id);
+          try { const profile=JSON.parse(character.profileJson); if (!profile || typeof profile!=="object" || Array.isArray(profile)) throw new Error(); }
+          catch { return json({ok:false,error:"Character profile must be a JSON object"},400,origin); }
+        }
+        const sceneIds = new Set<string>(), sceneSequences = new Set<number>();
+        for (const scene of scenes) {
+          if (!Number.isSafeInteger(scene.sequence) || scene.sequence < 1 || sceneIds.has(scene.id) || sceneSequences.has(scene.sequence)) return json({ok:false,error:"Scene IDs and positive sequence numbers must be unique"},400,origin);
+          sceneIds.add(scene.id); sceneSequences.add(scene.sequence);
+          try { const data=JSON.parse(scene.sceneJson); if (!data || typeof data!=="object" || Array.isArray(data)) throw new Error(); }
+          catch { return json({ok:false,error:"Scene data must be a JSON object"},400,origin); }
+        }
+        const story = { id:storyId, projectId, title, logline, language, targetAudience, characters, scenes };
+        const updatedAt = new Date().toISOString();
+        const statements = [
+          env.RIRI_DB!.prepare("INSERT INTO story_projects (id,project_id,title,logline,language,target_audience,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,logline=excluded.logline,language=excluded.language,target_audience=excluded.target_audience,updated_at=excluded.updated_at WHERE story_projects.project_id=excluded.project_id").bind(storyId,projectId,title,logline,language,targetAudience,updatedAt),
+          env.RIRI_DB!.prepare("DELETE FROM story_characters WHERE story_project_id=?").bind(storyId),
+          env.RIRI_DB!.prepare("DELETE FROM story_scenes WHERE story_project_id=?").bind(storyId),
+          ...characters.map(character => env.RIRI_DB!.prepare("INSERT INTO story_characters (id,story_project_id,name,species,role,profile_json) VALUES (?,?,?,?,?,?)").bind(character.id,storyId,character.name,character.species,character.role,character.profileJson)),
+          ...scenes.map(scene => env.RIRI_DB!.prepare("INSERT INTO story_scenes (id,story_project_id,sequence,scene_json,updated_at) VALUES (?,?,?,?,?)").bind(scene.id,storyId,scene.sequence,scene.sceneJson,updatedAt))
+        ];
+        const batchResult = await env.RIRI_DB!.batch(statements);
+        if (batchResult.length !== statements.length || batchResult.some(result => !result.success)) throw new Error("Story project batch save failed");
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "story_project.saved", "story_project", story.id, JSON.stringify({ projectId, characterCount: characters.length, sceneCount: scenes.length })).run();
+        return json({ ok: true, story }, 200, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/projects") {
+        const result = await env.RIRI_DB!.prepare(
+          "SELECT id, name, description, status, created_at, updated_at FROM projects ORDER BY updated_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, projects: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/projects") {
+        const body = await readJson(request);
+        const name = textField(body?.name, 120);
+        const description = typeof body?.description === "string" ? body.description.slice(0, 2000) : null;
+        if (!name) return json({ ok: false, error: "Project name is required (1–120 characters)" }, 400, origin);
+        const id = crypto.randomUUID();
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO projects (id, name, description) VALUES (?, ?, ?)"
+        ).bind(id, name, description).run();
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "project.created", "project", id).run();
+        return json({ ok: true, project: { id, name, description, status: "planning" } }, 201, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/audit-logs") {
+        const result = await env.RIRI_DB!.prepare(
+          "SELECT id, actor_id, action, target_type, target_id, detail_json, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, auditLogs: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/approvals") {
+        const body = await readJson(request);
+        const actionKind = textField(body?.actionKind, 40);
+        const reason = textField(body?.reason, 2000);
+        const allowedKinds = new Set(["spend", "publish", "outreach", "finance", "permission_change", "production_deploy"]);
+        if (!actionKind || !allowedKinds.has(actionKind) || !reason) {
+          return json({ ok: false, error: "A supported actionKind and reason are required" }, 400, origin);
+        }
+        const taskId = typeof body?.taskId === "string" && body.taskId.trim() ? body.taskId.trim() : null;
+        if (taskId) {
+          const task = await env.RIRI_DB!.prepare(
+            "SELECT id FROM agent_tasks WHERE id = ?"
+          ).bind(taskId).first<{ id: string }>();
+          if (!task) return json({ ok: false, error: "Task not found" }, 404, origin);
+        }
+        const id = crypto.randomUUID();
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))"
+        ).bind(id, actionKind, reason.slice(0, 120), reason, taskId, actionKind, reason).run();
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId })).run();
+        return json({ ok: true, approval: { id, taskId, actionKind, reason, status: "pending" } }, 201, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/approvals") {
+        const result = await env.RIRI_DB!.prepare(
+          "SELECT id, task_id, action_kind, reason, status, requested_at FROM approvals ORDER BY requested_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, approvals: result.results ?? [] }, 200, origin);
+      }
+
+      const approvalDecisionMatch = url.pathname.match(/^\/api\/approvals\/([a-f0-9-]{36})\/decision$/i);
+      if (request.method === "POST" && approvalDecisionMatch) {
+        const body = await readJson(request);
+        const decision = body?.decision;
+        if (decision !== "approved" && decision !== "rejected") {
+          return json({ ok: false, error: "Decision must be approved or rejected" }, 400, origin);
+        }
+        const approvalId = approvalDecisionMatch[1];
+        const existing = await env.RIRI_DB!.prepare(
+          "SELECT id, status FROM approvals WHERE id = ?"
+        ).bind(approvalId).first<{ id: string; status: string }>();
+        if (!existing) return json({ ok: false, error: "Approval not found" }, 404, origin);
+        if (existing.status !== "pending") {
+          return json({ ok: false, error: "Approval is no longer pending" }, 409, origin);
+        }
+        const updated = await env.RIRI_DB!.prepare(
+          "UPDATE approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decided_by = ? WHERE id = ? AND status = 'pending'"
+        ).bind(decision, "owner-token", approvalId).run();
+        if ((updated.meta?.changes ?? 0) !== 1) {
+          return json({ ok: false, error: "Approval was already decided" }, 409, origin);
+        }
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "approval." + decision, "approval", approvalId, JSON.stringify({ decision })).run();
+        return json({ ok: true, approval: { id: approvalId, status: decision } }, 200, origin);
+      }
+
+      if (request.method === "GET" && url.pathname === "/api/tasks") {
+        const result = await env.RIRI_DB!.prepare(
+          "SELECT id, project_id, agent_id, objective, status, estimated_cost_minor, currency, created_at FROM agent_tasks ORDER BY created_at DESC LIMIT 100"
+        ).all();
+        return json({ ok: true, tasks: result.results ?? [] }, 200, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/tasks") {
+        const body = await readJson(request);
+        const objective = textField(body?.objective, 2000);
+        const agentId = textField(body?.agentId, 100);
+        const projectId = typeof body?.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : null;
+        if (!objective || !agentId) return json({ ok: false, error: "Objective and agentId are required" }, 400, origin);
+        if (projectId) {
+          const project = await env.RIRI_DB!.prepare(
+            "SELECT id FROM projects WHERE id = ?"
+          ).bind(projectId).first<{ id: string }>();
+          if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        }
+        const id = crypto.randomUUID();
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO agent_tasks (id, project_id, agent_id, objective) VALUES (?, ?, ?, ?)"
+        ).bind(id, projectId, agentId, objective).run();
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), "owner-token", "task.queued", "agent_task", id).run();
+        return json({ ok: true, task: { id, projectId, agentId, objective, status: "queued" } }, 201, origin);
+      }
+
+      return json({ ok: false, error: "Route not found" }, 404, origin);
+    } catch {
+      return json({ ok: false, error: "Internal server error" }, 500, origin);
+    }
+  },
+};

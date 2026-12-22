@@ -1,0 +1,13 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import ts from "typescript";
+const source=readFileSync(fileURLToPath(new URL("../packages/media-assets/src/d1-repository.ts",import.meta.url)),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {D1MediaAssetRepository,validateMediaAsset}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const asset={id:"asset-1",projectId:"project-1",objectKey:"private/project-1/asset-1.mp4",mediaType:"video",mimeType:"video/mp4",sizeBytes:1024,checksumSha256:"a".repeat(64),language:"en",metadataJson:'{"scene":1}',visibility:"private",createdAt:"2026-12-21T00:00:00Z"};
+test("validates private media metadata and checksum",()=>{assert.doesNotThrow(()=>validateMediaAsset(asset));assert.throws(()=>validateMediaAsset({...asset,checksumSha256:"bad"}),/SHA-256/);});
+test("rejects oversized assets and malformed metadata",()=>{assert.throws(()=>validateMediaAsset({...asset,sizeBytes:20*1024*1024+1}),/20 MB/);assert.throws(()=>validateMediaAsset({...asset,metadataJson:"[]"}),/JSON object/);});
+test("creates metadata without exposing object URL",async()=>{let sql="",values;const db={prepare(q){sql=q;return {bind(...v){values=v;return this;},async run(){return {success:true};},async first(){return null;},async all(){return {success:true,results:[]};}};}};await new D1MediaAssetRepository(db).create(asset);assert.match(sql,/INSERT INTO media_assets/);assert.equal(values[3],asset.objectKey);assert.equal(sql.includes("https://"),false);});
+test("bounds project list limit",async()=>{const db={prepare(){return {bind(){return this;},async all(){return {success:true,results:[]};}};}};await assert.rejects(new D1MediaAssetRepository(db).listByProject("p",101),/between 1 and 100/);});
