@@ -24,7 +24,7 @@ export async function recoverExpiredAgentTasks(env, options = {}) {
   const actorId = "system:task-lease-recovery";
 
   const expired = await env.RIRI6_DB.prepare(
-    "SELECT id, claim_token, attempt_count FROM agent_tasks WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?1 ORDER BY lease_expires_at ASC LIMIT ?2"
+    "SELECT t.id, t.claim_token, t.attempt_count FROM agent_tasks t WHERE t.status='running' AND t.lease_expires_at IS NOT NULL AND t.lease_expires_at<=?1 AND EXISTS (SELECT 1 FROM workflow_runs w WHERE w.task_id=t.id AND w.status='running') ORDER BY t.lease_expires_at ASC LIMIT ?2"
   ).bind(now, limit).all();
 
   const outcomes = [];
@@ -37,7 +37,7 @@ export async function recoverExpiredAgentTasks(env, options = {}) {
 
     const result = await env.RIRI6_DB.batch([
       stmt(env.RIRI6_DB,
-        "UPDATE agent_tasks SET status=?1, claim_token=NULL, lease_expires_at=NULL, result_json=CASE WHEN ?1='failed' THEN ?2 ELSE result_json END, updated_at=?3 WHERE id=?4 AND status='running' AND claim_token=?5 AND lease_expires_at<=?3",
+        "UPDATE agent_tasks SET status=?1, claim_token=NULL, lease_expires_at=NULL, result_json=CASE WHEN ?1='failed' THEN ?2 ELSE result_json END, updated_at=?3 WHERE id=?4 AND status='running' AND claim_token=?5 AND lease_expires_at<=?3 AND EXISTS (SELECT 1 FROM workflow_runs WHERE task_id=?4 AND status='running')",
         nextStatus, JSON.stringify({ error: errorCode }), now, task.id, task.claim_token),
       stmt(env.RIRI6_DB,
         "UPDATE workflow_runs SET status=?1, error_code=?2, finished_at=CASE WHEN ?1='failed' THEN ?3 ELSE NULL END, updated_at=?3 WHERE task_id=?4 AND status='running' AND EXISTS (SELECT 1 FROM agent_tasks WHERE id=?4 AND status=?1 AND claim_token IS NULL)",
