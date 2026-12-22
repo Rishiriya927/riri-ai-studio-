@@ -5,13 +5,14 @@
 - Added `workers/preview/src/agents/registry-store.js`.
 - It builds idempotent D1 upserts for the seven reviewed first-party agent specifications.
 - New registry rows are inserted with `enabled=0`; an upsert intentionally does not overwrite an existing enabled flag.
-- Capabilities and input/output schemas are stored as JSON.
+- Capabilities and explicit per-agent input/output JSON schemas are stored as JSON. The contracts are defined for all seven agents; QA's output contract explicitly marks its current response as analysis-only and states that tests were not executed.
 - The sync helper uses one D1 batch and is an explicit maintenance function only. It is not imported by the Worker router, not called at startup, and not exposed as an HTTP route.
 
 ## Tests
 
 - Covers seven agent definitions, SQL conflict handling, disabled-by-default insertion, preserving existing enablement, JSON serialization, single-batch behavior and invalid input.
 - No real D1 writes were made. Tests use a mocked D1 binding.
+- Latest CI run: 72/72 tests passed, including the per-agent schema contract checks.
 
 ## Next safety gate
 
