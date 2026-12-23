@@ -43,10 +43,50 @@ export async function hashOwnerCredential(credential: string, iterations = PBKDF
   return "pbkdf2-sha256$" + iterations + "$" + encode(salt) + "$" + encode(derived);
 }
 
-export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_ATTEMPTS = 10;
+
+/**
+ * Persistent per-source login throttle. Only a SHA-256 digest of the server-derived
+ * source key is stored; the raw address/key is never persisted by this adapter.
+ */
+export class D1OwnerLoginRateLimiter {
   constructor(private readonly db: D1DatabaseLike) {}
 
-  async verify(input: OwnerCredentialInput, _context: AuthenticationAttemptContext): Promise<CredentialVerificationResult> {
+  async allow(sourceKey: string, now = Date.now()): Promise<boolean> {
+    if (typeof sourceKey !== "string" || !sourceKey.trim() || sourceKey.length > 256 ||
+        !Number.isSafeInteger(now) || now < 0) return false;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sourceKey));
+    const sourceHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
+    const windowStart = now - LOGIN_WINDOW_MS;
+    const written = await this.db.prepare(
+      "INSERT INTO owner_auth_attempt_limits (source_key_hash, window_started_at, attempts, updated_at) VALUES (?, ?, 1, ?) " +
+      "ON CONFLICT(source_key_hash) DO UPDATE SET " +
+      "attempts = CASE WHEN owner_auth_attempt_limits.window_started_at <= ? THEN 1 ELSE owner_auth_attempt_limits.attempts + 1 END, " +
+      "window_started_at = CASE WHEN owner_auth_attempt_limits.window_started_at <= ? THEN ? ELSE owner_auth_attempt_limits.window_started_at END, " +
+      "updated_at = excluded.updated_at"
+    ).bind(sourceHash, now, now, windowStart, windowStart, now).run();
+    if (!written.success) throw new Error("Owner login rate limit could not be recorded");
+    const row = await this.db.prepare(
+      "SELECT attempts, window_started_at FROM owner_auth_attempt_limits WHERE source_key_hash = ? LIMIT 1"
+    ).bind(sourceHash).first<{ attempts: number; window_started_at: number }>();
+    if (!row || !Number.isSafeInteger(row.attempts) || !Number.isSafeInteger(row.window_started_at)) {
+      throw new Error("Owner login rate limit state is invalid");
+    }
+    return row.window_started_at > windowStart && row.attempts <= LOGIN_MAX_ATTEMPTS;
+  }
+}
+
+export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
+  private readonly rateLimiter: D1OwnerLoginRateLimiter;
+
+  constructor(private readonly db: D1DatabaseLike) {
+    this.rateLimiter = new D1OwnerLoginRateLimiter(db);
+  }
+
+  async verify(input: OwnerCredentialInput, context: AuthenticationAttemptContext): Promise<CredentialVerificationResult> {
+    if (!context || typeof context.sourceKey !== "string" ||
+        !await this.rateLimiter.allow(context.sourceKey)) return { ok: false };
     if (!input || typeof input.credential !== "string" || input.credential.length < 12 || input.credential.length > 1024) return { ok: false };
     const row = await this.db.prepare(
       "SELECT owner_id, credential_hash FROM owner_credentials WHERE enabled = 1 LIMIT 1"
