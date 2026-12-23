@@ -33,7 +33,7 @@ test("failed TOTP attempts are atomically bounded and challenge success is one-t
  assert.equal(await repo.recordFailedAttempt("owner-1","challenge-1","attempt-1"),true);
  assert.match(db.calls[0].sql,/attempts = attempts \+ 1/);
  assert.equal(await repo.consumeSuccess("owner-1","challenge-1","attempt-1"),true);
- assert.match(db.calls[1].sql,/consumed_at = \\?/);
+ assert.match(db.calls[1].sql,/consumed_at = \?/);
 });
 
 
