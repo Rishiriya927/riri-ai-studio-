@@ -104,7 +104,7 @@ async function isAuthorized(request: Request, env: Env): Promise<boolean> {
 
   // Temporary development compatibility; remove after credential login is integrated.
   const expected = env.OWNER_API_TOKEN ?? "";
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? "";
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   return Boolean(expected && supplied && safeEqual(expected, supplied));
 }
 
