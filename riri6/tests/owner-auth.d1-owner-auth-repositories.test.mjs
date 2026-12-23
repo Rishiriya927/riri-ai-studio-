@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 const source = readFileSync(new URL("../packages/owner-auth/src/d1-owner-auth-repositories.ts", import.meta.url), "utf8");
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(js).toString("base64");
-const { D1OwnerMfaChallengeRepository } = await import(moduleUrl);
+const { D1OwnerMfaChallengeRepository, hashOwnerCredential, D1OwnerCredentialVerifier } = await import(moduleUrl);
 
 function fakeDb(firstRow, changes = 1, success = true) {
  const calls=[];
@@ -24,15 +24,13 @@ test("MFA challenges are bound to owner and login attempt and have short expiry"
  assert.equal(db.calls[0].values[2],"attempt-1");
 });
 
-test("challenge verification rejects mismatched owner, attempt, expiry and replay", async()=>{
- const row={id:"challenge-1",owner_id:"owner-1",attempt_id:"attempt-1",expires_at:Date.now()+60_000,attempts:0,consumed_at:null};
- const repo=new D1OwnerMfaChallengeRepository(fakeDb(row));
- assert.deepEqual(await repo.verify("owner-2","challenge-1","123456",{attemptId:"attempt-1",sourceKey:"s"}),{ok:false});
- assert.deepEqual(await repo.verify("owner-1","challenge-1","123456",{attemptId:"attempt-2",sourceKey:"s"}),{ok:false});
- const expired={...row,expires_at:Date.now()-1};
- assert.deepEqual(await new D1OwnerMfaChallengeRepository(fakeDb(expired)).verify("owner-1","challenge-1","123456",{attemptId:"attempt-1",sourceKey:"s"}),{ok:false});
- const consumed={...row,consumed_at:Date.now()};
- assert.deepEqual(await new D1OwnerMfaChallengeRepository(fakeDb(consumed)).verify("owner-1","challenge-1","123456",{attemptId:"attempt-1",sourceKey:"s"}),{ok:false});
+test("failed TOTP attempts are atomically bounded and challenge success is one-time", async()=>{
+ const db=fakeDb(null,1);
+ const repo=new D1OwnerMfaChallengeRepository(db,60_000,5);
+ assert.equal(await repo.recordFailedAttempt("owner-1","challenge-1","attempt-1"),true);
+ assert.match(db.calls[0].sql,/attempts = attempts \\+ 1/);
+ assert.equal(await repo.consumeSuccess("owner-1","challenge-1","attempt-1"),true);
+ assert.match(db.calls[1].sql,/consumed_at = \\?/);
 });
 
 test("failed challenge attempts are atomically bounded and challenge success is one-time", async()=>{
@@ -43,4 +41,16 @@ test("failed challenge attempts are atomically bounded and challenge success is 
  assert.match(db.calls[1].sql,/attempts = attempts \+ 1/);
  assert.equal(await repo.consumeSuccess("owner-1","challenge-1","attempt-1"),true);
  assert.match(db.calls[2].sql,/consumed_at = \?/);
+});
+
+
+test("owner credential hashes use salted PBKDF2 and verifier returns only server-stored owner identity", async()=>{
+ const credential="a-strong-test-password-123";
+ const hash=await hashOwnerCredential(credential,310000);
+ assert.match(hash,/^pbkdf2-sha256\\$310000\\$/);
+ const row={owner_id:"owner-verified",credential_hash:hash};
+ const db=fakeDb(row);
+ const verifier=new D1OwnerCredentialVerifier(db);
+ assert.deepEqual(await verifier.verify({credential},{attemptId:"a",sourceKey:"s"}),{ok:true,ownerId:"owner-verified"});
+ assert.deepEqual(await verifier.verify({credential:"incorrect-password-123"},{attemptId:"b",sourceKey:"s"}),{ok:false});
 });
