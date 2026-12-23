@@ -17,6 +17,12 @@ test("protected action categories always require owner approval", () => {
   }
 });
 
+test("unknown action kinds fail closed and require owner approval", () => {
+  const result = policy.evaluateApprovalPolicy({ actionKind: "unregistered_action", externalSideEffect: false });
+  assert.equal(result.requiresApproval, true);
+  assert.match(result.reasons.join(" "), /Unknown action kind fails closed/);
+});
+
 test("external side effects require approval even for general actions", () => {
   const result = policy.evaluateApprovalPolicy({ actionKind: "general", externalSideEffect: true });
   assert.equal(result.requiresApproval, true);
