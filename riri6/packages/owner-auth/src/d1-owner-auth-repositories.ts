@@ -1,5 +1,6 @@
 import type { D1DatabaseLike } from "../../finance-ledger/src/d1-repository";
 import type {
+  AuthenticationAttemptContext,
   CredentialVerificationResult,
   OwnerCredentialInput,
   OwnerCredentialVerifier,
@@ -8,6 +9,12 @@ import type {
 
 const PBKDF2_MIN_ITERATIONS = 310_000;
 const PBKDF2_MAX_ITERATIONS = 1_000_000;
+
+function ownedBuffer(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
 
 function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
