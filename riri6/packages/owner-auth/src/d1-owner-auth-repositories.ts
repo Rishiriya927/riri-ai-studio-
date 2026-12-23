@@ -37,7 +37,7 @@ export async function hashOwnerCredential(credential: string, iterations = PBKDF
   if (!Number.isSafeInteger(iterations) || iterations < PBKDF2_MIN_ITERATIONS || iterations > PBKDF2_MAX_ITERATIONS) throw new Error("Invalid PBKDF2 iteration count");
   const salt = new Uint8Array(16);
   crypto.getRandomValues(salt);
-  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(credential), "PBKDF2", false, ["deriveBits"]);
+  const material = await crypto.subtle.importKey("raw", ownedBuffer(new TextEncoder().encode(credential)), "PBKDF2", false, ["deriveBits"]);
   const derived = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: ownedBuffer(salt), iterations }, material, 256));
   const encode = (bytes: Uint8Array) => { let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""); };
   return "pbkdf2-sha256$" + iterations + "$" + encode(salt) + "$" + encode(derived);
@@ -59,7 +59,7 @@ export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
     let salt: Uint8Array, expected: Uint8Array;
     try { salt = fromBase64Url(parts[2]); expected = fromBase64Url(parts[3]); } catch { return { ok: false }; }
     if (salt.byteLength < 16 || salt.byteLength > 64 || expected.byteLength !== 32) return { ok: false };
-    const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(input.credential), "PBKDF2", false, ["deriveBits"]);
+    const material = await crypto.subtle.importKey("raw", ownedBuffer(new TextEncoder().encode(input.credential)), "PBKDF2", false, ["deriveBits"]);
     const derived = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: ownedBuffer(salt), iterations }, material, 256));
     return constantTimeEqual(derived, expected) ? { ok: true, ownerId: row.owner_id } : { ok: false };
   }
