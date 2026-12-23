@@ -84,28 +84,35 @@ function readOwnerSessionCookie(request: Request): string | null {
   return null;
 }
 
-async function isAuthorized(request: Request, env: Env): Promise<boolean> {
+interface AuthorizedPrincipal {
+  ownerId: string;
+  authMethod: "session" | "legacy-token";
+}
+
+async function getAuthorizedPrincipal(request: Request, env: Env): Promise<AuthorizedPrincipal | null> {
   const sessionToken = readOwnerSessionCookie(request);
   if (sessionToken) {
-    if (!env.RIRI_DB) return false;
+    if (!env.RIRI_DB) return null;
     try {
-      await validateOwnerSession(
+      const session = await validateOwnerSession(
         sessionToken,
         new D1OwnerSessionRepository(env.RIRI_DB),
         Date.now(),
         true
       );
-      return true;
+      return { ownerId: session.ownerId, authMethod: "session" };
     } catch {
       // A supplied but invalid session must never fall back to the legacy bearer token.
-      return false;
+      return null;
     }
   }
 
-  // Temporary development compatibility; remove after credential login is integrated.
+  // Temporary development compatibility; legacy requests remain visibly attributed.
   const expected = env.OWNER_API_TOKEN ?? "";
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  return Boolean(expected && supplied && safeEqual(expected, supplied));
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? "";
+  return expected && supplied && safeEqual(expected, supplied)
+    ? { ownerId: "owner-token", authMethod: "legacy-token" }
+    : null;
 }
 
 async function readJson(request: Request): Promise<JsonRecord | null> {
@@ -188,7 +195,8 @@ export default {
 
     if (!url.pathname.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404, origin);
     if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
-    if (!(await isAuthorized(request, env))) return json({ ok: false, error: "Unauthorized" }, 401, origin);
+    const principal = await getAuthorizedPrincipal(request, env);
+    if (!principal) return json({ ok: false, error: "Unauthorized" }, 401, origin);
     if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
     if (request.method === "POST" && url.pathname !== "/api/media") {
       const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
@@ -265,14 +273,14 @@ export default {
         const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", digestInput.buffer))).map(value => value.toString(16).padStart(2, "0")).join("");
         const assetId = crypto.randomUUID();
         const mediaType = contentType.startsWith("image/") ? "image" : contentType.startsWith("video/") ? "video" : "audio";
-        await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: "owner-token", assetId, checksumSha256: checksum } });
+        await env.RIRI_MEDIA.put(key, bytes, { httpMetadata: { contentType }, customMetadata: { uploadedBy: principal.ownerId, assetId, checksumSha256: checksum } });
         try {
           await env.RIRI_DB!.prepare(
             "INSERT INTO media_assets (id, project_id, object_key, media_type, mime_type, size_bytes, checksum_sha256, visibility, metadata_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'private', ?)"
-          ).bind(assetId, projectId, key, mediaType, contentType, bytes.byteLength, checksum, JSON.stringify({ uploadedBy: "owner-token" })).run();
+          ).bind(assetId, projectId, key, mediaType, contentType, bytes.byteLength, checksum, JSON.stringify({ uploadedBy: principal.ownerId })).run();
           await env.RIRI_DB!.prepare(
             "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-          ).bind(crypto.randomUUID(), "owner-token", "media.uploaded", "media_asset", assetId, JSON.stringify({ objectKey: key, contentType, sizeBytes: bytes.byteLength, checksumSha256: checksum, projectId })).run();
+          ).bind(crypto.randomUUID(), principal.ownerId, "media.uploaded", "media_asset", assetId, JSON.stringify({ objectKey: key, contentType, sizeBytes: bytes.byteLength, checksumSha256: checksum, projectId })).run();
         } catch (error) {
           await env.RIRI_MEDIA.delete(key);
           throw error;
@@ -307,7 +315,7 @@ export default {
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ ok: false, error: "A valid email address is required" }, 400, origin);
         const id = crypto.randomUUID();
         await env.RIRI_DB!.prepare("INSERT INTO clients (id, name, email, company, source) VALUES (?, ?, ?, ?, ?)").bind(id, name, email, company, source).run();
-        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "client.created", "client", id, JSON.stringify({ source })).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), principal.ownerId, "client.created", "client", id, JSON.stringify({ source })).run();
         return json({ ok: true, client: { id, name, email, company, source, status: "lead" } }, 201, origin);
       }
       if (request.method === "GET" && url.pathname === "/api/channels") {
@@ -322,7 +330,7 @@ export default {
         if (!platform || !new Set(["youtube", "instagram", "facebook", "other"]).has(platform) || !displayName) return json({ ok: false, error: "A supported platform and displayName are required" }, 400, origin);
         const id = crypto.randomUUID();
         await env.RIRI_DB!.prepare("INSERT INTO channels (id, platform, display_name, external_account_id) VALUES (?, ?, ?, ?)").bind(id, platform, displayName, externalAccountId).run();
-        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), "owner-token", "channel.created", "channel", id, JSON.stringify({ platform })).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), principal.ownerId, "channel.created", "channel", id, JSON.stringify({ platform })).run();
         return json({ ok: true, channel: { id, platform, displayName, externalAccountId, status: "disconnected" } }, 201, origin);
       }
 
@@ -395,7 +403,7 @@ export default {
         const existing=await env.RIRI_DB!.prepare("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?").bind(projectId,language).first<{id:string}>();
         const id=existing?.id??crypto.randomUUID(), updatedAt=new Date().toISOString();
         await env.RIRI_DB!.prepare("INSERT INTO audio_voice_selections (id,project_id,language,voice_gender,age_category,voice_label,provider,provider_voice_id,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(project_id,language) DO UPDATE SET voice_gender=excluded.voice_gender,age_category=excluded.age_category,voice_label=excluded.voice_label,provider=excluded.provider,provider_voice_id=excluded.provider_voice_id,updated_at=excluded.updated_at").bind(id,projectId,language,gender,ageCategory,label,provider,providerVoiceId,updatedAt).run();
-        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"owner-token","audio_voice.selected","project",projectId,JSON.stringify({language,gender,ageCategory,provider})).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),principal.ownerId,"audio_voice.selected","project",projectId,JSON.stringify({language,gender,ageCategory,provider})).run();
         return json({ok:true,selection:{id,projectId,language,gender,ageCategory,voiceLabel:label,provider,providerVoiceId}},200,origin);
       }
 
@@ -431,7 +439,7 @@ export default {
         if (!inserted.success) throw new Error("Speech approval consumption could not be persisted");
         if ((inserted.meta?.changes ?? 0) !== 1) return json({ok:false,error:"Owner approval has already been consumed"},409,origin);
         await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),"owner-token","speech_approval.consumed","speech_request",requestId,JSON.stringify({requestFingerprint:fingerprint,maxCostMinor,currency})).run();
+          .bind(crypto.randomUUID(),principal.ownerId,"speech_approval.consumed","speech_request",requestId,JSON.stringify({requestFingerprint:fingerprint,maxCostMinor,currency})).run();
         return json({ok:true,consumed:true,requestId,consumedAt:new Date(now).toISOString()},200,origin);
       }
 
@@ -511,7 +519,7 @@ export default {
         ];
         const batch = await env.RIRI_DB!.batch(statements);
         if (batch.length!==statements.length || batch.some(result=>!result.success)) throw new Error("Movie timeline batch save failed");
-        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),"owner-token","movie_timeline.saved","movie_timeline",timelineId,JSON.stringify({projectId,trackCount:tracks.length})).run();
+        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),principal.ownerId,"movie_timeline.saved","movie_timeline",timelineId,JSON.stringify({projectId,trackCount:tracks.length})).run();
         return json({ok:true,timeline:{id:timelineId,projectId,durationMs,tracks}},200,origin);
       }
 
@@ -601,7 +609,7 @@ export default {
         if (batchResult.length !== statements.length || batchResult.some(result => !result.success)) throw new Error("Story project batch save failed");
         await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), "owner-token", "story_project.saved", "story_project", story.id, JSON.stringify({ projectId, characterCount: characters.length, sceneCount: scenes.length })).run();
+        ).bind(crypto.randomUUID(), principal.ownerId, "story_project.saved", "story_project", story.id, JSON.stringify({ projectId, characterCount: characters.length, sceneCount: scenes.length })).run();
         return json({ ok: true, story }, 200, origin);
       }
 
@@ -623,7 +631,7 @@ export default {
         ).bind(id, name, description).run();
         await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), "owner-token", "project.created", "project", id).run();
+        ).bind(crypto.randomUUID(), principal.ownerId, "project.created", "project", id).run();
         return json({ ok: true, project: { id, name, description, status: "planning" } }, 201, origin);
       }
 
@@ -655,7 +663,7 @@ export default {
         ).bind(id, actionKind, reason.slice(0, 120), reason, taskId, actionKind, reason).run();
         await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), "owner-token", "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId })).run();
+        ).bind(crypto.randomUUID(), principal.ownerId, "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId })).run();
         return json({ ok: true, approval: { id, taskId, actionKind, reason, status: "pending" } }, 201, origin);
       }
 
@@ -683,13 +691,13 @@ export default {
         }
         const updated = await env.RIRI_DB!.prepare(
           "UPDATE approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decided_by = ? WHERE id = ? AND status = 'pending'"
-        ).bind(decision, "owner-token", approvalId).run();
+        ).bind(decision, principal.ownerId, approvalId).run();
         if ((updated.meta?.changes ?? 0) !== 1) {
           return json({ ok: false, error: "Approval was already decided" }, 409, origin);
         }
         await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), "owner-token", "approval." + decision, "approval", approvalId, JSON.stringify({ decision })).run();
+        ).bind(crypto.randomUUID(), principal.ownerId, "approval." + decision, "approval", approvalId, JSON.stringify({ decision })).run();
         return json({ ok: true, approval: { id: approvalId, status: decision } }, 200, origin);
       }
 
@@ -718,7 +726,7 @@ export default {
         ).bind(id, projectId, agentId, objective).run();
         await env.RIRI_DB!.prepare(
           "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id) VALUES (?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), "owner-token", "task.queued", "agent_task", id).run();
+        ).bind(crypto.randomUUID(), principal.ownerId, "task.queued", "agent_task", id).run();
         return json({ ok: true, task: { id, projectId, agentId, objective, status: "queued" } }, 201, origin);
       }
 
