@@ -1,5 +1,6 @@
 import { D1OwnerSessionRepository } from "../../../packages/owner-auth/src/d1-session-repository";
 import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
+import { readSessionCookie, validateBrowserRequest } from "../../../packages/owner-auth/src/cookies";
 
 export interface Env {
   RIRI_DB?: D1Database;
@@ -59,8 +60,9 @@ function json(data: JsonRecord, status = 200, origin?: string): Response {
   const headers = new Headers(JSON_HEADERS);
   if (origin) {
     headers.set("access-control-allow-origin", origin);
+    headers.set("access-control-allow-credentials", "true");
     headers.set("vary", "Origin");
-    headers.set("access-control-allow-headers", "authorization, content-type");
+    headers.set("access-control-allow-headers", "authorization, content-type, x-csrf-token");
     headers.set("access-control-allow-methods", "GET, POST, OPTIONS");
   }
   return new Response(JSON.stringify(data), { status, headers });
@@ -73,25 +75,16 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function readOwnerSessionCookie(request: Request): string | null {
-  const cookieHeader = request.headers.get("cookie") ?? "";
-  for (const part of cookieHeader.split(";")) {
-    const separator = part.indexOf("=");
-    if (separator < 0 || part.slice(0, separator).trim() !== "__Host-riri6_session") continue;
-    const token = part.slice(separator + 1).trim();
-    return token || null;
-  }
-  return null;
-}
-
 interface AuthorizedPrincipal {
   ownerId: string;
   authMethod: "session" | "legacy-token";
 }
 
 async function getAuthorizedPrincipal(request: Request, env: Env): Promise<AuthorizedPrincipal | null> {
-  const sessionToken = readOwnerSessionCookie(request);
+  const sessionToken = readSessionCookie(request);
   if (sessionToken) {
+    // Cookie-authenticated requests require the configured exact origin and CSRF checks.
+    if (!env.ALLOWED_ORIGIN || !validateBrowserRequest(request, env.ALLOWED_ORIGIN)) return null;
     if (!env.RIRI_DB) return null;
     try {
       const session = await validateOwnerSession(
@@ -184,6 +177,8 @@ export default {
         "access-control-allow-origin": origin,
         "access-control-allow-headers": "authorization, content-type",
         "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-headers": "authorization, content-type, x-csrf-token",
+        "access-control-allow-credentials": "true",
         "access-control-max-age": "600",
         "vary": "Origin"
       } : {} });
