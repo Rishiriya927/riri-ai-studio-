@@ -1,3 +1,6 @@
+import { D1OwnerSessionRepository } from "../../../packages/owner-auth/src/d1-session-repository";
+import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
+
 export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
@@ -70,9 +73,38 @@ function safeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function isAuthorized(request: Request, env: Env): boolean {
+function readOwnerSessionCookie(request: Request): string | null {
+  const cookieHeader = request.headers.get("cookie") ?? "";
+  for (const part of cookieHeader.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator < 0 || part.slice(0, separator).trim() !== "__Host-riri6_session") continue;
+    const token = part.slice(separator + 1).trim();
+    return token || null;
+  }
+  return null;
+}
+
+async function isAuthorized(request: Request, env: Env): Promise<boolean> {
+  const sessionToken = readOwnerSessionCookie(request);
+  if (sessionToken) {
+    if (!env.RIRI_DB) return false;
+    try {
+      await validateOwnerSession(
+        sessionToken,
+        new D1OwnerSessionRepository(env.RIRI_DB),
+        Date.now(),
+        true
+      );
+      return true;
+    } catch {
+      // A supplied but invalid session must never fall back to the legacy bearer token.
+      return false;
+    }
+  }
+
+  // Temporary development compatibility; remove after credential login is integrated.
   const expected = env.OWNER_API_TOKEN ?? "";
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? "";
   return Boolean(expected && supplied && safeEqual(expected, supplied));
 }
 
@@ -156,7 +188,7 @@ export default {
 
     if (!url.pathname.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404, origin);
     if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
-    if (!isAuthorized(request, env)) return json({ ok: false, error: "Unauthorized" }, 401, origin);
+    if (!(await isAuthorized(request, env))) return json({ ok: false, error: "Unauthorized" }, 401, origin);
     if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
     if (request.method === "POST" && url.pathname !== "/api/media") {
       const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
