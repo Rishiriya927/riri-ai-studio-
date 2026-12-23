@@ -17,7 +17,13 @@ export function evaluateApprovalPolicy(input: ApprovalPolicyInput): ApprovalPoli
   const protectedActions = new Set([
     "spend", "publish", "outreach", "finance", "permission_change", "production_deploy"
   ]);
-  if (protectedActions.has(input.actionKind)) reasons.push(`Protected action requires owner approval: ${input.actionKind}`);
+  const explicitlySafeInternalActions = new Set(["internal", "general"]);
+  if (protectedActions.has(input.actionKind)) {
+    reasons.push(`Protected action requires owner approval: ${input.actionKind}`);
+  } else if (!explicitlySafeInternalActions.has(input.actionKind)) {
+    // Unknown action kinds must never silently inherit the internal-work policy.
+    reasons.push(`Unknown action kind fails closed and requires owner approval: ${input.actionKind}`);
+  }
   if (input.externalSideEffect) reasons.push("External side effect requires explicit owner approval");
   if (input.amountMinor !== undefined) {
     if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 0) {
