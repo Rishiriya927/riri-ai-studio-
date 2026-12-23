@@ -299,8 +299,9 @@ test("approval can be requested and decided only once", async () => {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ decision: "approved" })
   });
-  assert.equal((await decision()).status, 200);
-  assert.equal((await decision()).status, 409);
+  assert.equal((await decision()).status, 403);
+  assert.equal(db.approvals.find(x => x.id === id).status, "pending");
+  assert.equal((await decision()).status, 403);
 });
 
 test("media upload rejects oversized streams even without Content-Length", async () => {
