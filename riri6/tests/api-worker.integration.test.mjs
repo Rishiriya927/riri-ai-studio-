@@ -1,15 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const sourcePath = new URL("../apps/api-worker/src/index.ts", import.meta.url);
-const source = readFileSync(fileURLToPath(sourcePath), "utf8");
-const compiled = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
-}).outputText;
-const workerUrl = "data:text/javascript;base64," + Buffer.from(compiled).toString("base64");
+const moduleCache = new Map();
+
+async function loadTypeScriptModule(filePath) {
+  const absolutePath = resolve(filePath);
+  if (moduleCache.has(absolutePath)) return moduleCache.get(absolutePath);
+  const source = readFileSync(absolutePath, "utf8");
+  let compiled = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+  }).outputText;
+  const imports = [...compiled.matchAll(/from\s+["'](\.{1,2}\/[^"']+)["']/g)];
+  for (const match of imports) {
+    const specifier = match[1];
+    let dependencyPath = resolve(dirname(absolutePath), specifier);
+    if (!/\.[cm]?js$|\.ts$/.test(dependencyPath)) dependencyPath += ".ts";
+    const dependencyUrl = await loadTypeScriptModule(dependencyPath);
+    compiled = compiled.replaceAll('"' + specifier + '"', '"' + dependencyUrl + '"')
+      .replaceAll("'" + specifier + "'", "'" + dependencyUrl + "'");
+  }
+  const moduleUrl = "data:text/javascript;base64," + Buffer.from(compiled).toString("base64");
+  moduleCache.set(absolutePath, moduleUrl);
+  return moduleUrl;
+}
+
+const sourcePath = fileURLToPath(new URL("../apps/api-worker/src/index.ts", import.meta.url));
+const workerUrl = await loadTypeScriptModule(sourcePath);
 const { default: worker } = await import(workerUrl);
 
 class MemoryD1 {
