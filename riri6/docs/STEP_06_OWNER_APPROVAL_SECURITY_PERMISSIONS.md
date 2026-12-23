@@ -6,8 +6,8 @@ Status: IN PROGRESS — owner authentication, TOTP MFA, route authorization and 
 
 ## Latest automated verification
 
-- GitHub Actions run `51376582742` for commit `1a9f1a65b689f8f02b42cc6211eccbd15b46a2cb` completed successfully on 2026-12-23.
-- The workflow's typecheck, validation, and automated test step passed.
+- GitHub Actions run `51377778260` for commit `8f93f073da3fa1b338a6caaa45ce8ff1f7cf5762` completed successfully on 2026-12-23.
+- The workflow's typecheck, validation, and automated test step passed, including the D1 write-failure regression test.
 - The staging Worker bundle dry-run passed.
 - The staging deployment step was skipped (manual dispatch only); no staging or production deployment occurred.
 - This CI result validates the current automated suite and build only. It does not satisfy the isolated staging end-to-end authentication or approval-enforcement acceptance criteria below.
@@ -27,8 +27,16 @@ Implement owner approval and security permissions so agents can perform bounded 
 - D1 MFA challenge primitives create owner/attempt-bound challenges with a five-minute default expiry, bounded attempts, and one-time consumption. An orchestration method verifies RFC 6238 and consumes the replay counter before consuming the challenge.
 - D1 TOTP counter persistence uses a conditional update so an enabled owner can consume only a strictly newer counter.
 - AES-256-GCM TOTP secret envelope encryption exists with random IVs and owner-bound authenticated data. The secret vault is not yet wired to the D1 credential table or enrollment/login routes.
-- Migrations `0009_owner_totp_replay_protection.sql`, `0010_owner_credentials_mfa_challenges.sql`, and `0011_owner_login_rate_limits.sql` define the persistence schema but have not been applied.
+- Migrations `0009_owner_totp_replay_protection.sql`, `0010_owner_credentials_mfa_challenges.sql`, and `0011_owner_login_rate_limits.sql` have been applied to the isolated D1 database `riri6-staging-business-db` (ID `a562212b-0b2e-4dea-94df-1f6f6133007d`). A direct `sqlite_master` query confirmed `owner_totp_credentials`, `owner_credentials`, `owner_mfa_challenges`, and `owner_auth_attempt_limits`. No owner credential or MFA secret has been seeded.
 - `AUTONOMY_POLICY.md` documents safe internal work and protected actions.
+
+
+## Staging environment check (2026-12-23)
+
+- The isolated D1 database `riri6-staging-business-db` has the Step 6 tables from migrations 0009–0011; schema presence was verified with a read-only `sqlite_master` query after applying the DDL.
+- The currently observed deployed preview Worker is `riri6-api-preview` and exposes the D1 binding name `RIRI6_DB`. The repository's staging configuration instead defines Worker `riri-ai-business-os-6-staging` with binding `RIRI_DB`. Treat these as different configurations until an explicit staging deployment is performed and verified; do not silently change or repurpose the existing preview Worker.
+- No owner credential hash, TOTP secret, bootstrap secret, or encryption key has been provisioned. Login and MFA cannot be enabled until the secure enrollment/bootstrap design is implemented and the owner provisions the required secrets through Cloudflare's secret manager.
+- Applying migrations did not deploy or modify a Worker and did not touch production resources.
 
 ## Security gaps that block Step 6 acceptance
 
