@@ -24,7 +24,7 @@ Implement owner approval and security permissions so agents can perform bounded 
 
 ## Security gaps that block Step 6 acceptance
 
-1. **No integrated owner identity:** API Worker routes still use the development `OWNER_API_TOKEN` bearer guard. Owner-session verification is not wired into the request-authentication path.
+1. **Owner session integration is partial:** API Worker now accepts the `__Host-riri6_session` cookie and validates its persisted D1 session with MFA required. A legacy `OWNER_API_TOKEN` bearer fallback remains temporarily, and no Worker login/enrollment route issues or sets the secure cookie yet. Remove the fallback only after credential login and MFA are integrated and tested.
 2. **Hard-coded audit actor:** approval creation/decision records use the literal actor `owner-token`; this is not a server-verified owner identity.
 3. **No integrated credential login:** PBKDF2 and challenge repositories are backend primitives only. Worker login, enrollment, MFA verification, session issuance after MFA, and credential attempt throttling are not wired. Do not trust owner IDs or privilege flags supplied by browser requests. Authenticator-app TOTP is mandatory: RFC 6238, encrypted-at-rest secrets, expiring single-use challenges, attempt limits and replay prevention.
 4. **Approval is not yet execution-bound:** the approval endpoints record decisions, but there is no demonstrated dispatcher gate that consumes a valid, unexpired, exact-action approval immediately before executing a protected action.
