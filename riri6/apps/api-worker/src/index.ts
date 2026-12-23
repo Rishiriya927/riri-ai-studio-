@@ -670,6 +670,10 @@ export default {
 
       const approvalDecisionMatch = url.pathname.match(/^\/api\/approvals\/([a-f0-9-]{36})\/decision$/i);
       if (request.method === "POST" && approvalDecisionMatch) {
+        // Approval decisions are privileged: temporary bearer-token compatibility is not MFA.
+        if (principal.authMethod !== "session") {
+          return json({ ok: false, error: "A verified owner MFA session is required to decide approvals" }, 403, origin);
+        }
         const body = await readJson(request);
         const decision = body?.decision;
         if (decision !== "approved" && decision !== "rejected") {
