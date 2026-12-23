@@ -109,7 +109,7 @@ async function getAuthorizedPrincipal(request: Request, env: Env): Promise<Autho
 
   // Temporary development compatibility; legacy requests remain visibly attributed.
   const expected = env.OWNER_API_TOKEN ?? "";
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\\s+/i, "") ?? "";
+  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
   return expected && supplied && safeEqual(expected, supplied)
     ? { ownerId: "owner-token", authMethod: "legacy-token" }
     : null;
