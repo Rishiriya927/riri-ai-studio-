@@ -47,7 +47,10 @@ function constantTimeEqual(a: string, b: string): boolean {
 
 async function codeForCounter(secret: string, counter: number): Promise<string> {
   if (!Number.isSafeInteger(counter) || counter < 0) throw new Error("Invalid TOTP counter");
-  const key = await crypto.subtle.importKey("raw", decodeBase32(secret), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const secretBytes = decodeBase32(secret);
+  const keyMaterial = new Uint8Array(secretBytes.byteLength);
+  keyMaterial.set(secretBytes);
+  const key = await crypto.subtle.importKey("raw", keyMaterial.buffer, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
   const message = new Uint8Array(8);
   let remaining = counter;
   for (let i = 7; i >= 0; i--) {
