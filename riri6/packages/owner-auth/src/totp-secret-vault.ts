@@ -10,6 +10,12 @@ const KEY_BYTES = 32;
 const encoder = new TextEncoder();
 const BASE32_SECRET = /^[A-Z2-7]{16,128}$/;
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
 function encodeBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -38,9 +44,7 @@ export async function importTotpEncryptionKey(rawKey: Uint8Array): Promise<Crypt
   if (!(rawKey instanceof Uint8Array) || rawKey.byteLength !== KEY_BYTES) {
     throw new Error("TOTP encryption key must be exactly 32 bytes");
   }
-  const copy = new Uint8Array(KEY_BYTES);
-  copy.set(rawKey);
-  return crypto.subtle.importKey("raw", copy.buffer, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  return crypto.subtle.importKey("raw", toArrayBuffer(rawKey), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
 }
 
 export async function encryptTotpSecret(ownerId: string, secret: string, key: CryptoKey): Promise<string> {
@@ -52,9 +56,9 @@ export async function encryptTotpSecret(ownerId: string, secret: string, key: Cr
   const iv = new Uint8Array(IV_BYTES);
   crypto.getRandomValues(iv);
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: aad, tagLength: 128 },
+    { name: "AES-GCM", iv: toArrayBuffer(iv), additionalData: toArrayBuffer(aad), tagLength: 128 },
     key,
-    encoder.encode(secret),
+    toArrayBuffer(encoder.encode(secret)),
   );
   return VERSION + "." + encodeBase64Url(iv) + "." + encodeBase64Url(new Uint8Array(ciphertext));
 }
@@ -75,9 +79,9 @@ export async function decryptTotpSecret(ownerId: string, envelope: string, key: 
   let plaintext: ArrayBuffer;
   try {
     plaintext = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv, additionalData: aad, tagLength: 128 },
+      { name: "AES-GCM", iv: toArrayBuffer(iv), additionalData: toArrayBuffer(aad), tagLength: 128 },
       key,
-      ciphertext,
+      toArrayBuffer(ciphertext),
     );
   } catch {
     throw new Error("TOTP secret authentication failed");
