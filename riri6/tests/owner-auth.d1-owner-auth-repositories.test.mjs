@@ -100,3 +100,32 @@ test("persistent login throttle fails closed when D1 cannot record an attempt", 
  await assert.rejects(()=>limiter.allow("trusted-source-key"),/could not be recorded/);
  assert.equal(db.calls.length,1);
 });
+
+
+test("persistent login throttle uses an atomic rolling-window upsert", async()=>{
+ const calls=[];
+ const now=1_800_000_000_000;
+ const db={prepare(sql){
+  const call={sql};calls.push(call);
+  const stmt={bind(...values){call.values=values;return stmt;},async run(){return {success:true,meta:{changes:1}};},async first(){return {attempts:1,window_started_at:now};}};
+  return stmt;
+ }};
+ const limiter=new D1OwnerLoginRateLimiter(db);
+ assert.equal(await limiter.allow("edge-source",now),true);
+ assert.match(calls[0].sql,/ON CONFLICT\(source_key_hash\) DO UPDATE SET/);
+ assert.match(calls[0].sql,/attempts = CASE WHEN/);
+ assert.equal(calls[0].values[1],now);
+ assert.equal(calls[0].values[2],now);
+ assert.equal(calls[0].values[3],now-15*60*1000);
+ assert.equal(calls[0].values[4],now-15*60*1000);
+ assert.equal(calls[0].values[5],now);
+});
+
+test("persistent login throttle rejects invalid source keys without touching D1", async()=>{
+ const db=fakeDb(null);
+ const limiter=new D1OwnerLoginRateLimiter(db);
+ assert.equal(await limiter.allow(""),false);
+ assert.equal(await limiter.allow("x".repeat(257)),false);
+ assert.equal(await limiter.allow("valid",Number.NaN),false);
+ assert.equal(db.calls.length,0);
+});
