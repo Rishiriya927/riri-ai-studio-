@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import ts from "typescript";
 import { readFileSync } from "node:fs";
 
-const source = readFileSync(new URL("../packages/owner-auth/src/d1-owner-auth-repositories.ts", import.meta.url), "utf8");
+const totpSource = readFileSync(new URL("../packages/owner-auth/src/totp.ts", import.meta.url), "utf8");
+const totpJs = ts.transpileModule(totpSource, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
+const totpUrl = "data:text/javascript;base64," + Buffer.from(totpJs).toString("base64");
+const source = readFileSync(new URL("../packages/owner-auth/src/d1-owner-auth-repositories.ts", import.meta.url), "utf8").replace('from "./totp"', 'from "' + totpUrl + '"');
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(js).toString("base64");
 const { D1OwnerMfaChallengeRepository, hashOwnerCredential, D1OwnerCredentialVerifier } = await import(moduleUrl);
@@ -43,4 +46,22 @@ test("owner credential hashes use salted PBKDF2 and verifier returns only server
  const verifier=new D1OwnerCredentialVerifier(db);
  assert.deepEqual(await verifier.verify({credential},{attemptId:"a",sourceKey:"s"}),{ok:true,ownerId:"owner-verified"});
  assert.deepEqual(await verifier.verify({credential:"incorrect-password-123"},{attemptId:"b",sourceKey:"s"}),{ok:false});
+});
+
+
+test("TOTP challenge accepts a valid code once and rejects replay", async()=>{
+ const secret="JBSWY3DPEHPK3PXP";
+ const now=1_700_000_000_000;
+ const totpSource=readFileSync(new URL("../packages/owner-auth/src/totp.ts",import.meta.url),"utf8");
+ const totpJs=ts.transpileModule(totpSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+ const totpUrl="data:text/javascript;base64,"+Buffer.from(totpJs).toString("base64");
+ const {generateTotpCode}=await import(totpUrl);
+ const code=await generateTotpCode(secret,now);
+ const row={owner_id:"owner-1",attempt_id:"attempt-1",expires_at:now+60_000,attempts:0,consumed_at:null};
+ const db=fakeDb(row,1);
+ const repo=new D1OwnerMfaChallengeRepository(db,60_000,5);
+ const counterRepo={async consumeCounter(){return true}};
+ assert.equal(await repo.verifyTotpChallenge("owner-1","challenge-1","attempt-1",secret,code,counterRepo,now),true);
+ const replayCounterRepo={async consumeCounter(){return false}};
+ assert.equal(await repo.verifyTotpChallenge("owner-1","challenge-1","attempt-1",secret,code,replayCounterRepo,now),false);
 });
