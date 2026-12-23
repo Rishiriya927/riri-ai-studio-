@@ -18,7 +18,7 @@ test("TOTP secret round-trips through AES-256-GCM envelope encryption", async ()
   const key = await testKey();
   const secret = "JBSWY3DPEHPK3PXP";
   const envelope = await encryptTotpSecret("owner-1", secret, key);
-  assert.match(envelope, /^v1\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/);
+  assert.match(envelope, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
   assert.equal(envelope.includes(secret), false);
   assert.equal(await decryptTotpSecret("owner-1", envelope, key), secret);
 });
