@@ -1,4 +1,5 @@
 import type { D1DatabaseLike } from "../../finance-ledger/src/d1-repository";
+import { verifyTotp, type TotpCounterRepository } from "./totp";
 import type {
   AuthenticationAttemptContext,
   CredentialVerificationResult,
@@ -96,8 +97,31 @@ export class D1OwnerMfaChallengeRepository {
     return (result.meta?.changes ?? 0) === 1;
   }
 
-  async consumeSuccess(ownerId: string, challengeId: string, attemptId: string): Promise<boolean> {
-    const now = Date.now();
+  /** Verify RFC 6238, consume the replay counter, then atomically consume this challenge. */
+  async verifyTotpChallenge(
+    ownerId: string,
+    challengeId: string,
+    attemptId: string,
+    decryptedSecret: string,
+    suppliedCode: string,
+    counterRepository: TotpCounterRepository,
+    now = Date.now(),
+  ): Promise<boolean> {
+    if (!ownerId.trim() || !challengeId.trim() || !attemptId.trim() || !/^\\d{6}$/.test(suppliedCode)) return false;
+    const row = await this.db.prepare(
+      "SELECT owner_id, attempt_id, expires_at, attempts, consumed_at FROM owner_mfa_challenges WHERE id = ? LIMIT 1"
+    ).bind(challengeId).first<{owner_id:string;attempt_id:string;expires_at:number;attempts:number;consumed_at:number|null}>();
+    if (!row || row.owner_id !== ownerId || row.attempt_id !== attemptId || row.expires_at <= now ||
+        row.attempts >= this.maxAttempts || row.consumed_at !== null) return false;
+    const result = await verifyTotp(ownerId, decryptedSecret, suppliedCode, counterRepository, now);
+    if (!result.ok) {
+      await this.recordFailedAttempt(ownerId, challengeId, attemptId);
+      return false;
+    }
+    return this.consumeSuccess(ownerId, challengeId, attemptId, now);
+  }
+
+  private async consumeSuccess(ownerId: string, challengeId: string, attemptId: string, now = Date.now()): Promise<boolean> {
     const result = await this.db.prepare(
       "UPDATE owner_mfa_challenges SET consumed_at = ? WHERE id = ? AND owner_id = ? AND attempt_id = ? AND consumed_at IS NULL AND expires_at > ? AND attempts < ?"
     ).bind(now, challengeId, ownerId, attemptId, now, this.maxAttempts).run();
