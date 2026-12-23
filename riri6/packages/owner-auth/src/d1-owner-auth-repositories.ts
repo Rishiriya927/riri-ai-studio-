@@ -60,7 +60,7 @@ export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
     try { salt = fromBase64Url(parts[2]); expected = fromBase64Url(parts[3]); } catch { return { ok: false }; }
     if (salt.byteLength < 16 || salt.byteLength > 64 || expected.byteLength !== 32) return { ok: false };
     const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(input.credential), "PBKDF2", false, ["deriveBits"]);
-    const derived = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256));
+    const derived = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: ownedBuffer(salt), iterations }, material, 256));
     return constantTimeEqual(derived, expected) ? { ok: true, ownerId: row.owner_id } : { ok: false };
   }
 }
@@ -107,7 +107,7 @@ export class D1OwnerMfaChallengeRepository {
     counterRepository: TotpCounterRepository,
     now = Date.now(),
   ): Promise<boolean> {
-    if (!ownerId.trim() || !challengeId.trim() || !attemptId.trim() || !/^\\d{6}$/.test(suppliedCode)) return false;
+    if (!ownerId.trim() || !challengeId.trim() || !attemptId.trim() || !/^\d{6}$/.test(suppliedCode)) return false;
     const row = await this.db.prepare(
       "SELECT owner_id, attempt_id, expires_at, attempts, consumed_at FROM owner_mfa_challenges WHERE id = ? LIMIT 1"
     ).bind(challengeId).first<{owner_id:string;attempt_id:string;expires_at:number;attempts:number;consumed_at:number|null}>();
