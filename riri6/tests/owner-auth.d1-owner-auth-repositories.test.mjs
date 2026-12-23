@@ -9,7 +9,7 @@ const totpUrl = "data:text/javascript;base64," + Buffer.from(totpJs).toString("b
 const source = readFileSync(new URL("../packages/owner-auth/src/d1-owner-auth-repositories.ts", import.meta.url), "utf8").replace('from "./totp"', 'from "' + totpUrl + '"');
 const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(js).toString("base64");
-const { D1OwnerMfaChallengeRepository, hashOwnerCredential, D1OwnerCredentialVerifier } = await import(moduleUrl);
+const { D1OwnerMfaChallengeRepository, hashOwnerCredential, D1OwnerCredentialVerifier, D1OwnerLoginRateLimiter } = await import(moduleUrl);
 
 function fakeDb(firstRow, changes = 1, success = true, rateLimitAttempts = 1) {
  const calls=[];
@@ -82,4 +82,21 @@ test("TOTP challenge accepts a valid code once and rejects replay", async()=>{
  assert.equal(await repo.verifyTotpChallenge("owner-1","challenge-1","attempt-1",secret,code,counterRepo,now),true);
  const replayCounterRepo={async consumeCounter(){return false}};
  assert.equal(await repo.verifyTotpChallenge("owner-1","challenge-1","attempt-1",secret,code,replayCounterRepo,now),false);
+});
+
+
+test("persistent login throttle stores only a SHA-256 source digest", async()=>{
+ const db=fakeDb(null,1,true,1);
+ const limiter=new D1OwnerLoginRateLimiter(db);
+ assert.equal(await limiter.allow("trusted-source-key"),true);
+ assert.match(db.calls[0].values[0],/^[a-f0-9]{64}$/);
+ assert.notEqual(db.calls[0].values[0],"trusted-source-key");
+ assert.equal(db.calls[0].values[1] <= Date.now(),true);
+});
+
+test("persistent login throttle fails closed when D1 cannot record an attempt", async()=>{
+ const db=fakeDb(null,0,false);
+ const limiter=new D1OwnerLoginRateLimiter(db);
+ await assert.rejects(()=>limiter.allow("trusted-source-key"),/could not be recorded/);
+ assert.equal(db.calls.length,1);
 });
