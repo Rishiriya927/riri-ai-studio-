@@ -31,7 +31,7 @@ test("failed TOTP attempts are atomically bounded and challenge success is one-t
  const db=fakeDb(null,1);
  const repo=new D1OwnerMfaChallengeRepository(db,60_000,5);
  assert.equal(await repo.recordFailedAttempt("owner-1","challenge-1","attempt-1"),true);
- assert.match(db.calls[0].sql,/attempts = attempts \\+ 1/);
+ assert.match(db.calls[0].sql,/attempts = attempts \+ 1/);
  assert.equal(await repo.consumeSuccess("owner-1","challenge-1","attempt-1"),true);
  assert.match(db.calls[1].sql,/consumed_at = \\?/);
 });
@@ -40,7 +40,7 @@ test("failed TOTP attempts are atomically bounded and challenge success is one-t
 test("owner credential hashes use salted PBKDF2 and verifier returns only server-stored owner identity", async()=>{
  const credential="a-strong-test-password-123";
  const hash=await hashOwnerCredential(credential,310000);
- assert.match(hash,/^pbkdf2-sha256\\$310000\\$/);
+ assert.match(hash,/^pbkdf2-sha256\$310000\$/);
  const row={owner_id:"owner-verified",credential_hash:hash};
  const db=fakeDb(row);
  const verifier=new D1OwnerCredentialVerifier(db);
