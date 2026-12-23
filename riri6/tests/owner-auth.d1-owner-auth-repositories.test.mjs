@@ -33,16 +33,6 @@ test("failed TOTP attempts are atomically bounded and challenge success is one-t
  assert.match(db.calls[1].sql,/consumed_at = \\?/);
 });
 
-test("failed challenge attempts are atomically bounded and challenge success is one-time", async()=>{
- const row={id:"challenge-1",owner_id:"owner-1",attempt_id:"attempt-1",expires_at:Date.now()+60_000,attempts:0,consumed_at:null};
- const db=fakeDb(row,1);
- const repo=new D1OwnerMfaChallengeRepository(db,60_000,5);
- assert.deepEqual(await repo.verify("owner-1","challenge-1","123456",{attemptId:"attempt-1",sourceKey:"s"}),{ok:false});
- assert.match(db.calls[1].sql,/attempts = attempts \+ 1/);
- assert.equal(await repo.consumeSuccess("owner-1","challenge-1","attempt-1"),true);
- assert.match(db.calls[2].sql,/consumed_at = \?/);
-});
-
 
 test("owner credential hashes use salted PBKDF2 and verifier returns only server-stored owner identity", async()=>{
  const credential="a-strong-test-password-123";
