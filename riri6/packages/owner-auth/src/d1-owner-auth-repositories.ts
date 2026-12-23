@@ -1,0 +1,98 @@
+import type { D1DatabaseLike } from "../../finance-ledger/src/d1-repository";
+import type {
+  AuthenticationAttemptContext,
+  CredentialVerificationResult,
+  OwnerCredentialInput,
+  OwnerCredentialVerifier,
+  MfaChallenge,
+  MfaVerificationResult,
+  OwnerMfaVerifier,
+} from "./authentication-contracts";
+
+const PBKDF2_MIN_ITERATIONS = 310_000;
+const PBKDF2_MAX_ITERATIONS = 1_000_000;
+
+function constantTimeEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a[i] ^ b[i];
+  return mismatch === 0;
+}
+
+function fromBase64Url(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("Invalid credential hash encoding");
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, char => char.charCodeAt(0));
+}
+
+/** Verify PBKDF2-SHA256 credential hashes stored in D1; plaintext is never persisted. */
+export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
+  constructor(private readonly db: D1DatabaseLike) {}
+
+  async verify(input: OwnerCredentialInput, _context: AuthenticationAttemptContext): Promise<CredentialVerificationResult> {
+    if (!input || typeof input.credential !== "string" || input.credential.length < 12 || input.credential.length > 1024) return { ok: false };
+    const row = await this.db.prepare(
+      "SELECT owner_id, credential_hash FROM owner_credentials WHERE enabled = 1 LIMIT 1"
+    ).first<{ owner_id: string; credential_hash: string }>();
+    if (!row || typeof row.owner_id !== "string" || !row.owner_id.trim()) return { ok: false };
+    const parts = row.credential_hash.split("$");
+    if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return { ok: false };
+    const iterations = Number(parts[1]);
+    if (!Number.isSafeInteger(iterations) || iterations < PBKDF2_MIN_ITERATIONS || iterations > PBKDF2_MAX_ITERATIONS) return { ok: false };
+    let salt: Uint8Array, expected: Uint8Array;
+    try { salt = fromBase64Url(parts[2]); expected = fromBase64Url(parts[3]); } catch { return { ok: false }; }
+    if (salt.byteLength < 16 || salt.byteLength > 64 || expected.byteLength !== 32) return { ok: false };
+    const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(input.credential), "PBKDF2", false, ["deriveBits"]);
+    const derived = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256));
+    return constantTimeEqual(derived, expected) ? { ok: true, ownerId: row.owner_id } : { ok: false };
+  }
+}
+
+/**
+ * D1-backed short-lived, attempt-limited, one-use MFA challenges.
+ * Caller must verify TOTP and consume its replay counter before consumeSuccess.
+ */
+export class D1OwnerMfaChallengeRepository implements OwnerMfaVerifier {
+  constructor(private readonly db: D1DatabaseLike, private readonly ttlMs = 5 * 60 * 1000, private readonly maxAttempts = 5) {
+    if (!Number.isSafeInteger(ttlMs) || ttlMs < 30_000 || ttlMs > 10 * 60 * 1000) throw new Error("Invalid MFA challenge lifetime");
+    if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw new Error("Invalid MFA attempt limit");
+  }
+
+  async begin(ownerId: string, context: AuthenticationAttemptContext): Promise<MfaChallenge> {
+    if (!ownerId.trim() || !context.attemptId.trim()) throw new Error("Owner and attempt identifiers are required");
+    const now = Date.now();
+    const challenge: MfaChallenge = { id: crypto.randomUUID(), ownerId: ownerId.trim(), attemptId: context.attemptId, expiresAt: now + this.ttlMs };
+    const result = await this.db.prepare(
+      "INSERT INTO owner_mfa_challenges (id, owner_id, attempt_id, created_at, expires_at, attempts, consumed_at) VALUES (?, ?, ?, ?, ?, 0, NULL)"
+    ).bind(challenge.id, challenge.ownerId, challenge.attemptId, now, challenge.expiresAt).run();
+    if (!result.success || (result.meta?.changes ?? 0) !== 1) throw new Error("MFA challenge could not be created");
+    return challenge;
+  }
+
+  async verify(ownerId: string, challengeId: string, response: string, context: AuthenticationAttemptContext): Promise<MfaVerificationResult> {
+    if (!ownerId.trim() || !challengeId.trim() || !/^\d{6}$/.test(response) || !context.attemptId.trim()) return { ok: false };
+    const now = Date.now();
+    const row = await this.db.prepare(
+      "SELECT id, owner_id, attempt_id, expires_at, attempts, consumed_at FROM owner_mfa_challenges WHERE id = ? LIMIT 1"
+    ).bind(challengeId).first<{id:string;owner_id:string;attempt_id:string;expires_at:number;attempts:number;consumed_at:number|null}>();
+    if (!row || row.owner_id !== ownerId || row.attempt_id !== context.attemptId || row.expires_at <= now ||
+        row.attempts >= this.maxAttempts || row.consumed_at !== null) return { ok: false };
+    // The caller performs cryptographic TOTP verification. This method records a failed attempt only;
+    // success is committed separately by consumeSuccess after TOTP and replay-counter verification.
+    const failed = await this.db.prepare(
+      "UPDATE owner_mfa_challenges SET attempts = attempts + 1 WHERE id = ? AND owner_id = ? AND attempt_id = ? AND consumed_at IS NULL AND expires_at > ? AND attempts < ?"
+    ).bind(challengeId, ownerId, context.attemptId, now, this.maxAttempts).run();
+    if (!failed.success || (failed.meta?.changes ?? 0) !== 1) return { ok: false };
+    return { ok: false };
+  }
+
+  async consumeSuccess(ownerId: string, challengeId: string, attemptId: string): Promise<boolean> {
+    const now = Date.now();
+    const result = await this.db.prepare(
+      "UPDATE owner_mfa_challenges SET consumed_at = ? WHERE id = ? AND owner_id = ? AND attempt_id = ? AND consumed_at IS NULL AND expires_at > ? AND attempts < ?"
+    ).bind(now, challengeId, ownerId, attemptId, now, this.maxAttempts).run();
+    if (!result.success) throw new Error("MFA challenge consumption failed");
+    return (result.meta?.changes ?? 0) === 1;
+  }
+}
