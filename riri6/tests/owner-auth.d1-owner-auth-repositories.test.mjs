@@ -13,7 +13,15 @@ const { D1OwnerMfaChallengeRepository, hashOwnerCredential, D1OwnerCredentialVer
 
 function fakeDb(firstRow, changes = 1, success = true) {
  const calls=[];
- return {calls,prepare(sql){calls.push({sql});return {bind(...values){calls[calls.length-1].values=values;return {async first(){return firstRow},async run(){return {success,meta:{changes}}}}}}}};
+ return {calls,prepare(sql){
+  const call={sql}; calls.push(call);
+  const statement={
+   bind(...values){call.values=values;return statement;},
+   async first(){return firstRow;},
+   async run(){return {success,meta:{changes}};}
+  };
+  return statement;
+ }};
 }
 
 test("MFA challenges are bound to owner and login attempt and have short expiry", async()=>{
