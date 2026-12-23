@@ -15,13 +15,18 @@ Implement owner approval and security permissions so agents can perform bounded 
 - `POST /api/approvals`, `GET /api/approvals`, and `POST /api/approvals/:id/decision` exist in the API Worker.
 - Approval requests and decisions are written to `audit_logs`; decisions use a conditional update from pending to a terminal state.
 - Owner session primitives exist: token digesting, D1 session lookup/revocation, and session issuance. Session issuance creates an unverified-MFA session and is only a primitive.
+- PBKDF2-SHA256 owner credential hash generation and D1 verification primitives exist (minimum 310,000 iterations); credential lockout/rate limiting and API integration are not yet implemented.
+- D1 MFA challenge primitives create owner/attempt-bound challenges with a five-minute default expiry, bounded attempts, and one-time consumption. An orchestration method verifies RFC 6238 and consumes the replay counter before consuming the challenge.
+- D1 TOTP counter persistence uses a conditional update so an enabled owner can consume only a strictly newer counter.
+- AES-256-GCM TOTP secret envelope encryption exists with random IVs and owner-bound authenticated data. The secret vault is not yet wired to the D1 credential table or enrollment/login routes.
+- Migrations `0009_owner_totp_replay_protection.sql` and `0010_owner_credentials_mfa_challenges.sql` define the persistence schema but have not been applied.
 - `AUTONOMY_POLICY.md` documents safe internal work and protected actions.
 
 ## Security gaps that block Step 6 acceptance
 
 1. **No integrated owner identity:** API Worker routes still use the development `OWNER_API_TOKEN` bearer guard. Owner-session verification is not wired into the request-authentication path.
 2. **Hard-coded audit actor:** approval creation/decision records use the literal actor `owner-token`; this is not a server-verified owner identity.
-3. **No complete credential login:** credential verifier interfaces are contracts only. Do not trust owner IDs or privilege flags supplied by browser requests. Authenticator-app TOTP is mandatory for this implementation: RFC 6238, encrypted-at-rest secrets, expiring single-use challenges, attempt limits and replay prevention.
+3. **No integrated credential login:** PBKDF2 and challenge repositories are backend primitives only. Worker login, enrollment, MFA verification, session issuance after MFA, and credential attempt throttling are not wired. Do not trust owner IDs or privilege flags supplied by browser requests. Authenticator-app TOTP is mandatory: RFC 6238, encrypted-at-rest secrets, expiring single-use challenges, attempt limits and replay prevention.
 4. **Approval is not yet execution-bound:** the approval endpoints record decisions, but there is no demonstrated dispatcher gate that consumes a valid, unexpired, exact-action approval immediately before executing a protected action.
 5. **No complete granular role/permission enforcement:** defer full owner/admin/agent/read-only role administration. The MVP still requires deny-by-default checks on critical owner APIs and must not grant agents owner privileges.
 6. **Sensitive routes still need a route-by-route authorization audit:** verify that audit logs, media, client/channel data, provider operations, task endpoints, and approval routes all require the correct authenticated principal and permission.
