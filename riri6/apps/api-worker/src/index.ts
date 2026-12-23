@@ -175,7 +175,6 @@ export default {
       if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
       return new Response(null, { status: 204, headers: origin ? {
         "access-control-allow-origin": origin,
-        "access-control-allow-headers": "authorization, content-type",
         "access-control-allow-methods": "GET, POST, OPTIONS",
         "access-control-allow-headers": "authorization, content-type, x-csrf-token",
         "access-control-allow-credentials": "true",
