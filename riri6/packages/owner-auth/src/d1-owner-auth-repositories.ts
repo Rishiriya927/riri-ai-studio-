@@ -59,17 +59,18 @@ export class D1OwnerLoginRateLimiter {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sourceKey));
     const sourceHash = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join("");
     const windowStart = now - LOGIN_WINDOW_MS;
-    const written = await this.db.prepare(
+    // RETURNING keeps the decision tied to this exact atomic UPSERT. A separate
+    // SELECT can observe another concurrent request's increment and misclassify
+    // the current attempt at the threshold.
+    const row = await this.db.prepare(
       "INSERT INTO owner_auth_attempt_limits (source_key_hash, window_started_at, attempts, updated_at) VALUES (?, ?, 1, ?) " +
       "ON CONFLICT(source_key_hash) DO UPDATE SET " +
       "attempts = CASE WHEN owner_auth_attempt_limits.window_started_at <= ? THEN 1 ELSE owner_auth_attempt_limits.attempts + 1 END, " +
       "window_started_at = CASE WHEN owner_auth_attempt_limits.window_started_at <= ? THEN ? ELSE owner_auth_attempt_limits.window_started_at END, " +
-      "updated_at = excluded.updated_at"
-    ).bind(sourceHash, now, now, windowStart, windowStart, now).run();
-    if (!written.success) throw new Error("Owner login rate limit could not be recorded");
-    const row = await this.db.prepare(
-      "SELECT attempts, window_started_at FROM owner_auth_attempt_limits WHERE source_key_hash = ? LIMIT 1"
-    ).bind(sourceHash).first<{ attempts: number; window_started_at: number }>();
+      "updated_at = excluded.updated_at " +
+      "RETURNING attempts, window_started_at"
+    ).bind(sourceHash, now, now, windowStart, windowStart, now)
+      .first<{ attempts: number; window_started_at: number }>();
     if (!row || !Number.isSafeInteger(row.attempts) || !Number.isSafeInteger(row.window_started_at)) {
       throw new Error("Owner login rate limit state is invalid");
     }
