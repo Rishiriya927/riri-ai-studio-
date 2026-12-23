@@ -4,6 +4,14 @@ Date: 2026-12-23
 Branch: riri-6.0-development
 Status: IN PROGRESS — owner authentication, TOTP MFA, route authorization and execution-bound approvals are mandatory. Full granular role administration may remain deferred.
 
+## Latest automated verification
+
+- GitHub Actions run #425 for commit `baa3603747ab640282e6432b84e5015b90dcc667` completed successfully.
+- The workflow's typecheck, validation, and automated test step passed.
+- The staging Worker bundle dry-run passed.
+- The staging deployment step was skipped (manual dispatch only); no staging or production deployment occurred.
+- This CI result validates the current automated suite and build only. It does not satisfy the isolated staging end-to-end authentication or approval-enforcement acceptance criteria below.
+
 ## Roadmap objective
 
 Implement owner approval and security permissions so agents can perform bounded internal work autonomously but cannot perform protected actions without an authenticated, action-scoped owner decision.
