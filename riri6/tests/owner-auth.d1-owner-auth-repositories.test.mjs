@@ -17,7 +17,7 @@ function fakeDb(firstRow, changes = 1, success = true, rateLimitAttempts = 1) {
   const call={sql}; calls.push(call);
   const statement={
    bind(...values){call.values=values;return statement;},
-   async first(){return sql.includes("owner_auth_attempt_limits") ? { attempts: rateLimitAttempts, window_started_at: Date.now() } : firstRow;},
+   async first(){if (sql.includes("owner_auth_attempt_limits") && !success) throw new Error("D1 write failed"); return sql.includes("owner_auth_attempt_limits") ? { attempts: rateLimitAttempts, window_started_at: Date.now() } : firstRow;},
    async run(){return {success,meta:{changes}};}
   };
   return statement;
@@ -97,7 +97,7 @@ test("persistent login throttle stores only a SHA-256 source digest", async()=>{
 test("persistent login throttle fails closed when D1 cannot record an attempt", async()=>{
  const db=fakeDb(null,0,false);
  const limiter=new D1OwnerLoginRateLimiter(db);
- await assert.rejects(()=>limiter.allow("trusted-source-key"),/could not be recorded/);
+ await assert.rejects(()=>limiter.allow("trusted-source-key"),/D1 write failed/);
  assert.equal(db.calls.length,1);
 });
 
