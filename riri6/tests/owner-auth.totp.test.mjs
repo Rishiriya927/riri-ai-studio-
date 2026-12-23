@@ -36,3 +36,10 @@ test("TOTP rejects malformed codes, invalid owners and codes outside the accepte
   assert.equal((await verifyTotp("owner-1", secret, "12x456", repository, 1_700_000_000_000)).ok, false);
   assert.equal((await verifyTotp("owner-1", secret, "000000", repository, 1_700_000_000_000)).ok, false);
 });
+
+test("TOTP implementation matches the RFC 6238 SHA-1 six-digit vector", async () => {
+  // RFC 6238 Appendix B uses this secret for SHA-1; the six-digit
+  // truncation at T=59 is 287082 (the RFC's eight-digit value is 94287082).
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+  assert.equal(await generateTotpCode(secret, 59_000), "287082");
+});
