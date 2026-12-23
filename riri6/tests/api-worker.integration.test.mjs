@@ -191,6 +191,21 @@ test("API blocks unapproved browser origins and allows configured origin", async
   assert.equal(allowed.headers.get("access-control-allow-origin"), "https://hq.example.test");
 });
 
+test("cookie session requests require CSRF and never fall back to bearer token", async () => {
+  const { call, auth } = setup();
+  const response = await call("/api/projects", {
+    method: "POST",
+    headers: {
+      ...auth,
+      origin: "https://hq.example.test",
+      cookie: "__Host-riri_owner_session=" + "a".repeat(64),
+      "content-type": "application/json"
+    },
+    body: JSON.stringify({ name: "CSRF must block this" })
+  });
+  assert.equal(response.status, 401);
+});
+
 test("JSON API endpoints reject missing or non-JSON content types", async () => {
   const { call, auth, db } = setup();
   const missing = await call("/api/projects", { method: "POST", headers: auth, body: JSON.stringify({ name: "No content type" }) });
