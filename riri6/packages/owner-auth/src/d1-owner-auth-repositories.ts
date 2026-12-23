@@ -1,12 +1,9 @@
 import type { D1DatabaseLike } from "../../finance-ledger/src/d1-repository";
 import type {
-  AuthenticationAttemptContext,
   CredentialVerificationResult,
   OwnerCredentialInput,
   OwnerCredentialVerifier,
   MfaChallenge,
-  MfaVerificationResult,
-  OwnerMfaVerifier,
 } from "./authentication-contracts";
 
 const PBKDF2_MIN_ITERATIONS = 310_000;
@@ -27,6 +24,17 @@ function fromBase64Url(value: string): Uint8Array {
 }
 
 /** Verify PBKDF2-SHA256 credential hashes stored in D1; plaintext is never persisted. */
+export async function hashOwnerCredential(credential: string, iterations = PBKDF2_MIN_ITERATIONS): Promise<string> {
+  if (typeof credential !== "string" || credential.length < 12 || credential.length > 1024) throw new Error("Owner credential must be 12-1024 characters");
+  if (!Number.isSafeInteger(iterations) || iterations < PBKDF2_MIN_ITERATIONS || iterations > PBKDF2_MAX_ITERATIONS) throw new Error("Invalid PBKDF2 iteration count");
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const material = await crypto.subtle.importKey("raw", new TextEncoder().encode(credential), "PBKDF2", false, ["deriveBits"]);
+  const derived = new Uint8Array(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, material, 256));
+  const encode = (bytes: Uint8Array) => { let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", ""); };
+  return "pbkdf2-sha256$" + iterations + "$" + encode(salt) + "$" + encode(derived);
+}
+
 export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
   constructor(private readonly db: D1DatabaseLike) {}
 
@@ -53,7 +61,7 @@ export class D1OwnerCredentialVerifier implements OwnerCredentialVerifier {
  * D1-backed short-lived, attempt-limited, one-use MFA challenges.
  * Caller must verify TOTP and consume its replay counter before consumeSuccess.
  */
-export class D1OwnerMfaChallengeRepository implements OwnerMfaVerifier {
+export class D1OwnerMfaChallengeRepository {
   constructor(private readonly db: D1DatabaseLike, private readonly ttlMs = 5 * 60 * 1000, private readonly maxAttempts = 5) {
     if (!Number.isSafeInteger(ttlMs) || ttlMs < 30_000 || ttlMs > 10 * 60 * 1000) throw new Error("Invalid MFA challenge lifetime");
     if (!Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 10) throw new Error("Invalid MFA attempt limit");
@@ -70,21 +78,15 @@ export class D1OwnerMfaChallengeRepository implements OwnerMfaVerifier {
     return challenge;
   }
 
-  async verify(ownerId: string, challengeId: string, response: string, context: AuthenticationAttemptContext): Promise<MfaVerificationResult> {
-    if (!ownerId.trim() || !challengeId.trim() || !/^\d{6}$/.test(response) || !context.attemptId.trim()) return { ok: false };
+  /** Record a failed TOTP attempt. Call only after cryptographic TOTP verification failed. */
+  async recordFailedAttempt(ownerId: string, challengeId: string, attemptId: string): Promise<boolean> {
+    if (!ownerId.trim() || !challengeId.trim() || !attemptId.trim()) return false;
     const now = Date.now();
-    const row = await this.db.prepare(
-      "SELECT id, owner_id, attempt_id, expires_at, attempts, consumed_at FROM owner_mfa_challenges WHERE id = ? LIMIT 1"
-    ).bind(challengeId).first<{id:string;owner_id:string;attempt_id:string;expires_at:number;attempts:number;consumed_at:number|null}>();
-    if (!row || row.owner_id !== ownerId || row.attempt_id !== context.attemptId || row.expires_at <= now ||
-        row.attempts >= this.maxAttempts || row.consumed_at !== null) return { ok: false };
-    // The caller performs cryptographic TOTP verification. This method records a failed attempt only;
-    // success is committed separately by consumeSuccess after TOTP and replay-counter verification.
-    const failed = await this.db.prepare(
+    const result = await this.db.prepare(
       "UPDATE owner_mfa_challenges SET attempts = attempts + 1 WHERE id = ? AND owner_id = ? AND attempt_id = ? AND consumed_at IS NULL AND expires_at > ? AND attempts < ?"
-    ).bind(challengeId, ownerId, context.attemptId, now, this.maxAttempts).run();
-    if (!failed.success || (failed.meta?.changes ?? 0) !== 1) return { ok: false };
-    return { ok: false };
+    ).bind(challengeId, ownerId, attemptId, now, this.maxAttempts).run();
+    if (!result.success) throw new Error("MFA challenge attempt update failed");
+    return (result.meta?.changes ?? 0) === 1;
   }
 
   async consumeSuccess(ownerId: string, challengeId: string, attemptId: string): Promise<boolean> {
