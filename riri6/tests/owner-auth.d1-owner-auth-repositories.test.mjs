@@ -17,7 +17,7 @@ function fakeDb(firstRow, changes = 1, success = true, rateLimitAttempts = 1) {
   const call={sql}; calls.push(call);
   const statement={
    bind(...values){call.values=values;return statement;},
-   async first(){return sql.includes("SELECT attempts, window_started_at") ? { attempts: rateLimitAttempts, window_started_at: Date.now() } : firstRow;},
+   async first(){return sql.includes("owner_auth_attempt_limits") ? { attempts: rateLimitAttempts, window_started_at: Date.now() } : firstRow;},
    async run(){return {success,meta:{changes}};}
   };
   return statement;
