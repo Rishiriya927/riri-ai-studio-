@@ -288,7 +288,7 @@ test("project creation is persisted and appears in list and summary", async () =
 });
 
 test("approval can be requested and decided only once", async () => {
-  const { call, auth } = setup();
+  const { call, auth, db } = setup();
   const requested = await call("/api/approvals", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ actionKind: "publish", reason: "Owner review before publishing" })
