@@ -11,13 +11,13 @@ const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarg
 const moduleUrl = "data:text/javascript;base64," + Buffer.from(js).toString("base64");
 const { D1OwnerMfaChallengeRepository, hashOwnerCredential, D1OwnerCredentialVerifier } = await import(moduleUrl);
 
-function fakeDb(firstRow, changes = 1, success = true) {
+function fakeDb(firstRow, changes = 1, success = true, rateLimitAttempts = 1) {
  const calls=[];
  return {calls,prepare(sql){
   const call={sql}; calls.push(call);
   const statement={
    bind(...values){call.values=values;return statement;},
-   async first(){return firstRow;},
+   async first(){return sql.includes("SELECT attempts, window_started_at") ? { attempts: rateLimitAttempts, window_started_at: Date.now() } : firstRow;},
    async run(){return {success,meta:{changes}};}
   };
   return statement;
@@ -54,6 +54,16 @@ test("owner credential hashes use salted PBKDF2 and verifier returns only server
  const verifier=new D1OwnerCredentialVerifier(db);
  assert.deepEqual(await verifier.verify({credential},{attemptId:"a",sourceKey:"s"}),{ok:true,ownerId:"owner-verified"});
  assert.deepEqual(await verifier.verify({credential:"incorrect-password-123"},{attemptId:"b",sourceKey:"s"}),{ok:false});
+});
+
+test("owner credential verifier fails closed after the persistent source attempt limit", async()=>{
+ const credential="a-strong-test-password-123";
+ const hash=await hashOwnerCredential(credential,310000);
+ const db=fakeDb({owner_id:"owner-verified",credential_hash:hash},1,true,11);
+ const verifier=new D1OwnerCredentialVerifier(db);
+ assert.deepEqual(await verifier.verify({credential},{attemptId:"c",sourceKey:"source-over-limit"}),{ok:false});
+ assert.equal(db.calls.some(call=>call.sql.includes("SELECT owner_id, credential_hash")),false);
+ assert.equal(db.calls[0].sql.includes("owner_auth_attempt_limits"),true);
 });
 
 
