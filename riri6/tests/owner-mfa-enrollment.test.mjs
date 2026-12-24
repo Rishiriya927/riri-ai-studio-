@@ -156,3 +156,18 @@ test("MFA enrollment rejects replay, wrong source, wrong challenge and invalid c
   }, { sourceKey: "edge-ip-hash-input" }, dependencies);
   assert.equal(replay, false);
 });
+
+
+test("MFA enrollment passes owner credentials byte-for-byte without trimming", async () => {
+  const { dependencies } = setup();
+  let received;
+  dependencies.credentials.verify = async input => {
+    received = input.credential;
+    return { ok: true, ownerId: "owner-1" };
+  };
+  const credential = "  leading-and-trailing-space  ";
+  await enrollment.beginOwnerMfaEnrollment(
+    { credential }, { sourceKey: "edge-ip-hash-input" }, dependencies
+  );
+  assert.equal(received, credential);
+});
