@@ -726,7 +726,9 @@ export default {
           );
           const assetId = crypto.randomUUID();
           const objectKey = "generated-audio/" + new Date().toISOString().slice(0, 10) + "/" + assetId + ".mp3";
-          const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", audio))).map(value => value.toString(16).padStart(2, "0")).join("");
+          const checksumInput = new Uint8Array(audio.byteLength);
+          checksumInput.set(audio);
+          const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", checksumInput.buffer))).map(value => value.toString(16).padStart(2, "0")).join("");
           await env.RIRI_MEDIA!.put(objectKey, audio, {
             httpMetadata: { contentType: "audio/mpeg" },
             customMetadata: { uploadedBy: principal.ownerId, assetId, checksumSha256: checksum, provider: "elevenlabs" }
