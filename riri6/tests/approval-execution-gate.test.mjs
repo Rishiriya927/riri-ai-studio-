@@ -78,7 +78,7 @@ test("records success or failure outcomes under the verified executor identity",
   await policy.recordApprovalExecutionOutcome(db, {
     approvalId: "approval-1", executorId: "owner-1", outcome: "succeeded", detail: "provider accepted"
   });
-  assert.match(db.calls[0].sql, /approval\.execution_/);
+  assert.equal(db.calls[0].values[2], "approval.execution_succeeded");
   assert.equal(db.calls[0].values[1], "owner-1");
   assert.equal(db.calls[0].values[3], "approval-1");
 });
