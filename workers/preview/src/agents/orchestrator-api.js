@@ -22,7 +22,7 @@ function allowedOrigin(request, env) {
 
 async function ownerFromRequest(request, env) {
   const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
-  if (!session || session.owner_id !== env.OWNER_ID) return null;
+  if (!session || session.owner_id !== env.OWNER_ID || session.mfa_verified !== 1) return null;
   return session.owner_id;
 }
 

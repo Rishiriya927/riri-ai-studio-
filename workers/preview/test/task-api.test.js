@@ -5,7 +5,7 @@ import { handleAgentTaskApi } from "../src/agents/task-api.js";
 const ORIGIN = "https://rishiriya927.github.io";
 const COOKIE = "__Host-riri6_session=" + "A".repeat(43);
 
-function makeDb({ authenticated = true, agentEnabled = 1, projectAllowed = true, taskVisible = true, auditVisible = true, fail = false } = {}) {
+function makeDb({ authenticated = true, mfaVerified = 1, agentEnabled = 1, projectAllowed = true, taskVisible = true, auditVisible = true, fail = false } = {}) {
   const calls = [];
   const db = {
     calls,
@@ -17,7 +17,7 @@ function makeDb({ authenticated = true, agentEnabled = 1, projectAllowed = true,
         async first() {
           if (fail) throw new Error("db unavailable");
           if (sql.includes("FROM owner_sessions")) {
-            return authenticated ? { owner_id: "owner-1", expires_at: "2099-01-01T00:00:00.000Z", mfa_verified: 0 } : null;
+            return authenticated ? { owner_id: "owner-1", expires_at: "2099-01-01T00:00:00.000Z", mfa_verified: mfaVerified } : null;
           }
           if (sql.includes("FROM agent_registry")) return { id: params[0], enabled: agentEnabled };
           if (sql.includes("FROM project_owners")) return projectAllowed ? { allowed: 1 } : null;
@@ -77,6 +77,13 @@ const validTask = {
   input: { changedFiles: ["workers/preview/src/index.js"] },
   idempotencyKey: "qa-api-test-001"
 };
+
+test("rejects sessions without verified MFA before queue access", async () => {
+  const env = envFor({ mfaVerified: 0 });
+  const response = await handleAgentTaskApi(request("/api/agents/tasks", { method: "POST", body: validTask }), env);
+  assert.equal(response.status, 401);
+  assert.equal(env.RIRI6_DB.calls.some(call => call.batch), false);
+});
 
 test("rejects unauthenticated task requests before queue access", async () => {
   const env = envFor({ authenticated: false });

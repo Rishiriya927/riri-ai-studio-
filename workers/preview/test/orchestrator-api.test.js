@@ -18,14 +18,14 @@ function request({ origin = "https://app.example.test", cookie = "", body = { pl
   });
 }
 
-function envWithSession() {
+function envWithSession({ mfaVerified = 1 } = {}) {
   const db = {
     prepare(sql) {
       return {
         bind() {
           return {
             first: async () => sql.includes("owner_sessions")
-              ? { owner_id: "owner-1" }
+              ? { owner_id: "owner-1", mfa_verified: mfaVerified }
               : sql.includes("agent_registry") ? { id: "developer", enabled: 1 } : null
           };
         }
@@ -40,6 +40,12 @@ test("rejects untrusted origins before authentication or queue writes", async ()
   const response = await handleOrchestratorApi(request({ origin: "https://attacker.example" }), envWithSession());
   assert.equal(response.status, 403);
   assert.equal((await response.json()).error, "origin_not_allowed");
+});
+
+test("rejects an owner session without verified MFA", async () => {
+  const response = await handleOrchestratorApi(request({ cookie: "__Host-riri6_session=" + "A".repeat(43) }), envWithSession({ mfaVerified: 0 }));
+  assert.equal(response.status, 401);
+  assert.equal((await response.json()).error, "authentication_required");
 });
 
 test("requires a valid owner session", async () => {
