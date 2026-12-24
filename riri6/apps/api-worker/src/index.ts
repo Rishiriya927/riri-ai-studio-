@@ -272,7 +272,7 @@ export default {
       const sourceKey = ownerLoginSourceKey(request);
       if (!sourceKey) return json({ ok: false, error: "Request source is unavailable" }, 400);
       const body = await readJson(request);
-      const credential = textField(body?.credential, 1024);
+      const credential = typeof body?.credential === "string" && body.credential.length >= 12 && body.credential.length <= 1024 ? body.credential : null;
       const attemptId = textField(body?.attemptId, 64);
       const challengeId = textField(body?.challengeId, 64);
       const code = textField(body?.code, 6);
