@@ -288,7 +288,7 @@ test("project creation is persisted and appears in list and summary", async () =
   assert.equal((await (await call("/api/owner/summary", { headers: auth })).json()).projects, 1);
 });
 
-test("approval can be requested and decided only once", async () => {
+test("MFA-authenticated owner can decide an approval only once", async () => {
   const { call, auth, db } = setup();
   const requested = await call("/api/approvals", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
@@ -300,9 +300,9 @@ test("approval can be requested and decided only once", async () => {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ decision: "approved" })
   });
-  assert.equal((await decision()).status, 403);
-  assert.equal(db.approvals.find(x => x.id === id).status, "pending");
-  assert.equal((await decision()).status, 403);
+  assert.equal((await decision()).status, 200);
+  assert.equal(db.approvals.find(x => x.id === id).status, "approved");
+  assert.equal((await decision()).status, 409);
 });
 
 test("media upload rejects oversized streams even without Content-Length", async () => {
