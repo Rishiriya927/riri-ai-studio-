@@ -342,6 +342,25 @@ test("MFA-authenticated owner can decide an approval only once", async () => {
   assert.equal((await decision()).status, 409);
 });
 
+test("expired approval cannot be approved and creates no decision audit", async () => {
+  const { call, auth, db } = setup();
+  const requested = await call("/api/approvals", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ actionKind: "publish", reason: "Expired approval check", targetId: "channel-expired" })
+  });
+  assert.equal(requested.status, 201);
+  const id = (await requested.json()).approval.id;
+  db.approvals.find(row => row.id === id).expires_at = new Date(Date.now() - 1000).toISOString();
+
+  const response = await call("/api/approvals/" + id + "/decision", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ decision: "approved" })
+  });
+  assert.equal(response.status, 409);
+  assert.equal(db.approvals.find(row => row.id === id).status, "pending");
+  assert.equal(db.auditLogs.some(row => row.target_id === id && row.action === "approval.approved"), false);
+});
+
 test("approval decision rolls back when its audit record cannot be written", async () => {
   const { call, auth, db } = setup();
   const requested = await call("/api/approvals", {
