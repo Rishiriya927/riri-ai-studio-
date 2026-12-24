@@ -82,7 +82,8 @@ test("fails closed when no matching approved row is returned", async () => {
   const db = fakeDb({ row: null });
   const result = await policy.consumeApprovalForExecution(db, request);
   assert.equal(result.consumed, false);
-  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls.length, 2);
+  assert.match(db.calls[1].sql, /WHERE changes\\(\\) = 1/);
 });
 
 test("rejects malformed requests before database access", async () => {
@@ -178,7 +179,8 @@ test("target, fingerprint, expiry, replay and budget are all part of the single-
   for (const predicate of ["status = 'approved'", "action_kind = ?4", "target_id = ?5",
     "request_fingerprint = ?6", "expires_at > ?7", "consumed_at IS NULL",
     "budget_currency = ?9", "?8 <= budget_limit_minor"]) assert.ok(sql.includes(predicate), predicate);
-  assert.equal(db.calls.length, 1, "no execution audit is written for a rejected consume");
+  assert.equal(db.calls.length, 2, "the audit statement is in the batch but SQL changes() guard prevents insertion");
+  assert.match(db.calls[1].sql, /WHERE changes\\(\\) = 1/);
 });
 
 test("execution helper does not call the protected executor when atomic audit fails", async () => {
