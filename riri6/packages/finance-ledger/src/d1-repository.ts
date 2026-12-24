@@ -6,9 +6,11 @@ export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   run<T = unknown>(): Promise<D1RunResult & { results?: T[] }>;
   first<T = unknown>(): Promise<T | null>;
+  all<T = unknown>(): Promise<D1RunResult & { results?: T[] }>;
 }
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatement;
+  batch(statements: D1PreparedStatement[]): Promise<D1RunResult[]>;
 }
 export interface CreditDebitInput {
   id: string;
