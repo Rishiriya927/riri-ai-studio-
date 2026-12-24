@@ -116,7 +116,8 @@ test("rejects an owner session without verified MFA", async () => {
   assert.equal(response.status, 401);
 });
 
-\ntest("queues a validated task and returns its status only to its submitting owner", async () => {
+
+test("queues a validated task and returns its status only to its submitting owner", async () => {
   const { env, db, cookie } = await setup();
   const created = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body: taskBody, cookie }), env);
   assert.equal(created.status, 202);
