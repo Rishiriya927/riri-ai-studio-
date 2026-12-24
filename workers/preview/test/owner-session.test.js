@@ -117,6 +117,6 @@ test("new sessions are not MFA-verified unless the caller supplies verified MFA 
   await createOwnerSession({ RIRI6_DB: db }, "owner-after-mfa", { mfaVerified: true });
   assert.equal(db.rows[1].mfa_verified, 1);
   const insert = db.calls.filter(call => call.sql.startsWith("INSERT INTO owner_sessions"));
-  assert.equal(insert[0].values[5], false === true ? 1 : 0);
+  assert.equal(insert[0].values[5], 0);
   assert.equal(insert[1].values[5], 1);
 });
