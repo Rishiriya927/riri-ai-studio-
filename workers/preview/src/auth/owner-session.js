@@ -43,8 +43,8 @@ export async function createOwnerSession(env, ownerId, options = {}) {
   const createdAtMs = Date.now();
   const expiresAtMs = createdAtMs + hours * 3600000;
   await env.RIRI6_DB.prepare(
-    "INSERT INTO owner_sessions (id, owner_id, token_digest, created_at, expires_at, mfa_verified) VALUES (?1, ?2, ?3, ?4, ?5, 0)"
-  ).bind(sessionId, ownerId, tokenDigest, createdAtMs, expiresAtMs).run();
+    "INSERT INTO owner_sessions (id, owner_id, token_digest, created_at, expires_at, mfa_verified) VALUES (?1, ?2, ?3, ?4, ?5, ?6)"
+  ).bind(sessionId, ownerId, tokenDigest, createdAtMs, expiresAtMs, options.mfaVerified === true ? 1 : 0).run();
   return {
     sessionId,
     token,

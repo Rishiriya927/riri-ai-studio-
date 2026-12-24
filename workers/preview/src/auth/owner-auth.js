@@ -2,6 +2,7 @@ import { verifyPassword } from "./password.js";
 import { createMfaChallenge, verifyMfaChallenge } from "./mfa-challenge.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import {
+  createOwnerSession,
   getOwnerSession,
   revokeOwnerSession
 } from "./owner-session.js";
@@ -138,7 +139,8 @@ export async function handleOwnerAuth(request, env) {
     try {
       const verified = await verifyMfaChallenge(env, env.OWNER_ID, body.challengeId, body.code);
       if (!verified) return json({ ok: false, error: "invalid_or_expired_mfa_challenge" }, 401);
-      return json({ ok: true, mfaVerified: true, sessionIssued: false });
+      const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE, mfaVerified: true });
+      return json({ ok: true, mfaVerified: true, sessionIssued: true }, 200, { "Set-Cookie": session.cookie });
     } catch {
       return json({ ok: false, error: "mfa_temporarily_unavailable" }, 503);
     }
