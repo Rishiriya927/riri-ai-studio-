@@ -1,3 +1,5 @@
+export { consumeApprovalForExecution, recordApprovalExecutionOutcome, executeApprovedAction } from "./execution-gate";
+
 export interface ApprovalPolicyInput {
   actionKind: string;
   amountMinor?: number;

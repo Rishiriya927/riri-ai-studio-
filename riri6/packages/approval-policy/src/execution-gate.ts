@@ -99,3 +99,45 @@ export async function recordApprovalExecutionOutcome(
     input.approvalId, JSON.stringify({ detail: input.detail?.slice(0, 1000) ?? null })
   ).run();
 }
+
+
+/**
+ * Consume the approval immediately before invoking a protected server-side executor.
+ * A caller must treat an unauthorized result as a hard stop. The executor callback
+ * must contain the protected side effect; callers must not execute it separately.
+ */
+export async function executeApprovedAction<T>(
+  db: D1Database,
+  request: ApprovalExecutionRequest,
+  execute: () => Promise<T>
+): Promise<
+  | { authorized: false; reason: ApprovalExecutionResult["reason"] }
+  | { authorized: true; value: T }
+> {
+  const authorization = await consumeApprovalForExecution(db, request);
+  if (!authorization.consumed) {
+    return { authorized: false, reason: authorization.reason };
+  }
+
+  let value: T;
+  try {
+    value = await execute();
+  } catch (error) {
+    await recordApprovalExecutionOutcome(db, {
+      approvalId: request.approvalId,
+      executorId: request.executorId,
+      outcome: "failed",
+      detail: "protected_executor_failed"
+    });
+    throw error;
+  }
+
+  // If success-audit persistence fails, surface the error. The approval remains
+  // consumed, preventing a retry from repeating an uncertain external side effect.
+  await recordApprovalExecutionOutcome(db, {
+    approvalId: request.approvalId,
+    executorId: request.executorId,
+    outcome: "succeeded"
+  });
+  return { authorized: true, value };
+}

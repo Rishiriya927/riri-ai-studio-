@@ -721,3 +721,16 @@ test("owner MFA enrollment endpoints fail closed without server TOTP encryption 
   assert.equal(complete.status, 503);
   assert.deepEqual(await complete.json(), { ok: false, error: "Owner MFA enrollment is unavailable" });
 });
+
+
+test("API denies unknown routes and unsupported methods by default", async () => {
+  const { call, auth, db } = setup();
+  const unknown = await call("/api/owner/unregistered-action", { headers: auth });
+  assert.equal(unknown.status, 404);
+  const unsupportedMethod = await call("/api/projects", {
+    method: "DELETE",
+    headers: auth
+  });
+  assert.equal(unsupportedMethod.status, 404);
+  assert.equal(db.projects.length, 0);
+});

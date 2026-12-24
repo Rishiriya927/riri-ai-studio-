@@ -345,6 +345,11 @@ export default {
     const principal = await getAuthorizedPrincipal(request, env);
     if (!principal) return json({ ok: false, error: "Unauthorized" }, 401, origin);
     const required = requiredPermission(request);
+    // Unknown route/method combinations are denied by default. Logout is the
+    // only session route that intentionally does not require a business permission.
+    if (!required && !(url.pathname === "/api/auth/logout" && request.method === "POST")) {
+      return json({ ok: false, error: "Route not found" }, 404, origin);
+    }
     if (required && !isAuthorized({ subjectId: principal.ownerId, kind: "owner", permissions: principal.permissions, mfaVerified: principal.mfaVerified }, required)) {
       return json({ ok: false, error: "Forbidden: required owner permission is not granted" }, 403, origin);
     }

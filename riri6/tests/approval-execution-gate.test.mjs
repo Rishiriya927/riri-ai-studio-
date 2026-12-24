@@ -82,3 +82,44 @@ test("records success or failure outcomes under the verified executor identity",
   assert.equal(db.calls[0].values[1], "owner-1");
   assert.equal(db.calls[0].values[3], "approval-1");
 });
+
+
+test("execution helper never invokes a protected executor when approval cannot be consumed", async () => {
+  const db = fakeDb({ row: null });
+  let executed = false;
+  const result = await policy.executeApprovedAction(db, request, async () => {
+    executed = true;
+    return "should-not-run";
+  });
+  assert.equal(result.authorized, false);
+  assert.equal(executed, false);
+  assert.equal(db.calls.length, 1);
+});
+
+test("execution helper consumes before execution and records the success outcome", async () => {
+  const db = fakeDb();
+  const order = [];
+  const result = await policy.executeApprovedAction(db, request, async () => {
+    order.push("protected-executor");
+    return "provider-result";
+  });
+  assert.deepEqual(result, { authorized: true, value: "provider-result" });
+  assert.deepEqual(order, ["protected-executor"]);
+  assert.equal(db.calls.length, 3);
+  assert.equal(db.calls[1].values[2], "approval.execution_authorized");
+  assert.equal(db.calls[2].values[2], "approval.execution_succeeded");
+});
+
+test("execution helper records a failed outcome and rethrows executor errors", async () => {
+  const db = fakeDb();
+  await assert.rejects(
+    () => policy.executeApprovedAction(db, request, async () => {
+      throw new Error("provider failed");
+    }),
+    /provider failed/
+  );
+  assert.equal(db.calls.length, 3);
+  assert.equal(db.calls[2].values[2], "approval.execution_failed");
+  assert.equal(db.calls[2].values[1], request.executorId);
+  assert.equal(db.calls[2].values[3], request.approvalId);
+});
