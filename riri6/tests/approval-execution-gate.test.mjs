@@ -83,7 +83,7 @@ test("fails closed when no matching approved row is returned", async () => {
   const result = await policy.consumeApprovalForExecution(db, request);
   assert.equal(result.consumed, false);
   assert.equal(db.calls.length, 2);
-  assert.match(db.calls[1].sql, /WHERE changes\\(\\) = 1/);
+  assert.match(db.calls[1].sql, /WHERE changes\(\) = 1/);
 });
 
 test("rejects malformed requests before database access", async () => {
@@ -119,7 +119,7 @@ test("execution helper never invokes a protected executor when approval cannot b
   });
   assert.equal(result.authorized, false);
   assert.equal(executed, false);
-  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls.length, 2);
 });
 
 test("execution helper consumes before execution and records the success outcome", async () => {
@@ -180,7 +180,7 @@ test("target, fingerprint, expiry, replay and budget are all part of the single-
     "request_fingerprint = ?6", "expires_at > ?7", "consumed_at IS NULL",
     "budget_currency = ?9", "?8 <= budget_limit_minor"]) assert.ok(sql.includes(predicate), predicate);
   assert.equal(db.calls.length, 2, "the audit statement is in the batch but SQL changes() guard prevents insertion");
-  assert.match(db.calls[1].sql, /WHERE changes\\(\\) = 1/);
+  assert.match(db.calls[1].sql, /WHERE changes\(\) = 1/);
 });
 
 test("execution helper does not call the protected executor when atomic audit fails", async () => {
