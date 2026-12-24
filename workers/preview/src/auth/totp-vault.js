@@ -1,6 +1,6 @@
 const PREFIX="v1";
 const IV_BYTES=12;
-function bytesToBase64Url(bytes){let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/g,"");}
+function bytesToBase64Url(bytes){let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).split("+").join("-").split("/").join("_").replace(/=+$/g,"");}
 function base64UrlToBytes(value){if(typeof value!=="string"||!/^[A-Za-z0-9_-]+$/.test(value))throw new TypeError("invalid_totp_envelope");const s=atob(value.replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-value.length%4)%4));return Uint8Array.from(s,c=>c.charCodeAt(0));}
 export async function importTotpEncryptionKey(raw) {
   if(!(raw instanceof Uint8Array)||raw.byteLength!==32) throw new TypeError("totp_key_must_be_32_bytes");
