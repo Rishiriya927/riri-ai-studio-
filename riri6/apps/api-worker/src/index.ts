@@ -3,6 +3,10 @@ import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
 import { readSessionCookie, validateBrowserRequest } from "../../../packages/owner-auth/src/cookies";
 import { D1OwnerPermissionGrantRepository } from "../../../packages/owner-auth/src/d1-owner-permission-grant-repository";
 import { D1OwnerCredentialVerifier } from "../../../packages/owner-auth/src/d1-owner-auth-repositories";
+import { D1OwnerMfaChallengeRepository } from "../../../packages/owner-auth/src/d1-owner-auth-repositories";
+import { D1OwnerTotpSecretRepository } from "../../../packages/owner-auth/src/d1-owner-totp-secret-repository";
+import { D1TotpEnrollmentCounterRepository } from "../../../packages/owner-auth/src/d1-totp-counter-repository";
+import { beginOwnerMfaEnrollment, completeOwnerMfaEnrollment } from "../../../packages/owner-auth/src/owner-mfa-enrollment";
 import { D1OwnerMfaVerifier } from "../../../packages/owner-auth/src/d1-owner-mfa-verifier";
 import { beginOwnerLogin, completeOwnerLogin } from "../../../packages/owner-auth/src/verified-session-issuer";
 import { importTotpEncryptionKey } from "../../../packages/owner-auth/src/totp-secret-vault";
@@ -216,6 +220,18 @@ async function ownerLoginDependencies(env: Env) {
   };
 }
 
+async function ownerMfaEnrollmentDependencies(env: Env) {
+  if (!env.RIRI_DB || !env.OWNER_TOTP_ENCRYPTION_KEY) throw new Error("Owner MFA enrollment is not configured");
+  const encryptionKey = await importTotpEncryptionKey(decodeOwnerTotpKey(env.OWNER_TOTP_ENCRYPTION_KEY));
+  return {
+    credentials: new D1OwnerCredentialVerifier(env.RIRI_DB),
+    secrets: new D1OwnerTotpSecretRepository(env.RIRI_DB),
+    challenges: new D1OwnerMfaChallengeRepository(env.RIRI_DB),
+    counters: new D1TotpEnrollmentCounterRepository(env.RIRI_DB),
+    encryptionKey,
+  };
+}
+
 function corsOrigin(request: Request, env: Env): string | undefined {
   const origin = request.headers.get("origin");
   if (!origin) return undefined;
@@ -242,6 +258,37 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development", mediaStorageConfigured: Boolean(env.RIRI_MEDIA) }, 200, origin);
+    }
+
+    if ((url.pathname === "/api/auth/mfa/enroll/start" || url.pathname === "/api/auth/mfa/enroll/complete") && request.method === "POST") {
+      if (!validateLoginOrigin(request, env)) return json({ ok: false, error: "Origin not allowed" }, 403);
+      if ((request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415);
+      }
+      const sourceKey = ownerLoginSourceKey(request);
+      if (!sourceKey) return json({ ok: false, error: "Request source is unavailable" }, 400);
+      const body = await readJson(request);
+      const credential = typeof body?.credential === "string" && body.credential.length >= 12 && body.credential.length <= 1024 ? body.credential : null;
+      if (!credential) return json({ ok: false, error: "Invalid credentials or MFA response" }, 401);
+      try {
+        const dependencies = await ownerMfaEnrollmentDependencies(env);
+        if (url.pathname === "/api/auth/mfa/enroll/start") {
+          const enrollment = await beginOwnerMfaEnrollment({ credential }, { sourceKey }, dependencies);
+          if (!enrollment) return json({ ok: false, error: "Invalid credentials or MFA enrollment state" }, 401, origin);
+          // The plaintext secret and provisioning URI are disclosed only in this no-store response.
+          return json({ ok: true, attemptId: enrollment.attemptId, challengeId: enrollment.challengeId,
+            expiresAt: enrollment.expiresAt, secret: enrollment.secret, provisioningUri: enrollment.provisioningUri }, 200, origin);
+        }
+        const attemptId = textField(body?.attemptId, 64);
+        const challengeId = textField(body?.challengeId, 64);
+        const code = textField(body?.code, 6);
+        if (!attemptId || !challengeId || !code) return json({ ok: false, error: "Invalid credentials or MFA response" }, 401, origin);
+        const enabled = await completeOwnerMfaEnrollment({ credential, attemptId, challengeId, code }, { sourceKey }, dependencies);
+        if (!enabled) return json({ ok: false, error: "Invalid credentials or MFA response" }, 401, origin);
+        return json({ ok: true, mfaEnabled: true }, 200, origin);
+      } catch {
+        return json({ ok: false, error: "Owner MFA enrollment is unavailable" }, 503, origin);
+      }
     }
 
     if (url.pathname === "/api/auth/login/challenge" && request.method === "POST") {
