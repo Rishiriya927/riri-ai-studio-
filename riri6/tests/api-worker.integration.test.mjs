@@ -65,6 +65,7 @@ class MemoryD1 {
         if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
         if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
         if (sql.includes("SELECT id FROM audio_voice_selections WHERE project_id=? AND language=?")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {id:row.id} : null; }
+        if (sql.includes("SELECT provider, provider_voice_id FROM audio_voice_selections")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {provider:row.provider,provider_voice_id:row.provider_voice_id} : null; }
         if (sql.includes("SELECT voice_gender, age_category, voice_label, provider, provider_voice_id FROM audio_voice_selections")) { const row=db.audioVoiceSelections.find(x=>x.project_id===values[0]&&x.language===values[1]); return row ? {voice_gender:row.voice_gender,age_category:row.age_category,voice_label:row.voice_label,provider:row.provider,provider_voice_id:row.provider_voice_id} : null; }
         if (sql.includes("SELECT id FROM media_assets WHERE id=? AND project_id=?")) return db.mediaAssets.some(x=>x.id===values[0]&&x.project_id===values[1]) ? {id:values[0]} : null;
         if (sql.includes("SELECT id, object_key, media_type, mime_type, size_bytes, visibility FROM media_assets WHERE id=?")) return db.mediaAssets.find(x=>x.id===values[0]) ?? null;
@@ -75,6 +76,7 @@ class MemoryD1 {
         if (sql.includes("SELECT project_id FROM story_projects WHERE id")) { const row=db.storyProjects.find(x=>x.id===values[0]); return row ? {project_id:row.project_id} : null; }
         if (sql.includes("SELECT id,project_id,title,logline,language,target_audience FROM story_projects")) return db.storyProjects.find(x=>x.project_id===values[0]) ?? null;
         if (sql.includes("SELECT id FROM agent_tasks WHERE id")) return db.tasks.some(x => x.id === values[0]) ? { id: values[0] } : null;
+        if (sql.includes("SELECT id, action_kind, status, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency, consumed_at, executed_by, decided_by, details FROM approvals WHERE id=?")) return db.approvals.find(row=>row.id===values[0]) ?? null;
         if (sql.includes("SELECT id, status FROM approvals WHERE id")) {
           const row = db.approvals.find(x => x.id === values[0]);
           return row ? { id: row.id, status: row.status } : null;
@@ -108,15 +110,22 @@ class MemoryD1 {
         } else if (sql.includes("INSERT INTO approvals")) {
           db.approvals.push({ id: values[0], action_type: values[1], title: values[2], details: values[3], task_id: values[4], action_kind: values[5], reason: values[6], requested_at: values[7], target_id: values[8], request_fingerprint: values[9], expires_at: values[10], budget_limit_minor: values[11], budget_currency: values[12], status: "pending" });
           db.lastChanges = 1;
+        } else if (sql.includes("UPDATE approvals SET consumed_at")) {
+          const row=db.approvals.find(x=>x.id===values[2]&&x.status==="approved"&&x.action_kind===values[3]&&x.target_id===values[4]&&x.request_fingerprint===values[5]&&x.expires_at>values[6]&&x.consumed_at==null&&((values[7]===null&&values[8]===null)||(values[7]!==null&&values[8]!==null&&x.budget_limit_minor!==null&&x.budget_currency===values[8]&&values[7]<=x.budget_limit_minor)));
+          if(row){row.consumed_at=values[0];row.executed_by=values[1];}
+          db.lastChanges=row?1:0;
+          return {meta:{changes:row?1:0}};
         } else if (sql.includes("UPDATE approvals SET status")) {
           const row = db.approvals.find(x => x.id === values[2] && x.status === "pending" && x.expires_at > values[3]);
-          if (row) row.status = values[0];
+          if (row) { row.status = values[0]; row.decided_by = values[1]; row.decided_at = new Date().toISOString(); }
           db.lastChanges = row ? 1 : 0;
           return { meta: { changes: row ? 1 : 0 } };
         } else if (sql.includes("INSERT OR IGNORE INTO speech_approval_consumptions")) {
           const exists=db.speechApprovalConsumptions.some(x=>x.request_id===values[0]);
           if(!exists) db.speechApprovalConsumptions.push({request_id:values[0],request_fingerprint:values[1],approved_by:values[2],approved_at:values[3],expires_at:values[4],max_cost_minor:values[5],currency:values[6],consumed_at:values[7]});
           return {success:true,meta:{changes:exists?0:1}};
+        } else if (sql.includes("INSERT INTO media_assets")) {
+          db.mediaAssets.push({id:values[0],project_id:values[1],object_key:values[2],media_type:"audio",mime_type:"audio/mpeg",size_bytes:values[3],checksum_sha256:values[4],visibility:"private",metadata_json:values[5]});
         } else if (sql.includes("INSERT INTO audio_voice_selections")) {
           const row={id:values[0],project_id:values[1],language:values[2],voice_gender:values[3],age_category:values[4],voice_label:values[5],provider:values[6],provider_voice_id:values[7]}; const old=db.audioVoiceSelections.find(x=>x.project_id===row.project_id&&x.language===row.language); if(old) Object.assign(old,row); else db.audioVoiceSelections.push(row);
         } else if (sql.includes("INSERT INTO movie_timelines")) {
@@ -173,7 +182,8 @@ function setup() {
   const mediaObjects = new Map();
   const env = {
     RIRI_DB: db,
-    RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); }, async get(key) { const item=mediaObjects.get(key); return item ? { body: new Response(item.body).body } : null; } },
+    RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); }, async get(key) { const item=mediaObjects.get(key); return item ? { body: new Response(item.body).body } : null; }, async delete(key) { mediaObjects.delete(key); } },
+    ELEVENLABS_API_KEY: "test-elevenlabs-key", ELEVENLABS_COST_PER_1000_CHARS_MINOR: "7", ELEVENLABS_BILLING_CURRENCY: "USD",
     ENVIRONMENT: "test",
     ALLOWED_ORIGIN: "https://hq.example.test"
   };
@@ -825,4 +835,80 @@ test("API denies unknown routes and unsupported methods by default", async () =>
   });
   assert.equal(unsupportedMethod.status, 404);
   assert.equal(db.projects.length, 0);
+});
+
+test("ElevenLabs speech executes only after a matching owner-approved request and records the private asset", async () => {
+  const { call, auth, db, env, mediaObjects } = setup();
+  db.projects.push({ id: "project-speech-1", name: "Baxter" });
+  db.audioVoiceSelections.push({ id: "voice-selection-1", project_id: "project-speech-1", language: "en", provider: "elevenlabs", provider_voice_id: "voice-123" });
+  const originalFetch = globalThis.fetch;
+  let providerCalls = 0;
+  globalThis.fetch = async (url, init) => {
+    providerCalls++;
+    assert.match(String(url), /voice-123/);
+    assert.equal(init.headers["xi-api-key"], "test-elevenlabs-key");
+    return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { "content-type": "audio/mpeg" } });
+  };
+  try {
+    const requested = await call("/api/audio-generation/approvals", {
+      method: "POST", headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ projectId: "project-speech-1", language: "en", text: "Hello Baxter", reason: "Generate approved narration" })
+    });
+    assert.equal(requested.status, 201);
+    const approval = (await requested.json()).approval;
+    const decision = await call("/api/approvals/" + approval.id + "/decision", {
+      method: "POST", headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ decision: "approved" })
+    });
+    assert.equal(decision.status, 200);
+    const executed = await call("/api/audio-generation/execute", {
+      method: "POST", headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ approvalId: approval.id })
+    });
+    assert.equal(executed.status, 201);
+    const asset = (await executed.json()).asset;
+    assert.equal(asset.mimeType, "audio/mpeg");
+    assert.equal(providerCalls, 1);
+    assert.equal(db.approvals[0].consumed_at !== null, true);
+    assert.equal(db.approvals[0].executed_by, "test-owner");
+    assert.equal(db.mediaAssets.length, 1);
+    assert.equal(db.auditLogs.some(row => row.action === "approval.execution_authorized"), true);
+    assert.equal(db.auditLogs.some(row => row.action === "approval.execution_succeeded"), true);
+    assert.equal(mediaObjects.has(asset.objectKey), true);
+
+    const replay = await call("/api/audio-generation/execute", {
+      method: "POST", headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ approvalId: approval.id })
+    });
+    assert.equal(replay.status, 409);
+    assert.equal(providerCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("ElevenLabs speech execution rejects an unapproved request without calling the provider", async () => {
+  const { call, auth, db } = setup();
+  db.projects.push({ id: "project-speech-2", name: "Baxter" });
+  db.audioVoiceSelections.push({ id: "voice-selection-2", project_id: "project-speech-2", language: "hi", provider: "elevenlabs", provider_voice_id: "voice-456" });
+  let providerCalls = 0;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { providerCalls++; return new Response(new Uint8Array([1]), { headers: { "content-type": "audio/mpeg" } }); };
+  try {
+    const requested = await call("/api/audio-generation/approvals", {
+      method: "POST", headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ projectId: "project-speech-2", language: "hi", text: "नमस्ते" })
+    });
+    assert.equal(requested.status, 201);
+    const approvalId = (await requested.json()).approval.id;
+    const executed = await call("/api/audio-generation/execute", {
+      method: "POST", headers: { ...auth, "content-type": "application/json" },
+      body: JSON.stringify({ approvalId })
+    });
+    assert.equal(executed.status, 409);
+    assert.equal(providerCalls, 0);
+    assert.equal(db.approvals[0].consumed_at ?? null, null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
