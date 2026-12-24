@@ -1,0 +1,16 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import ts from "typescript";
+import { readFileSync } from "node:fs";
+const permissionsSource=readFileSync(new URL("../packages/owner-auth/src/permissions.ts",import.meta.url),"utf8");
+const permissionsJs=ts.transpileModule(permissionsSource,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const permissionsUrl="data:text/javascript;base64,"+Buffer.from(permissionsJs).toString("base64");
+const source=readFileSync(new URL("../packages/owner-auth/src/d1-owner-permission-grant-repository.ts",import.meta.url),"utf8").replace('from "./permissions"','from "'+permissionsUrl+'"');
+const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const {D1OwnerPermissionGrantRepository}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+function fakeDb(rows=[]){const calls=[];return {calls,prepare(sql){const call={sql};calls.push(call);const stmt={bind(...values){call.values=values;return stmt;},async all(){return {success:true,results:rows};}};return stmt;},async batch(statements){calls.push({batch:statements.length});return statements.map(()=>({success:true}));}};}
+test("owner grants load only enabled persisted rows",async()=>{const db=fakeDb([{owner_id:"owner-1",permission:"owner:read",granted:1,granted_by:"owner-1",created_at:1,updated_at:2}]);const repo=new D1OwnerPermissionGrantRepository(db);const grants=await repo.listForOwner("owner-1");assert.deepEqual(grants.map(x=>x.permission),["owner:read"]);assert.match(db.calls[0].sql,/granted = 1/);assert.equal(db.calls[0].values[0],"owner-1");});
+test("missing grants are empty and invalid owner ids are rejected",async()=>{const db=fakeDb([]);const repo=new D1OwnerPermissionGrantRepository(db);assert.deepEqual(await repo.listForOwner("owner-1"),[]);await assert.rejects(()=>repo.listForOwner(" "),/Invalid owner id/);});
+test("malformed or unknown persisted grants fail closed",async()=>{const db=fakeDb([{owner_id:"owner-1",permission:"owner:root",granted:1,granted_by:null,created_at:1,updated_at:2}]);const repo=new D1OwnerPermissionGrantRepository(db);await assert.rejects(()=>repo.listForOwner("owner-1"),/Invalid owner permission grant record/);});
+test("grant replacement writes explicit allow and deny rows for every known permission",async()=>{const db=fakeDb();const repo=new D1OwnerPermissionGrantRepository(db);await repo.replaceOwnerGrants("owner-1",["owner:read","audit:read"],"owner-1",10);const batch=db.calls.find(x=>x.batch);assert.equal(batch.batch,15);const writes=db.calls.filter(x=>x.sql);assert.equal(writes[0].values[2],1);assert.equal(writes[1].values[2],0);assert.equal(writes.every(x=>x.values[3]==="owner-1"),true);});
+test("grant replacement rejects unknown and duplicate permissions",async()=>{const repo=new D1OwnerPermissionGrantRepository(fakeDb());await assert.rejects(()=>repo.replaceOwnerGrants("owner-1",["owner:root"],"owner-1",10),/Invalid owner permission grant update/);await assert.rejects(()=>repo.replaceOwnerGrants("owner-1",["owner:read","owner:read"],"owner-1",10),/Invalid owner permission grant update/);});
