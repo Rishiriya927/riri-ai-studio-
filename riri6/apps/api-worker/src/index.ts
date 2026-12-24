@@ -252,7 +252,7 @@ export default {
       const sourceKey = ownerLoginSourceKey(request);
       if (!sourceKey) return json({ ok: false, error: "Request source is unavailable" }, 400);
       const body = await readJson(request);
-      const credential = textField(body?.credential, 1024);
+      const credential = typeof body?.credential === "string" && body.credential.length >= 12 && body.credential.length <= 1024 ? body.credential : null;
       if (!credential || credential.length < 12) return json({ ok: false, error: "Invalid credentials" }, 401);
       try {
         const dependencies = await ownerLoginDependencies(env);
