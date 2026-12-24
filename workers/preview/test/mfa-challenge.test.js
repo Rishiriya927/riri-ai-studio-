@@ -95,3 +95,26 @@ test("missing encryption key and disabled MFA credential fail closed", async () 
   const other = await createMfaChallenge(disabled.env, disabled.ownerId, disabled.now);
   assert.equal(await verifyMfaChallenge(disabled.env, disabled.ownerId, other.challengeId, "123456", disabled.now), false);
 });
+
+test("challenge locks after five failed codes and rejects later attempts", async () => {
+  const ctx = await setup(), challenge = await createMfaChallenge(ctx.env, ctx.ownerId, ctx.now);
+  const validCode = await generateTotpCode(ctx.secret, ctx.now);
+  const wrongCode = validCode === "000000" ? "000001" : "000000";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    assert.equal(await verifyMfaChallenge(ctx.env, ctx.ownerId, challenge.challengeId, wrongCode, ctx.now), false);
+  }
+  assert.equal(ctx.db.challenges.get(challenge.challengeId).attempts, 5);
+  assert.equal(await verifyMfaChallenge(ctx.env, ctx.ownerId, challenge.challengeId, validCode, ctx.now), false);
+  assert.equal(ctx.db.challenges.get(challenge.challengeId).attempts, 5);
+});
+
+test("concurrent verification of one challenge permits at most one success", async () => {
+  const ctx = await setup(), challenge = await createMfaChallenge(ctx.env, ctx.ownerId, ctx.now);
+  const code = await generateTotpCode(ctx.secret, ctx.now);
+  const results = await Promise.all([
+    verifyMfaChallenge(ctx.env, ctx.ownerId, challenge.challengeId, code, ctx.now),
+    verifyMfaChallenge(ctx.env, ctx.ownerId, challenge.challengeId, code, ctx.now)
+  ]);
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal(ctx.db.challenges.get(challenge.challengeId).consumed_at !== null, true);
+});
