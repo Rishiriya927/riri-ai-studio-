@@ -48,6 +48,7 @@ class MemoryD1 {
   movieTimelineTracks = [];
   audioVoiceSelections = [];
   ownerSessions = [{ id: "test-session", owner_id: "test-owner", token_digest: "a0fab1377f49a759b57f63318262ebe89fabfc990e8e93ceac2984561482b9d4", created_at: 1, expires_at: 4102444800000, revoked_at: null, mfa_verified: 1 }];
+  ownerPermissionGrants = ["owner:read","owner:write","approval:decide","audit:read","media:read","media:write","clients:read","clients:write","channels:read","channels:write","tasks:read","tasks:submit","provider:use"].map(permission => ({owner_id:"test-owner",permission,granted:1,granted_by:"test-owner",created_at:1,updated_at:1}));
 
   prepare(sql) {
     const db = this;
@@ -77,6 +78,7 @@ class MemoryD1 {
         return null;
       },
       async all() {
+        if (sql.includes("FROM owner_permission_grants")) return { success:true, results:db.ownerPermissionGrants.filter(row=>row.owner_id===values[0]&&row.granted===1) };
         if (sql.includes("FROM projects ORDER BY")) return { results: [...db.projects] };
         if (sql.includes("FROM audio_voice_selections")) return {success:true,results:db.audioVoiceSelections.filter(x=>x.project_id===values[0]).sort((a,b)=>a.language.localeCompare(b.language))};
         if (sql.includes("FROM movie_timeline_tracks")) return {success:true,results:db.movieTimelineTracks.filter(x=>x.timeline_id===values[0]).sort((a,b)=>a.start_ms-b.start_ms)};
@@ -585,4 +587,21 @@ test("speech approval consumption fails closed for expired and over-budget clien
  assert.equal(over.status,503);
  assert.deepEqual(await over.json(),{ok:false,error:"server_side_approval_record_required"});
  assert.equal(db.speechApprovalConsumptions.length,0);
+});
+
+test("API enforces persisted route permissions and denies missing grants", async () => {
+  const { call, auth, db } = setup();
+  db.ownerPermissionGrants = db.ownerPermissionGrants.filter(row => row.permission !== "clients:read");
+  assert.equal((await call("/api/clients", { headers: auth })).status, 403);
+  assert.equal((await call("/api/projects", { headers: auth })).status, 200);
+});
+
+test("API fails closed when persisted permission grants cannot be loaded", async () => {
+  const { call, auth, db } = setup();
+  const original = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    if (sql.includes("FROM owner_permission_grants")) return { bind(){return this;}, async all(){return {success:false,results:[]};} };
+    return original(sql);
+  };
+  assert.equal((await call("/api/projects", { headers: auth })).status, 401);
 });
