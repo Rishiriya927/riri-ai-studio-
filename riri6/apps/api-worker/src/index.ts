@@ -5,7 +5,6 @@ import { readSessionCookie, validateBrowserRequest } from "../../../packages/own
 export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
-  OWNER_API_TOKEN?: string;
   ELEVENLABS_API_KEY?: string;
   GOOGLE_CLOUD_PROJECT_ID?: string;
   GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
@@ -68,16 +67,9 @@ function json(data: JsonRecord, status = 200, origin?: string): Response {
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-function safeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
 interface AuthorizedPrincipal {
   ownerId: string;
-  authMethod: "session" | "legacy-token";
+  authMethod: "session";
 }
 
 async function getAuthorizedPrincipal(request: Request, env: Env): Promise<AuthorizedPrincipal | null> {
@@ -100,12 +92,7 @@ async function getAuthorizedPrincipal(request: Request, env: Env): Promise<Autho
     }
   }
 
-  // Temporary development compatibility; legacy requests remain visibly attributed.
-  const expected = env.OWNER_API_TOKEN ?? "";
-  const supplied = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  return expected && supplied && safeEqual(expected, supplied)
-    ? { ownerId: "owner-token", authMethod: "legacy-token" }
-    : null;
+  return null;
 }
 
 async function readJson(request: Request): Promise<JsonRecord | null> {

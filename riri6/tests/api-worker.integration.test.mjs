@@ -47,6 +47,7 @@ class MemoryD1 {
   movieTimelines = [];
   movieTimelineTracks = [];
   audioVoiceSelections = [];
+  ownerSessions = [{ id: "test-session", owner_id: "test-owner", token_digest: "a0fab1377f49a759b57f63318262ebe89fabfc990e8e93ceac2984561482b9d4", created_at: 1, expires_at: 4102444800000, revoked_at: null, mfa_verified: 1 }];
 
   prepare(sql) {
     const db = this;
@@ -54,6 +55,7 @@ class MemoryD1 {
     const statement = {
       bind(...args) { values = args; return statement; },
       async first() {
+        if (sql.includes("FROM owner_sessions WHERE token_digest = ?")) return db.ownerSessions.find(row => row.token_digest === values[0]) ?? null;
         if (sql.includes("COUNT(*) AS total FROM projects")) return { total: db.projects.length };
         if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
         if (sql.includes("COUNT(*) AS total FROM approvals")) return { total: db.approvals.filter(x => x.status === "pending").length };
@@ -147,12 +149,11 @@ function setup() {
   const env = {
     RIRI_DB: db,
     RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); }, async get(key) { const item=mediaObjects.get(key); return item ? { body: new Response(item.body).body } : null; } },
-    OWNER_API_TOKEN: "test-owner-token",
     ENVIRONMENT: "test",
     ALLOWED_ORIGIN: "https://hq.example.test"
   };
   const call = (path, options = {}) => worker.fetch(new Request("https://api.example.test" + path, options), env);
-  const auth = { authorization: "Bearer test-owner-token" };
+  const auth = { origin: "https://hq.example.test", cookie: "__Host-riri_owner_session=" + "b".repeat(64) + "; __Host-riri_csrf=" + "c".repeat(64), "x-csrf-token": "c".repeat(64) };
   return { db, mediaObjects, env, call, auth };
 }
 
@@ -172,10 +173,10 @@ test("agent registry endpoint lists available agents without claiming live execu
   assert.equal(data.agents[0].execution, "not_connected");
 });
 
-test("API rejects missing and invalid owner tokens", async () => {
+test("API rejects missing sessions and legacy bearer tokens", async () => {
   const { call } = setup();
   assert.equal((await call("/api/projects")).status, 401);
-  assert.equal((await call("/api/projects", { headers: { authorization: "Bearer wrong" } })).status, 401);
+  assert.equal((await call("/api/projects", { headers: { authorization: "Bearer test-owner-token" } })).status, 401);
 });
 
 test("CORS preflight allows configured origin without requiring auth", async () => {
