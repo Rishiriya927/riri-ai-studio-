@@ -574,12 +574,14 @@ test("speech approval consumption fails closed when no trusted server-side appro
  assert.deepEqual(await response.json(),{ok:false,error:"server_side_approval_record_required"});
  assert.equal(db.speechApprovalConsumptions.length,0);
 });
-test("speech approval consumption rejects expired and over-budget approvals",async()=>{
+test("speech approval consumption fails closed for expired and over-budget client claims",async()=>{
  const {call,auth,db}=setup();
  const base={requestId:"speech-approval-expired",requestFingerprint:"fingerprint-123",approvedBy:"owner",approvedAt:new Date(Date.now()-120000).toISOString(),expiresAt:new Date(Date.now()-60000).toISOString(),maxCostMinor:80,estimatedCostMinor:60,requestMaxCostMinor:100,currency:"USD"};
  const expired=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(base)});
- assert.equal(expired.status,409);
+ assert.equal(expired.status,503);
+ assert.deepEqual(await expired.json(),{ok:false,error:"server_side_approval_record_required"});
  const over=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify({...base,requestId:"speech-approval-over",expiresAt:new Date(Date.now()+60000).toISOString(),estimatedCostMinor:81})});
- assert.equal(over.status,409);
+ assert.equal(over.status,503);
+ assert.deepEqual(await over.json(),{ok:false,error:"server_side_approval_record_required"});
  assert.equal(db.speechApprovalConsumptions.length,0);
 });
