@@ -605,3 +605,35 @@ test("API fails closed when persisted permission grants cannot be loaded", async
   };
   assert.equal((await call("/api/projects", { headers: auth })).status, 401);
 });
+
+test("API keeps project read and write permissions independent by HTTP method", async () => {
+  const { call, auth, db } = setup();
+  db.ownerPermissionGrants = db.ownerPermissionGrants.filter(row => row.permission !== "owner:write");
+
+  const read = await call("/api/projects", { headers: auth });
+  assert.equal(read.status, 200);
+
+  const write = await call("/api/projects", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Permission boundary check" })
+  });
+  assert.equal(write.status, 403);
+  assert.equal(db.projects.length, 0);
+});
+
+test("API keeps approval listing separate from approval decision permission", async () => {
+  const { call, auth, db } = setup();
+  db.ownerPermissionGrants = db.ownerPermissionGrants.filter(row => row.permission !== "approval:decide");
+
+  const list = await call("/api/approvals", { headers: auth });
+  assert.equal(list.status, 200);
+
+  const decide = await call("/api/approvals/11111111-1111-4111-8111-111111111111/decision", {
+    method: "POST",
+    headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ decision: "approved" })
+  });
+  assert.equal(decide.status, 403);
+});
+
