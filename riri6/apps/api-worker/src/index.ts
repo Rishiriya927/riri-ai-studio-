@@ -2,6 +2,11 @@ import { D1OwnerSessionRepository } from "../../../packages/owner-auth/src/d1-se
 import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
 import { readSessionCookie, validateBrowserRequest } from "../../../packages/owner-auth/src/cookies";
 import { D1OwnerPermissionGrantRepository } from "../../../packages/owner-auth/src/d1-owner-permission-grant-repository";
+import { D1OwnerCredentialVerifier } from "../../../packages/owner-auth/src/d1-owner-auth-repositories";
+import { D1OwnerMfaVerifier } from "../../../packages/owner-auth/src/d1-owner-mfa-verifier";
+import { beginOwnerLogin, completeOwnerLogin } from "../../../packages/owner-auth/src/verified-session-issuer";
+import { importTotpEncryptionKey } from "../../../packages/owner-auth/src/totp-secret-vault";
+import { sessionCookie, csrfCookie, clearSessionCookie, clearCsrfCookie, generateCsrfToken } from "../../../packages/owner-auth/src/cookies";
 import { isAuthorized, type Permission } from "../../../packages/owner-auth/src/permissions";
 
 export interface Env {
@@ -13,6 +18,8 @@ export interface Env {
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?: string;
   ENVIRONMENT?: string;
   ALLOWED_ORIGIN?: string;
+  /** Base64url-encoded 32-byte AES-256-GCM key; server-only Cloudflare secret. */
+  OWNER_TOTP_ENCRYPTION_KEY?: string;
 }
 
 
@@ -176,6 +183,39 @@ function textField(value: unknown, max: number): string | null {
   return trimmed.length > 0 && trimmed.length <= max ? trimmed : null;
 }
 
+function ownerLoginSourceKey(request: Request): string | null {
+  // Cloudflare supplies this header at the edge; do not trust X-Forwarded-For.
+  const source = request.headers.get("cf-connecting-ip");
+  return source && source.length <= 64 && !/[\\r\\n]/.test(source) ? source : null;
+}
+
+function validateLoginOrigin(request: Request, env: Env): boolean {
+  if (!env.ALLOWED_ORIGIN) return false;
+  const origin = request.headers.get("origin");
+  if (origin) return origin === env.ALLOWED_ORIGIN;
+  const referer = request.headers.get("referer");
+  if (!referer) return false;
+  try { return new URL(referer).origin === env.ALLOWED_ORIGIN; } catch { return false; }
+}
+
+function decodeOwnerTotpKey(value: string): Uint8Array {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(value)) throw new Error("Invalid server TOTP key configuration");
+  const base64 = value.replaceAll("-", "+").replaceAll("_", "/") + "=";
+  const raw = Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+  if (raw.byteLength !== 32) throw new Error("Invalid server TOTP key configuration");
+  return raw;
+}
+
+async function ownerLoginDependencies(env: Env) {
+  if (!env.RIRI_DB || !env.OWNER_TOTP_ENCRYPTION_KEY) throw new Error("Owner authentication is not configured");
+  const key = await importTotpEncryptionKey(decodeOwnerTotpKey(env.OWNER_TOTP_ENCRYPTION_KEY));
+  return {
+    credentials: new D1OwnerCredentialVerifier(env.RIRI_DB),
+    mfa: new D1OwnerMfaVerifier(env.RIRI_DB, key),
+    sessions: new D1OwnerSessionRepository(env.RIRI_DB),
+  };
+}
+
 function corsOrigin(request: Request, env: Env): string | undefined {
   const origin = request.headers.get("origin");
   if (!origin) return undefined;
@@ -204,6 +244,55 @@ export default {
       return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development", mediaStorageConfigured: Boolean(env.RIRI_MEDIA) }, 200, origin);
     }
 
+    if (url.pathname === "/api/auth/login/challenge" && request.method === "POST") {
+      if (!validateLoginOrigin(request, env)) return json({ ok: false, error: "Origin not allowed" }, 403);
+      if ((request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415);
+      }
+      const sourceKey = ownerLoginSourceKey(request);
+      if (!sourceKey) return json({ ok: false, error: "Request source is unavailable" }, 400);
+      const body = await readJson(request);
+      const credential = textField(body?.credential, 1024);
+      if (!credential || credential.length < 12) return json({ ok: false, error: "Invalid credentials" }, 401);
+      try {
+        const dependencies = await ownerLoginDependencies(env);
+        const challenge = await beginOwnerLogin({ credential }, { sourceKey }, dependencies);
+        if (!challenge) return json({ ok: false, error: "Invalid credentials" }, 401);
+        return json({ ok: true, attemptId: challenge.attemptId, challengeId: challenge.challengeId, expiresAt: challenge.expiresAt }, 200, origin);
+      } catch {
+        return json({ ok: false, error: "Owner authentication is unavailable" }, 503, origin);
+      }
+    }
+
+    if (url.pathname === "/api/auth/login/complete" && request.method === "POST") {
+      if (!validateLoginOrigin(request, env)) return json({ ok: false, error: "Origin not allowed" }, 403);
+      if ((request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415);
+      }
+      const sourceKey = ownerLoginSourceKey(request);
+      if (!sourceKey) return json({ ok: false, error: "Request source is unavailable" }, 400);
+      const body = await readJson(request);
+      const credential = textField(body?.credential, 1024);
+      const attemptId = textField(body?.attemptId, 64);
+      const challengeId = textField(body?.challengeId, 64);
+      const code = textField(body?.code, 6);
+      if (!credential || credential.length < 12 || !attemptId || !challengeId || !code) {
+        return json({ ok: false, error: "Invalid credentials or MFA response" }, 401);
+      }
+      try {
+        const dependencies = await ownerLoginDependencies(env);
+        const issued = await completeOwnerLogin({ credential, attemptId, challengeId, code }, { sourceKey }, dependencies);
+        if (!issued) return json({ ok: false, error: "Invalid credentials or MFA response" }, 401, origin);
+        const csrf = generateCsrfToken();
+        const response = json({ ok: true, authenticated: true, expiresAt: issued.session.expiresAt }, 200, origin);
+        response.headers.append("set-cookie", sessionCookie(issued.token, Math.floor((issued.session.expiresAt - Date.now()) / 1000)));
+        response.headers.append("set-cookie", csrfCookie(csrf, Math.floor((issued.session.expiresAt - Date.now()) / 1000)));
+        return response;
+      } catch {
+        return json({ ok: false, error: "Owner authentication is unavailable" }, 503, origin);
+      }
+    }
+
     if (!url.pathname.startsWith("/api/")) return json({ ok: false, error: "Not found" }, 404, origin);
     if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
     const principal = await getAuthorizedPrincipal(request, env);
@@ -212,6 +301,25 @@ export default {
     if (required && !isAuthorized({ subjectId: principal.ownerId, kind: "owner", permissions: principal.permissions, mfaVerified: principal.mfaVerified }, required)) {
       return json({ ok: false, error: "Forbidden: required owner permission is not granted" }, 403, origin);
     }
+    if (url.pathname === "/api/auth/logout" && request.method === "POST") {
+      const token = readSessionCookie(request);
+      if (!token) return json({ ok: true, authenticated: false }, 200, origin);
+      try {
+        const sessions = new D1OwnerSessionRepository(env.RIRI_DB);
+        const session = await validateOwnerSession(token, sessions, Date.now(), true);
+        await sessions.revoke(session.id, Date.now());
+        const response = json({ ok: true, authenticated: false }, 200, origin);
+        response.headers.append("set-cookie", clearSessionCookie());
+        response.headers.append("set-cookie", clearCsrfCookie());
+        return response;
+      } catch {
+        const response = json({ ok: true, authenticated: false }, 200, origin);
+        response.headers.append("set-cookie", clearSessionCookie());
+        response.headers.append("set-cookie", clearCsrfCookie());
+        return response;
+      }
+    }
+
     if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
     if (request.method === "POST" && url.pathname !== "/api/media") {
       const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
