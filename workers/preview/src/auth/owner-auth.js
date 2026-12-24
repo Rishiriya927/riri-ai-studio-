@@ -118,7 +118,7 @@ export async function handleOwnerAuth(request, env) {
 
     try {
       await rateLimit(env, env.OWNER_ID, "success");
-      const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE, sameSite: "None" });
+      const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE, sameSite: "Strict" });
       return json({ ok: true, authenticated: true, expiresAt: session.expiresAt }, 200, {
         "Set-Cookie": session.cookie
       });

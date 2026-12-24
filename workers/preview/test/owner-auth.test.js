@@ -122,7 +122,7 @@ test("successful login creates a digest-only owner session and stable limiter ke
   );
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("set-cookie").includes("HttpOnly"), true);
-  assert.equal(response.headers.get("set-cookie").includes("SameSite=None"), true);
+  assert.equal(response.headers.get("set-cookie").includes("SameSite=Strict"), true);
   assert.equal(db.rows.length, 1);
   assert.notEqual(db.rows[0].token_digest, response.headers.get("set-cookie").split(";")[0].split("=")[1]);
   assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
