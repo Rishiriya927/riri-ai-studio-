@@ -858,15 +858,22 @@ export default {
         if (existing.status !== "pending") {
           return json({ ok: false, error: "Approval is no longer pending" }, 409, origin);
         }
-        const updated = await env.RIRI_DB!.prepare(
-          "UPDATE approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decided_by = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
-        ).bind(decision, principal.ownerId, approvalId, new Date().toISOString()).run();
-        if ((updated.meta?.changes ?? 0) !== 1) {
+        const decisionBatch = await env.RIRI_DB!.batch([
+          env.RIRI_DB!.prepare(
+            "UPDATE approvals SET status = ?, decided_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), decided_by = ? WHERE id = ? AND status = 'pending' AND expires_at > ?"
+          ).bind(decision, principal.ownerId, approvalId, new Date().toISOString()),
+          // D1 batch is transactional and sequential. The audit insert is conditional
+          // on the immediately preceding UPDATE changing exactly one pending approval.
+          env.RIRI_DB!.prepare(
+            "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1"
+          ).bind(crypto.randomUUID(), principal.ownerId, "approval." + decision, "approval", approvalId, JSON.stringify({ decision }))
+        ]);
+        if ((decisionBatch[0]?.meta?.changes ?? 0) !== 1) {
           return json({ ok: false, error: "Approval was already decided" }, 409, origin);
         }
-        await env.RIRI_DB!.prepare(
-          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), principal.ownerId, "approval." + decision, "approval", approvalId, JSON.stringify({ decision })).run();
+        if ((decisionBatch[1]?.meta?.changes ?? 0) !== 1) {
+          throw new Error("Approval decision audit could not be persisted");
+        }
         return json({ ok: true, approval: { id: approvalId, status: decision } }, 200, origin);
       }
 
