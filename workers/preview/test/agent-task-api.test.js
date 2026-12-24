@@ -110,7 +110,13 @@ test("requires an authenticated owner session before task access", async () => {
   assert.equal(response.status, 401);
 });
 
-test("rejects an owner session without verified MFA", async () => {\n  const { env, cookie } = await setup({ mfaVerified: false });\n  const response = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body: taskBody, cookie }), env);\n  assert.equal(response.status, 401);\n});\n\ntest("queues a validated task and returns its status only to its submitting owner", async () => {
+test("rejects an owner session without verified MFA", async () => {
+  const { env, cookie } = await setup({ mfaVerified: false });
+  const response = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body: taskBody, cookie }), env);
+  assert.equal(response.status, 401);
+});
+
+\ntest("queues a validated task and returns its status only to its submitting owner", async () => {
   const { env, db, cookie } = await setup();
   const created = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body: taskBody, cookie }), env);
   assert.equal(created.status, 202);
