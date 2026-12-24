@@ -78,10 +78,11 @@ function makeDb() {
   return db;
 }
 
-async function setup() {
+async function setup({ mfaVerified = true } = {}) {
   const db = makeDb();
   const env = { RIRI6_DB: db, OWNER_ID: "ri6-owner", RIRI6_APP_ORIGIN: "https://rishiriya927.github.io" };
   const session = await createOwnerSession(env, env.OWNER_ID);
+  db.sessions[0].mfa_verified = mfaVerified ? 1 : 0;
   const cookie = session.cookie.split(";")[0];
   return { env, db, cookie };
 }
@@ -109,7 +110,7 @@ test("requires an authenticated owner session before task access", async () => {
   assert.equal(response.status, 401);
 });
 
-test("queues a validated task and returns its status only to its submitting owner", async () => {
+test("rejects an owner session without verified MFA", async () => {\n  const { env, cookie } = await setup({ mfaVerified: false });\n  const response = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body: taskBody, cookie }), env);\n  assert.equal(response.status, 401);\n});\n\ntest("queues a validated task and returns its status only to its submitting owner", async () => {
   const { env, db, cookie } = await setup();
   const created = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body: taskBody, cookie }), env);
   assert.equal(created.status, 202);
