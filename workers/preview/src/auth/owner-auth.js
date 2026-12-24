@@ -1,4 +1,5 @@
 import { verifyPassword } from "./password.js";
+import { createMfaChallenge, verifyMfaChallenge } from "./mfa-challenge.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import {
   getOwnerSession,
@@ -63,7 +64,7 @@ export async function handleOwnerAuth(request, env) {
   const path = url.pathname;
   const method = request.method;
 
-  if (!["/api/auth/login", "/api/auth/session", "/api/auth/logout"].includes(path)) {
+  if (!["/api/auth/login", "/api/auth/mfa/verify", "/api/auth/session", "/api/auth/logout"].includes(path)) {
     return json({ ok: false, error: "not_found" }, 404);
   }
   if (!env?.RIRI6_DB) return json({ ok: false, error: "auth_unavailable" }, 503);
@@ -115,10 +116,32 @@ export async function handleOwnerAuth(request, env) {
       return json({ ok: false, error: "invalid_credentials" }, 401);
     }
 
-    // Password verification is only the first factor. Until the complete
-    // server-side MFA challenge/verification flow is configured, fail closed:
-    // never mint a password-only owner session.
-    return json({ ok: false, error: "mfa_verification_required" }, 503);
+    try {
+      const credential = await env.RIRI6_DB.prepare(
+        "SELECT owner_id FROM owner_totp_credentials WHERE owner_id = ?1 AND mfa_enabled = 1 LIMIT 1"
+      ).bind(env.OWNER_ID).first();
+      if (!credential || typeof env.TOTP_ENCRYPTION_KEY !== "string") {
+        return json({ ok: false, error: "mfa_not_configured" }, 503);
+      }
+      const challenge = await createMfaChallenge(env, env.OWNER_ID);
+      return json({ ok: true, mfaRequired: true, ...challenge }, 200);
+    } catch {
+      return json({ ok: false, error: "mfa_temporarily_unavailable" }, 503);
+    }
+  }
+
+  if (path === "/api/auth/mfa/verify" && method === "POST") {
+    const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!body || typeof body.challengeId !== "string" || typeof body.code !== "string") {
+      return json({ ok: false, error: "invalid_request" }, 400);
+    }
+    try {
+      const verified = await verifyMfaChallenge(env, env.OWNER_ID, body.challengeId, body.code);
+      if (!verified) return json({ ok: false, error: "invalid_or_expired_mfa_challenge" }, 401);
+      return json({ ok: true, mfaVerified: true, sessionIssued: false });
+    } catch {
+      return json({ ok: false, error: "mfa_temporarily_unavailable" }, 503);
+    }
   }
 
   if (path === "/api/auth/logout" && method === "POST") {
