@@ -58,7 +58,7 @@ async function setup(now = 1_700_000_000_000) {
   const rawKey = crypto.getRandomValues(new Uint8Array(32));
   const key = await importTotpEncryptionKey(rawKey);
   const encryptedSecret = await encryptTotpSecret(ownerId, secret, key);
-  const encodedKey = btoa(String.fromCharCode(...rawKey)).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  const encodedKey = btoa(String.fromCharCode(...rawKey)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
   const db = fakeDb({ ownerId, encryptedSecret });
   const env = { RIRI6_DB: db, TOTP_ENCRYPTION_KEY: encodedKey };
   return { env, db, ownerId, secret, now };
