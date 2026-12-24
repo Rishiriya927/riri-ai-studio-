@@ -110,7 +110,7 @@ class MemoryD1 {
         } else if (sql.includes("INSERT INTO approvals")) {
           db.approvals.push({ id: values[0], action_type: values[1], title: values[2], details: values[3], task_id: values[4], action_kind: values[5], reason: values[6], requested_at: values[7], target_id: values[8], request_fingerprint: values[9], expires_at: values[10], budget_limit_minor: values[11], budget_currency: values[12], status: "pending" });
           db.lastChanges = 1;
-        } else if (sql.includes("UPDATE approvals SET consumed_at")) {
+        } else if (sql.includes("UPDATE approvals") && sql.includes("SET consumed_at")) {
           const row=db.approvals.find(x=>x.id===values[2]&&x.status==="approved"&&x.action_kind===values[3]&&x.target_id===values[4]&&x.request_fingerprint===values[5]&&x.expires_at>values[6]&&x.consumed_at==null&&((values[7]===null&&values[8]===null)||(values[7]!==null&&values[8]!==null&&x.budget_limit_minor!==null&&x.budget_currency===values[8]&&values[7]<=x.budget_limit_minor)));
           if(row){row.consumed_at=values[0];row.executed_by=values[1];}
           db.lastChanges=row?1:0;
@@ -455,6 +455,7 @@ test("Story Studio API rejects missing projects and duplicate scene sequences", 
 
 test("ElevenLabs voice catalogue requires a server-side API secret and returns filtered metadata", async () => {
   const {call,auth,env}=setup();
+  env.ELEVENLABS_API_KEY = "";
   const missing=await call("/api/audio-voices/catalog?language=en",{headers:auth});
   assert.equal(missing.status,503);
   env.ELEVENLABS_API_KEY="test-elevenlabs-key";
