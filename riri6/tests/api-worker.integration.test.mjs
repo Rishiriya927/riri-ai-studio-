@@ -637,3 +637,51 @@ test("API keeps approval listing separate from approval decision permission", as
   assert.equal(decide.status, 403);
 });
 
+
+
+test("owner login challenge endpoint enforces exact configured origin", async () => {
+  const { call } = setup();
+  const response = await call("/api/auth/login/challenge", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://evil.example", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify({ credential: "long-enough-test-credential" })
+  });
+  assert.equal(response.status, 403);
+});
+
+test("owner login challenge endpoint requires a trusted edge source address", async () => {
+  const { call } = setup();
+  const response = await call("/api/auth/login/challenge", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://hq.example.test" },
+    body: JSON.stringify({ credential: "long-enough-test-credential" })
+  });
+  assert.equal(response.status, 400);
+});
+
+test("owner login challenge endpoint fails closed when server TOTP key is not configured", async () => {
+  const { call } = setup();
+  const response = await call("/api/auth/login/challenge", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://hq.example.test", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify({ credential: "long-enough-test-credential" })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "Owner authentication is unavailable" });
+});
+
+test("owner login completion endpoint fails closed without server TOTP configuration", async () => {
+  const { call } = setup();
+  const response = await call("/api/auth/login/complete", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://hq.example.test", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify({
+      credential: "long-enough-test-credential",
+      attemptId: "22222222-2222-4222-8222-222222222222",
+      challengeId: "11111111-1111-4111-8111-111111111111",
+      code: "123456"
+    })
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "Owner authentication is unavailable" });
+});
