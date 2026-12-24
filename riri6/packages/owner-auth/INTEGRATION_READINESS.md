@@ -2,52 +2,72 @@
 
 ## Current implementation status
 
-The API Worker is no longer using the legacy `OWNER_API_TOKEN` bearer-token
-guard. Its current protected API path uses a server-validated owner session
-cookie, checks the configured browser origin and CSRF protections, confirms
-the session's MFA state, loads permission grants from D1, and denies unknown
-route/method combinations by default.
+The API Worker no longer accepts the legacy `OWNER_API_TOKEN` bearer-token
+authentication bypass. Protected API requests use a server-validated owner
+session cookie, exact configured browser-origin and CSRF checks, an MFA-verified
+session, persisted D1 permission grants, and deny-by-default route/method
+authorization.
 
-The Worker includes owner credential challenge and completion routes, TOTP
-enrollment and verification dependencies, encrypted TOTP secret handling,
-session issuance/revocation, and audit events using the verified owner ID.
-These are code-level integrations; runtime readiness still depends on the
-required isolated environment bindings, database schema, and end-to-end
-verification.
+The Worker includes owner credential challenge and completion routes, RFC 6238
+TOTP enrollment and verification dependencies, encrypted TOTP secret handling,
+session issuance and revocation, and audit events attributed to the verified
+owner ID. These are code-level integrations; runtime readiness still depends
+on the isolated environment bindings, database schema, owner credentials, and
+staging end-to-end verification.
 
 ## Approval execution boundary
 
-The approval-policy package provides an atomic D1 approval-consumption
-primitive and an `executeApprovedAction` wrapper. The wrapper consumes the
-approval before invoking its executor and records execution outcomes.
+The approval-policy package provides an atomic D1 single-use approval
+consumption primitive and an `executeApprovedAction` wrapper. It binds the
+approval ID, action kind, target, canonical request fingerprint, expiry,
+consumption state, budget, currency, and verified executor identity. The
+authorization audit is part of the same D1 batch as the conditional consume;
+the protected executor is not called unless both statements succeed. Execution
+success or failure is recorded under the verified owner ID.
 
-**Important: the Worker has not yet integrated this wrapper into a real
-provider-side-effect path.** The route
-`POST /api/audio-generation/approvals/consume` deliberately returns HTTP 503
-with `server_side_approval_record_required`. Audio preflight reports
-`canGenerate: false` and `execution: not_connected`. This fail-closed
-behavior must remain until the Worker can load the authoritative approval
-record, bind action/target/fingerprint/expiry/budget, consume it atomically,
-and invoke the protected provider operation in one trusted server-side path.
+The API Worker now has a concrete protected ElevenLabs speech path:
+
+- `POST /api/audio-generation/approvals` loads the saved project voice,
+  constructs the exact speech request server-side, calculates a configured
+  conservative estimate, and atomically persists the pending approval and
+  request audit.
+- The existing MFA-protected approval decision route records the decision.
+- `POST /api/audio-generation/execute` accepts only the approval ID, loads
+  the authoritative D1 record, requires the same verified owner who approved
+  it, rechecks the voice, expiry, budget, currency, cost estimate, and canonical
+  fingerprint, then consumes the approval immediately before calling ElevenLabs.
+- Generated MP3 output is written to private R2 storage and registered as a
+  private media asset. Authorization and execution outcomes are audited.
+- There is no provider fallback. The legacy
+  `POST /api/audio-generation/approvals/consume` endpoint remains disabled;
+  client-supplied approval metadata is never trusted.
+
+The provider path requires the server-side `ELEVENLABS_API_KEY` secret and
+owner-configured `ELEVENLABS_COST_PER_1000_CHARS_MINOR` plus
+`ELEVENLABS_BILLING_CURRENCY` settings. The configured rate is an estimate,
+not a provider-issued quote; it must be set conservatively for the actual
+ElevenLabs account and billing currency. No live provider request is made by CI.
 
 ## Remaining verification before Step 6 can be marked complete
 
-1. Pass the current branch CI checks, including typecheck, tests, and the
-   staging Worker build dry-run.
-2. Verify login credential checks, RFC 6238 TOTP enrollment and verification,
-   encrypted secret storage, challenge expiry, attempt limits, and replay
-   prevention with positive and negative tests.
-3. Verify session issuance, cookie attributes, expiry, revocation, exact
-   Origin/Referer handling, CSRF checks, and rejection of invalid or revoked
-   sessions.
-4. Verify deny-by-default permissions on every protected route and method,
-   including privilege-escalation negative tests.
-5. Integrate the approval execution gate only into a trusted server-side
-   executor. Verify atomic one-time consumption and action, target,
-   fingerprint, expiry, budget, and verified-owner binding; test audit outcomes
-   and ensure no executor call occurs on any authorization failure.
-6. Keep provider execution disabled until those tests pass. Do not treat
-   client-supplied approval metadata as authority.
+1. Pass the latest branch CI checks, including typecheck, validation, all unit
+   and Worker integration tests, and the staging Worker build dry-run.
+2. Complete the positive and negative runtime checks for login credentials,
+   TOTP enrollment and verification, encrypted secret storage, challenge
+   expiry, attempt limits, replay prevention, session issuance, cookie
+   attributes, expiry, revocation, Origin/Referer, CSRF, and revoked sessions.
+3. Verify deny-by-default permissions on every protected route and method,
+   including privilege-escalation attempts.
+4. Verify the new approved ElevenLabs execution path in an isolated staging
+   environment using the actual configured secret and cost settings. Confirm
+   one-time execution, replay denial, mismatch/expiry/budget rejection,
+   verified-owner binding, private media persistence, and audit outcomes.
+5. Migration `0013_approval_execution_gate.sql` must be applied only to the
+   dedicated RiRi 6.0 staging database after separate explicit owner approval.
+   It has not been applied by this development work.
+6. Do not declare runtime Step 6 complete until staging verification succeeds.
+   Keep provider calls unavailable where required configuration or schema is
+   missing.
 
 ## Operational boundaries
 
