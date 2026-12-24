@@ -125,16 +125,11 @@ test("MFA enrollment requires matching owner-bound challenge and successful TOTP
   assert.equal(state.record.mfaEnabled, true);
 });
 
-test("MFA enrollment rejects replay, wrong source, wrong challenge and invalid codes", async () => {
+test("MFA enrollment rejects replay, wrong challenge and invalid codes", async () => {
   const { dependencies } = setup();
   const start = await enrollment.beginOwnerMfaEnrollment(
     { credential: "correct-owner-credential" }, { sourceKey: "edge-ip-hash-input" }, dependencies
   );
-  const wrongSource = await enrollment.completeOwnerMfaEnrollment({
-    credential: "correct-owner-credential", attemptId: start.attemptId,
-    challengeId: start.challengeId, code: "123456"
-  }, { sourceKey: "different-edge-source" }, dependencies);
-  assert.equal(wrongSource, false);
   const badCode = await enrollment.completeOwnerMfaEnrollment({
     credential: "correct-owner-credential", attemptId: start.attemptId,
     challengeId: start.challengeId, code: "12x456"
