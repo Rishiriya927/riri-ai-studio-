@@ -31,6 +31,8 @@ async function loadTypeScriptModule(filePath) {
 const sourcePath = fileURLToPath(new URL("../apps/api-worker/src/index.ts", import.meta.url));
 const workerUrl = await loadTypeScriptModule(sourcePath);
 const { default: worker } = await import(workerUrl);
+const fingerprintModuleUrl = await loadTypeScriptModule(resolve(dirname(sourcePath), "../../../packages/approval-policy/src/request-fingerprint.ts"));
+const { createApprovalRequestFingerprint } = await import(fingerprintModuleUrl);
 
 class MemoryD1 {
   projects = [];
@@ -321,6 +323,24 @@ test("approval request rolls back when its audit record cannot be written", asyn
   assert.equal(response.status, 500);
   assert.equal(db.approvals.length, 0);
   assert.equal(db.auditLogs.length, 0);
+});
+
+test("approval API persists the canonical versioned fingerprint from validated scope", async () => {
+  const { call, auth, db } = setup();
+  const reason = "Fingerprint integration check";
+  const response = await call("/api/approvals", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ actionKind: "publish", reason, targetId: "channel-fingerprint" })
+  });
+  assert.equal(response.status, 201);
+  const approval = (await response.json()).approval;
+  const expected = await createApprovalRequestFingerprint({
+    actionKind: "publish", targetId: "channel-fingerprint",
+    payload: { taskId: null, reason }
+  });
+  assert.equal(approval.requestFingerprint, expected);
+  assert.equal(db.approvals[0].request_fingerprint, expected);
+  assert.match(expected, /^sha256:v1:[a-f0-9]{64}$/);
 });
 
 test("MFA-authenticated owner can decide an approval only once", async () => {
