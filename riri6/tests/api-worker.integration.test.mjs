@@ -102,9 +102,9 @@ class MemoryD1 {
         } else if (sql.includes("INSERT INTO channels")) {
           db.channels.push({ id: values[0], platform: values[1], display_name: values[2], external_account_id: values[3], status: "disconnected" });
         } else if (sql.includes("INSERT INTO approvals")) {
-          db.approvals.push({ id: values[0], action_type: values[1], title: values[2], details: values[3], task_id: values[4], action_kind: values[5], reason: values[6], status: "pending" });
+          db.approvals.push({ id: values[0], action_type: values[1], title: values[2], details: values[3], task_id: values[4], action_kind: values[5], reason: values[6], requested_at: values[7], target_id: values[8], request_fingerprint: values[9], expires_at: values[10], budget_limit_minor: values[11], budget_currency: values[12], status: "pending" });
         } else if (sql.includes("UPDATE approvals SET status")) {
-          const row = db.approvals.find(x => x.id === values[2] && x.status === "pending");
+          const row = db.approvals.find(x => x.id === values[2] && x.status === "pending" && x.expires_at > values[3]);
           if (row) row.status = values[0];
           return { meta: { changes: row ? 1 : 0 } };
         } else if (sql.includes("INSERT OR IGNORE INTO speech_approval_consumptions")) {
@@ -294,7 +294,7 @@ test("MFA-authenticated owner can decide an approval only once", async () => {
   const { call, auth, db } = setup();
   const requested = await call("/api/approvals", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ actionKind: "publish", reason: "Owner review before publishing" })
+    body: JSON.stringify({ actionKind: "publish", reason: "Owner review before publishing", targetId: "channel-1" })
   });
   assert.equal(requested.status, 201);
   const id = (await requested.json()).approval.id;
