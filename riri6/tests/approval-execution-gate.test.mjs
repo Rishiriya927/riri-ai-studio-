@@ -106,7 +106,8 @@ test("execution helper consumes before execution and records the success outcome
   assert.deepEqual(result, { authorized: true, value: "provider-result" });
   assert.deepEqual(order, ["protected-executor"]);
   assert.equal(db.calls.length, 3);
-  assert.equal(db.calls[1].values[2], "approval.execution_authorized");
+  assert.match(db.calls[1].sql, /approval\.execution_authorized/);
+  assert.equal(db.calls[1].values[2], request.approvalId);
   assert.equal(db.calls[2].values[2], "approval.execution_succeeded");
 });
 
