@@ -41,44 +41,49 @@ export async function consumeApprovalForExecution(
     (currency !== undefined && !/^[A-Z]{3}$/.test(currency))
   ) return { consumed: false, reason: "invalid_request" };
 
-  const result = await db.prepare(
-    `UPDATE approvals
-       SET consumed_at = ?1, executed_by = ?2
-     WHERE id = ?3
-       AND status = 'approved'
-       AND action_kind = ?4
-       AND target_id = ?5
-       AND request_fingerprint = ?6
-       AND expires_at > ?7
-       AND consumed_at IS NULL
-       AND (
-         (?8 IS NULL AND ?9 IS NULL)
-         OR
-         (?8 IS NOT NULL AND ?9 IS NOT NULL
-           AND budget_limit_minor IS NOT NULL
-           AND budget_currency = ?9
-           AND ?8 <= budget_limit_minor)
-       )
-     RETURNING id`
-  ).bind(
-    now, executorId, approvalId, actionKind, targetId, requestFingerprint,
-    now, amountMinor ?? null, currency ?? null
-  ).first<{ id: string }>();
+  // D1 batch is transactional and sequential: the audit insert only runs when
+  // the immediately preceding conditional UPDATE consumed exactly one row.
+  // If audit persistence fails, the batch rolls back and the approval stays approved.
+  const batch = await db.batch([
+    db.prepare(
+      `UPDATE approvals
+         SET consumed_at = ?1, executed_by = ?2
+       WHERE id = ?3
+         AND status = 'approved'
+         AND action_kind = ?4
+         AND target_id = ?5
+         AND request_fingerprint = ?6
+         AND expires_at > ?7
+         AND consumed_at IS NULL
+         AND (
+           (?8 IS NULL AND ?9 IS NULL)
+           OR
+           (?8 IS NOT NULL AND ?9 IS NOT NULL
+             AND budget_limit_minor IS NOT NULL
+             AND budget_currency = ?9
+             AND ?8 <= budget_limit_minor)
+         )`
+    ).bind(
+      now, executorId, approvalId, actionKind, targetId, requestFingerprint,
+      now, amountMinor ?? null, currency ?? null
+    ),
+    db.prepare(
+      `INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json)
+       SELECT ?1, ?2, 'approval.execution_authorized', 'approval', ?3, ?4
+       WHERE changes() = 1`
+    ).bind(
+      crypto.randomUUID(), executorId, approvalId,
+      JSON.stringify({ actionKind, targetId, requestFingerprint, amountMinor: amountMinor ?? null, currency: currency ?? null })
+    )
+  ]);
 
-  if (!result?.id) {
+  if ((batch[0]?.meta?.changes ?? 0) !== 1) {
     // Deliberately do not reveal which predicate failed to an untrusted caller.
     return { consumed: false, reason: "not_found_or_not_approved" };
   }
-
-  // If audit persistence fails, execution must stop. The approval remains consumed,
-  // which is the safe failure mode (never retry a protected side effect on uncertainty).
-  await db.prepare(
-    `INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json)
-     VALUES (?1, ?2, 'approval.execution_authorized', 'approval', ?3, ?4)`
-  ).bind(
-    crypto.randomUUID(), executorId, approvalId,
-    JSON.stringify({ actionKind, targetId, requestFingerprint, amountMinor: amountMinor ?? null, currency: currency ?? null })
-  ).run();
+  if ((batch[1]?.meta?.changes ?? 0) !== 1) {
+    throw new Error("approval_execution_audit_not_persisted");
+  }
 
   return { consumed: true, reason: "consumed" };
 }
