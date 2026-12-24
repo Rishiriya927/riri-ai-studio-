@@ -1,3 +1,4 @@
+export { createApprovalRequestFingerprint, type ApprovalFingerprintInput, type ApprovalFingerprintJson } from "./request-fingerprint";
 export { consumeApprovalForExecution, recordApprovalExecutionOutcome, executeApprovedAction } from "./execution-gate";
 
 export interface ApprovalPolicyInput {
