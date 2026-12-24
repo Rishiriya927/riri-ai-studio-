@@ -1,6 +1,8 @@
 import { D1OwnerSessionRepository } from "../../../packages/owner-auth/src/d1-session-repository";
 import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
 import { readSessionCookie, validateBrowserRequest } from "../../../packages/owner-auth/src/cookies";
+import { D1OwnerPermissionGrantRepository } from "../../../packages/owner-auth/src/d1-owner-permission-grant-repository";
+import { isAuthorized, type Permission } from "../../../packages/owner-auth/src/permissions";
 
 export interface Env {
   RIRI_DB?: D1Database;
@@ -70,6 +72,32 @@ function json(data: JsonRecord, status = 200, origin?: string): Response {
 interface AuthorizedPrincipal {
   ownerId: string;
   authMethod: "session";
+  mfaVerified: true;
+  permissions: readonly string[];
+}
+
+function requiredPermission(request: Request): Permission | null {
+  const path = new URL(request.url).pathname;
+  const method = request.method;
+  if (path === "/api/media") return method === "GET" ? "media:read" : method === "POST" ? "media:write" : null;
+  if (/^\/api\/media\/[A-Za-z0-9_-]{1,128}\/content$/.test(path) && method === "GET") return "media:read";
+  if (path === "/api/agents" && method === "GET") return "owner:read";
+  if (path === "/api/owner/summary" && method === "GET") return "owner:read";
+  if (path === "/api/clients") return method === "GET" ? "clients:read" : method === "POST" ? "clients:write" : null;
+  if (path === "/api/channels") return method === "GET" ? "channels:read" : method === "POST" ? "channels:write" : null;
+  if (path === "/api/audio-voices/catalog" && method === "GET") return "provider:use";
+  if (path === "/api/audio-voices/google/catalog" && method === "GET") return "provider:use";
+  if (path === "/api/audio-voices") return method === "GET" ? "media:read" : method === "POST" ? "media:write" : null;
+  if (path === "/api/audio-generation/approvals/consume" && method === "POST") return "provider:use";
+  if (path === "/api/audio-generation/preflight" && method === "POST") return "provider:use";
+  if (path === "/api/movie-timelines") return method === "GET" ? "media:read" : method === "POST" ? "media:write" : null;
+  if (path === "/api/story-projects") return method === "GET" ? "owner:read" : method === "POST" ? "owner:write" : null;
+  if (path === "/api/projects") return method === "GET" ? "owner:read" : method === "POST" ? "owner:write" : null;
+  if (path === "/api/audit-logs" && method === "GET") return "audit:read";
+  if (path === "/api/approvals") return method === "GET" ? "owner:read" : method === "POST" ? "owner:write" : null;
+  if (/^\/api\/approvals\/[a-f0-9-]{36}\/decision$/i.test(path) && method === "POST") return "approval:decide";
+  if (path === "/api/tasks") return method === "GET" ? "tasks:read" : method === "POST" ? "tasks:submit" : null;
+  return null;
 }
 
 async function getAuthorizedPrincipal(request: Request, env: Env): Promise<AuthorizedPrincipal | null> {
@@ -85,7 +113,9 @@ async function getAuthorizedPrincipal(request: Request, env: Env): Promise<Autho
         Date.now(),
         true
       );
-      return { ownerId: session.ownerId, authMethod: "session" };
+      if (session.mfaVerified !== true) return null;
+      const grants = await new D1OwnerPermissionGrantRepository(env.RIRI_DB).listForOwner(session.ownerId);
+      return { ownerId: session.ownerId, authMethod: "session", mfaVerified: true, permissions: grants.map(grant => grant.permission) };
     } catch {
       // A supplied but invalid session must never fall back to the legacy bearer token.
       return null;
@@ -178,6 +208,10 @@ export default {
     if (request.headers.get("origin") && !origin) return json({ ok: false, error: "Origin not allowed" }, 403);
     const principal = await getAuthorizedPrincipal(request, env);
     if (!principal) return json({ ok: false, error: "Unauthorized" }, 401, origin);
+    const required = requiredPermission(request);
+    if (required && !isAuthorized({ subjectId: principal.ownerId, kind: "owner", permissions: principal.permissions, mfaVerified: principal.mfaVerified }, required)) {
+      return json({ ok: false, error: "Forbidden: required owner permission is not granted" }, 403, origin);
+    }
     if (!env.RIRI_DB) return json({ ok: false, error: "Database binding is not configured" }, 503, origin);
     if (request.method === "POST" && url.pathname !== "/api/media") {
       const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
