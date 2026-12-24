@@ -183,7 +183,6 @@ function setup() {
   const env = {
     RIRI_DB: db,
     RIRI_MEDIA: { async put(key, body, options) { mediaObjects.set(key, { body, options }); }, async get(key) { const item=mediaObjects.get(key); return item ? { body: new Response(item.body).body } : null; }, async delete(key) { mediaObjects.delete(key); } },
-    ELEVENLABS_API_KEY: "test-elevenlabs-key", ELEVENLABS_COST_PER_1000_CHARS_MINOR: "7", ELEVENLABS_BILLING_CURRENCY: "USD",
     ENVIRONMENT: "test",
     ALLOWED_ORIGIN: "https://hq.example.test"
   };
@@ -839,6 +838,7 @@ test("API denies unknown routes and unsupported methods by default", async () =>
 
 test("ElevenLabs speech executes only after a matching owner-approved request and records the private asset", async () => {
   const { call, auth, db, env, mediaObjects } = setup();
+  Object.assign(env, { ELEVENLABS_API_KEY: "test-elevenlabs-key", ELEVENLABS_COST_PER_1000_CHARS_MINOR: "7", ELEVENLABS_BILLING_CURRENCY: "USD" });
   db.projects.push({ id: "project-speech-1", name: "Baxter" });
   db.audioVoiceSelections.push({ id: "voice-selection-1", project_id: "project-speech-1", language: "en", provider: "elevenlabs", provider_voice_id: "voice-123" });
   const originalFetch = globalThis.fetch;
@@ -888,7 +888,8 @@ test("ElevenLabs speech executes only after a matching owner-approved request an
 });
 
 test("ElevenLabs speech execution rejects an unapproved request without calling the provider", async () => {
-  const { call, auth, db } = setup();
+  const { call, auth, db, env } = setup();
+  Object.assign(env, { ELEVENLABS_API_KEY: "test-elevenlabs-key", ELEVENLABS_COST_PER_1000_CHARS_MINOR: "7", ELEVENLABS_BILLING_CURRENCY: "USD" });
   db.projects.push({ id: "project-speech-2", name: "Baxter" });
   db.audioVoiceSelections.push({ id: "voice-selection-2", project_id: "project-speech-2", language: "hi", provider: "elevenlabs", provider_voice_id: "voice-456" });
   let providerCalls = 0;
