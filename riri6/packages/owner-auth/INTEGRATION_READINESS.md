@@ -1,57 +1,58 @@
-# Owner Authentication Integration Readiness
+# Owner Authentication and Approval Integration Readiness
 
-## Status
+## Current implementation status
 
-The Owner Authentication package currently provides session-token digesting,
-session validation, and D1-backed session lookup/revocation primitives.
-These primitives are not, by themselves, a complete login system.
+The API Worker is no longer using the legacy `OWNER_API_TOKEN` bearer-token
+guard. Its current protected API path uses a server-validated owner session
+cookie, checks the configured browser origin and CSRF protections, confirms
+the session's MFA state, loads permission grants from D1, and denies unknown
+route/method combinations by default.
 
-The API Worker currently authorizes API requests with the development
-`OWNER_API_TOKEN` bearer-token guard. The D1 session repository is not wired
-into that request-authentication path.
+The Worker includes owner credential challenge and completion routes, TOTP
+enrollment and verification dependencies, encrypted TOTP secret handling,
+session issuance/revocation, and audit events using the verified owner ID.
+These are code-level integrations; runtime readiness still depends on the
+required isolated environment bindings, database schema, and end-to-end
+verification.
 
-## Implemented foundations
+## Approval execution boundary
 
-- SHA-256 digest generation for session tokens.
-- Session lookup by a validated 64-character lowercase hexadecimal digest.
-- Session expiry, revocation, timestamp, owner identifier, and MFA-state checks.
-- Conditional D1 revocation update.
-- Unit-level tests for malformed digest and revocation inputs.
+The approval-policy package provides an atomic D1 approval-consumption
+primitive and an `executeApprovedAction` wrapper. The wrapper consumes the
+approval before invoking its executor and records execution outcomes.
 
-## Required before login integration
+**Important: the Worker has not yet integrated this wrapper into a real
+provider-side-effect path.** The route
+`POST /api/audio-generation/approvals/consume` deliberately returns HTTP 503
+with `server_side_approval_record_required`. Audio preflight reports
+`canGenerate: false` and `execution: not_connected`. This fail-closed
+behavior must remain until the Worker can load the authoritative approval
+record, bind action/target/fingerprint/expiry/budget, consume it atomically,
+and invoke the protected provider operation in one trusted server-side path.
 
-1. **Credential verification:** define and implement a server-side owner
-   credential verifier. Never accept a client-provided owner ID as proof.
-2. **MFA verification:** implement a trusted server-side MFA challenge and
-   verification flow. Do not set `mfaVerified` from an untrusted request body.
-3. **Session issuance:** add cryptographically secure token generation,
-   persist only its SHA-256 digest, and return the raw token only through the
-   selected secure transport.
-4. **Transport protections:** decide cookie attributes (HttpOnly, Secure,
-   SameSite), CSRF protection, origin policy, and logout semantics before
-   enabling browser-based cookie sessions.
-5. **Database readiness:** review and explicitly approve migration
-   `0004_security_ledger_constraints.sql` against an isolated staging D1
-   database. Do not apply it to an existing or production database as part of
-   this integration task.
-6. **Runtime integration:** add Worker authentication tests covering missing,
-   invalid, expired, revoked, and non-MFA sessions before replacing the
-   development bearer-token guard.
-7. **Operational controls:** define session lifetime, rotation, concurrent
-   session policy, audit events, and recovery behavior.
+## Remaining verification before Step 6 can be marked complete
 
-## Safe integration sequence
+1. Pass the current branch CI checks, including typecheck, tests, and the
+   staging Worker build dry-run.
+2. Verify login credential checks, RFC 6238 TOTP enrollment and verification,
+   encrypted secret storage, challenge expiry, attempt limits, and replay
+   prevention with positive and negative tests.
+3. Verify session issuance, cookie attributes, expiry, revocation, exact
+   Origin/Referer handling, CSRF checks, and rejection of invalid or revoked
+   sessions.
+4. Verify deny-by-default permissions on every protected route and method,
+   including privilege-escalation negative tests.
+5. Integrate the approval execution gate only into a trusted server-side
+   executor. Verify atomic one-time consumption and action, target,
+   fingerprint, expiry, budget, and verified-owner binding; test audit outcomes
+   and ensure no executor call occurs on any authorization failure.
+6. Keep provider execution disabled until those tests pass. Do not treat
+   client-supplied approval metadata as authority.
 
-1. Implement and test credential/MFA verification contracts without connecting
-   a live database.
-2. Implement session issuance and repository tests using mocks.
-3. Provision and approve an isolated staging environment separately.
-4. Review and apply the required migration only after explicit approval.
-5. Integrate the Worker route guard and run end-to-end staging tests.
-6. Keep production deployment and any RiRi 5.0 resource changes out of this
-   development PR.
+## Operational boundaries
 
-## Explicit non-goals
-
-This document does not authorize migrations, resource provisioning, secret
-changes, production authentication changes, deployment, or PR merge.
+- Migrations may be added as code and tested, but must not be applied to any
+  database without separate explicit approval.
+- No deployment, production writes, secrets or permission changes, spending,
+  destructive actions, or merge are authorized by this development work.
+- RiRi 5.0 resources remain isolated from RiRi 6.0 development.
