@@ -685,3 +685,39 @@ test("owner login completion endpoint fails closed without server TOTP configura
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { ok: false, error: "Owner authentication is unavailable" });
 });
+
+test("owner MFA enrollment start enforces exact configured origin", async () => {
+  const { call } = setup();
+  const response = await call("/api/auth/mfa/enroll/start", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://evil.example", "cf-connecting-ip": "203.0.113.9" },
+    body: JSON.stringify({ credential: "long-enough-test-credential" })
+  });
+  assert.equal(response.status, 403);
+});
+
+test("owner MFA enrollment start requires a trusted edge source address", async () => {
+  const { call } = setup();
+  const response = await call("/api/auth/mfa/enroll/start", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: "https://hq.example.test" },
+    body: JSON.stringify({ credential: "long-enough-test-credential" })
+  });
+  assert.equal(response.status, 400);
+});
+
+test("owner MFA enrollment endpoints fail closed without server TOTP encryption configuration", async () => {
+  const { call } = setup();
+  const headers = { "content-type": "application/json", origin: "https://hq.example.test", "cf-connecting-ip": "203.0.113.9" };
+  const start = await call("/api/auth/mfa/enroll/start", {
+    method: "POST", headers, body: JSON.stringify({ credential: "long-enough-test-credential" })
+  });
+  assert.equal(start.status, 503);
+  assert.deepEqual(await start.json(), { ok: false, error: "Owner MFA enrollment is unavailable" });
+  const complete = await call("/api/auth/mfa/enroll/complete", {
+    method: "POST", headers,
+    body: JSON.stringify({ credential: "long-enough-test-credential", attemptId: "22222222-2222-4222-8222-222222222222", challengeId: "11111111-1111-4111-8111-111111111111", code: "123456" })
+  });
+  assert.equal(complete.status, 503);
+  assert.deepEqual(await complete.json(), { ok: false, error: "Owner MFA enrollment is unavailable" });
+});
