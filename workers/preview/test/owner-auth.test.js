@@ -121,7 +121,7 @@ test("password-only login fails closed and never creates an owner session", asyn
     env
   );
   assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { ok: false, error: "mfa_verification_required" });
+  assert.deepEqual(await response.json(), { ok: false, error: "mfa_not_configured" });
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(db.rows.length, 0);
   assert.deepEqual(limiter.actions.map(item => item.action), ["check"]);
