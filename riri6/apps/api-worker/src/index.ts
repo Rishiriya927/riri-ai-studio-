@@ -823,12 +823,21 @@ export default {
         const requestFingerprint = "sha256:" + Array.from(digest).map(value => value.toString(16).padStart(2, "0")).join("");
         const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
         const id = crypto.randomUUID();
-        await env.RIRI_DB!.prepare(
-          "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(id, actionKind, reason.slice(0, 120), reason, taskId, actionKind, reason, new Date().toISOString(), targetId, requestFingerprint, expiresAt, budgetLimitMinor ?? null, budgetCurrency).run();
-        await env.RIRI_DB!.prepare(
-          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
-        ).bind(crypto.randomUUID(), principal.ownerId, "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId, targetId, requestFingerprint, expiresAt, budgetLimitMinor: budgetLimitMinor ?? null, budgetCurrency })).run();
+        const creationBatch = await env.RIRI_DB!.batch([
+          env.RIRI_DB!.prepare(
+            "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(id, actionKind, reason.slice(0, 120), reason, taskId, actionKind, reason, new Date().toISOString(), targetId, requestFingerprint, expiresAt, budgetLimitMinor ?? null, budgetCurrency),
+          // Persist the audit record in the same D1 transaction as the approval.
+          env.RIRI_DB!.prepare(
+            "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1"
+          ).bind(crypto.randomUUID(), principal.ownerId, "approval.requested", "approval", id, JSON.stringify({ actionKind, taskId, targetId, requestFingerprint, expiresAt, budgetLimitMinor: budgetLimitMinor ?? null, budgetCurrency }))
+        ]);
+        if ((creationBatch[0]?.meta?.changes ?? 0) !== 1) {
+          throw new Error("Approval request could not be persisted");
+        }
+        if ((creationBatch[1]?.meta?.changes ?? 0) !== 1) {
+          throw new Error("Approval request audit could not be persisted");
+        }
         return json({ ok: true, approval: { id, taskId, actionKind, reason, targetId, requestFingerprint, expiresAt, budgetLimitMinor: budgetLimitMinor ?? null, budgetCurrency, status: "pending" } }, 201, origin);
       }
 
