@@ -634,8 +634,8 @@ export default {
         const details = JSON.stringify({ ...payload, estimatedCostMinor, currency });
         const result = await env.RIRI_DB!.batch([
           env.RIRI_DB!.prepare(
-            "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)"
-          ).bind(approvalId, "speech_generation", reason.slice(0, 120), details, actionKind, reason, now, projectId, requestFingerprint, expiresAt, budgetLimitMinor, currency),
+            "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(approvalId, "speech_generation", reason.slice(0, 120), details, null, actionKind, reason, now, projectId, requestFingerprint, expiresAt, budgetLimitMinor, currency),
           env.RIRI_DB!.prepare(
             "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1"
           ).bind(crypto.randomUUID(), principal.ownerId, "approval.requested", "approval", approvalId,
