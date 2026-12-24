@@ -402,39 +402,13 @@ export default {
       }
 
       if (request.method === "POST" && url.pathname === "/api/audio-generation/approvals/consume") {
-        const body = await readJson(request);
-        const requestId = textField(body?.requestId,128);
-        const fingerprint = textField(body?.requestFingerprint,2048);
-        const approvedBy = textField(body?.approvedBy,128);
-        const approvedAt = textField(body?.approvedAt,64);
-        const expiresAt = textField(body?.expiresAt,64);
-        const currency = textField(body?.currency,3);
-        const maxCostMinor = body?.maxCostMinor;
-        const estimatedCostMinor = body?.estimatedCostMinor;
-        const requestMaxCostMinor = body?.requestMaxCostMinor;
-        const approvedMs = approvedAt ? Date.parse(approvedAt) : NaN;
-        const expiryMs = expiresAt ? Date.parse(expiresAt) : NaN;
-        const now = Date.now();
-        if (!requestId || !fingerprint || !approvedBy || !approvedAt || !expiresAt || !currency ||
-            currency.length !== 3 || !Number.isSafeInteger(maxCostMinor) || (maxCostMinor as number) < 0 ||
-            !Number.isSafeInteger(estimatedCostMinor) || (estimatedCostMinor as number) < 0 ||
-            !Number.isSafeInteger(requestMaxCostMinor) || (requestMaxCostMinor as number) < 0) {
-          return json({ok:false,error:"A request fingerprint, owner, valid timestamps, currency and integer cost limits are required"},400,origin);
-        }
-        if (!Number.isFinite(approvedMs) || !Number.isFinite(expiryMs) || approvedMs > now || expiryMs <= now || expiryMs <= approvedMs) {
-          return json({ok:false,error:"Owner approval is not active or has expired"},409,origin);
-        }
-        if ((maxCostMinor as number) > (requestMaxCostMinor as number) || (estimatedCostMinor as number) > (maxCostMinor as number)) {
-          return json({ok:false,error:"Estimated cost exceeds the owner-approved maximum"},409,origin);
-        }
-        const inserted = await env.RIRI_DB!.prepare(
-          "INSERT OR IGNORE INTO speech_approval_consumptions (request_id,request_fingerprint,approved_by,approved_at,expires_at,max_cost_minor,currency,consumed_at) VALUES (?,?,?,?,?,?,?,?)"
-        ).bind(requestId,fingerprint,approvedBy,approvedAt,expiresAt,maxCostMinor,currency,new Date(now).toISOString()).run();
-        if (!inserted.success) throw new Error("Speech approval consumption could not be persisted");
-        if ((inserted.meta?.changes ?? 0) !== 1) return json({ok:false,error:"Owner approval has already been consumed"},409,origin);
-        await env.RIRI_DB!.prepare("INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)")
-          .bind(crypto.randomUUID(),principal.ownerId,"speech_approval.consumed","speech_request",requestId,JSON.stringify({requestFingerprint:fingerprint,maxCostMinor,currency})).run();
-        return json({ok:true,consumed:true,requestId,consumedAt:new Date(now).toISOString()},200,origin);
+        // Fail closed until consumption loads the approval decision from a trusted
+        // server-side record and binds action, target, fingerprint, expiry and budget.
+        // Client-supplied approvedBy/approvedAt fields are never authoritative.
+        return json({
+          ok: false,
+          error: "server_side_approval_record_required"
+        }, 503, origin);
       }
 
       if (request.method === "POST" && url.pathname === "/api/audio-generation/preflight") {

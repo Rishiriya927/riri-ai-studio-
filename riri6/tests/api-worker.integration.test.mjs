@@ -566,16 +566,13 @@ test("malformed JSON returns a validation error without writing a project", asyn
   assert.equal(db.projects.length, 0);
 });
 
-test("speech approval consumption persists once in D1 and rejects replay", async()=>{
+test("speech approval consumption fails closed when no trusted server-side approval record is wired", async()=> {
  const {call,auth,db}=setup();
- const payload={requestId:"speech-approval-1",requestFingerprint:"fingerprint-123",approvedBy:"owner",approvedAt:new Date(Date.now()-1000).toISOString(),expiresAt:new Date(Date.now()+60000).toISOString(),maxCostMinor:80,estimatedCostMinor:60,requestMaxCostMinor:100,currency:"USD"};
- const first=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(payload)});
- assert.equal(first.status,200);
- assert.equal((await first.json()).consumed,true);
- assert.equal(db.speechApprovalConsumptions.length,1);
- const replay=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(payload)});
- assert.equal(replay.status,409);
- assert.match((await replay.json()).error,/already been consumed/);
+ const payload={requestId:"speech-approval-1",requestFingerprint:"client-controlled",approvedBy:"owner",approvedAt:new Date().toISOString(),expiresAt:new Date(Date.now()+60000).toISOString(),maxCostMinor:80,estimatedCostMinor:60,requestMaxCostMinor:100,currency:"USD"};
+ const response=await call("/api/audio-generation/approvals/consume",{method:"POST",headers:{...auth,"content-type":"application/json"},body:JSON.stringify(payload)});
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{ok:false,error:"server_side_approval_record_required"});
+ assert.equal(db.speechApprovalConsumptions.length,0);
 });
 test("speech approval consumption rejects expired and over-budget approvals",async()=>{
  const {call,auth,db}=setup();
