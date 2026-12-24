@@ -23,7 +23,7 @@ function fakeDb() {
           if (sql.startsWith("INSERT INTO owner_sessions")) {
             rows.push({
               id: values[0], owner_id: values[1], token_digest: values[2],
-              created_at: values[3], expires_at: values[4], revoked_at: null, mfa_verified: 0
+              created_at: values[3], expires_at: values[4], revoked_at: null, mfa_verified: values[5] ?? 0
             });
             return { meta: { changes: 1 } };
           }
@@ -107,4 +107,16 @@ test("persists session timestamps as integer milliseconds for the staging D1 sch
   await revokeOwnerSession({ RIRI6_DB: db }, `__Host-riri6_session=${created.token}`);
   const update = db.calls.find(call => call.sql.startsWith("UPDATE owner_sessions"));
   assert.equal(Number.isInteger(update.values[0]), true);
+});
+
+
+test("new sessions are not MFA-verified unless the caller supplies verified MFA state", async () => {
+  const db = fakeDb();
+  await createOwnerSession({ RIRI6_DB: db }, "owner-password-only");
+  assert.equal(db.rows[0].mfa_verified, 0);
+  await createOwnerSession({ RIRI6_DB: db }, "owner-after-mfa", { mfaVerified: true });
+  assert.equal(db.rows[1].mfa_verified, 1);
+  const insert = db.calls.filter(call => call.sql.startsWith("INSERT INTO owner_sessions"));
+  assert.equal(insert[0].values[5], false === true ? 1 : 0);
+  assert.equal(insert[1].values[5], 1);
 });
