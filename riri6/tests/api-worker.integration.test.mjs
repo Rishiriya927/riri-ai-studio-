@@ -145,6 +145,14 @@ class MemoryD1 {
           db.storyCharacters.push({id:values[0],story_project_id:values[1],name:values[2],species:values[3],role:values[4],profile_json:values[5]});
         } else if (sql.includes("INSERT INTO story_scenes")) {
           db.storyScenes.push({id:values[0],story_project_id:values[1],sequence:values[2],scene_json:values[3]});
+        } else if (sql.includes("INSERT INTO audit_logs") && sql.includes("'approval.execution_authorized'")) {
+          if (db.failAuditWrites) throw new Error("audit unavailable");
+          if (sql.includes("WHERE changes() = 1") && db.lastChanges !== 1) {
+            db.lastChanges = 0;
+            return { meta: { changes: 0 } };
+          }
+          db.auditLogs.push({ id: values[0], actor_id: values[1], action: "approval.execution_authorized", target_type: "approval", target_id: values[2], detail_json: values[3] ?? null });
+          db.lastChanges = 1;
         } else if (sql.includes("INSERT INTO audit_logs")) {
           if (db.failAuditWrites) throw new Error("audit unavailable");
           if (sql.includes("WHERE changes() = 1") && db.lastChanges !== 1) {
