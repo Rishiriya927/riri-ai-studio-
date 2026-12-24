@@ -305,7 +305,7 @@ export default {
       const token = readSessionCookie(request);
       if (!token) return json({ ok: true, authenticated: false }, 200, origin);
       try {
-        const sessions = new D1OwnerSessionRepository(env.RIRI_DB);
+        const sessions = new D1OwnerSessionRepository(env.RIRI_DB!);
         const session = await validateOwnerSession(token, sessions, Date.now(), true);
         await sessions.revoke(session.id, Date.now());
         const response = json({ ok: true, authenticated: false }, 200, origin);
