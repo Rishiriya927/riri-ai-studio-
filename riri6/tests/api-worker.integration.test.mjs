@@ -40,6 +40,8 @@ class MemoryD1 {
   clients = [];
   channels = [];
   auditLogs = [];
+  lastChanges = 0;
+  failAuditWrites = false;
   storyProjects = [];
   storyCharacters = [];
   storyScenes = [];
@@ -106,6 +108,7 @@ class MemoryD1 {
         } else if (sql.includes("UPDATE approvals SET status")) {
           const row = db.approvals.find(x => x.id === values[2] && x.status === "pending" && x.expires_at > values[3]);
           if (row) row.status = values[0];
+          db.lastChanges = row ? 1 : 0;
           return { meta: { changes: row ? 1 : 0 } };
         } else if (sql.includes("INSERT OR IGNORE INTO speech_approval_consumptions")) {
           const exists=db.speechApprovalConsumptions.some(x=>x.request_id===values[0]);
@@ -131,7 +134,13 @@ class MemoryD1 {
         } else if (sql.includes("INSERT INTO story_scenes")) {
           db.storyScenes.push({id:values[0],story_project_id:values[1],sequence:values[2],scene_json:values[3]});
         } else if (sql.includes("INSERT INTO audit_logs")) {
+          if (db.failAuditWrites) throw new Error("audit unavailable");
+          if (sql.includes("WHERE changes() = 1") && db.lastChanges !== 1) {
+            db.lastChanges = 0;
+            return { meta: { changes: 0 } };
+          }
           db.auditLogs.push({ id: values[0], actor_id: values[1], action: values[2], target_type: values[3], target_id: values[4], detail_json: values[5] ?? null });
+          db.lastChanges = 1;
         }
         return { meta: { changes: 1 } };
       }
@@ -139,9 +148,20 @@ class MemoryD1 {
     return statement;
   }
   async batch(statements) {
+    const approvalsBefore = JSON.parse(JSON.stringify(this.approvals));
+    const auditBefore = JSON.parse(JSON.stringify(this.auditLogs));
+    const changesBefore = this.lastChanges;
     const results=[];
-    for (const statement of statements) results.push({ success:true, ...(await statement.run()) });
-    return results;
+    try {
+      for (const statement of statements) results.push({ success:true, ...(await statement.run()) });
+      return results;
+    } catch (error) {
+      // Model D1 batch rollback for the integration tests.
+      this.approvals = approvalsBefore;
+      this.auditLogs = auditBefore;
+      this.lastChanges = changesBefore;
+      throw error;
+    }
   }
 }
 
@@ -304,7 +324,27 @@ test("MFA-authenticated owner can decide an approval only once", async () => {
   });
   assert.equal((await decision()).status, 200);
   assert.equal(db.approvals.find(x => x.id === id).status, "approved");
+  assert.equal(db.auditLogs.filter(row => row.target_id === id && row.action === "approval.approved").length, 1);
+  assert.equal(db.auditLogs.find(row => row.target_id === id)?.actor_id, "test-owner");
   assert.equal((await decision()).status, 409);
+});
+
+test("approval decision rolls back when its audit record cannot be written", async () => {
+  const { call, auth, db } = setup();
+  const requested = await call("/api/approvals", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ actionKind: "publish", reason: "Audit rollback check", targetId: "channel-rollback" })
+  });
+  assert.equal(requested.status, 201);
+  const id = (await requested.json()).approval.id;
+  db.failAuditWrites = true;
+  const response = await call("/api/approvals/" + id + "/decision", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ decision: "approved" })
+  });
+  assert.equal(response.status, 500);
+  assert.equal(db.approvals.find(x => x.id === id).status, "pending");
+  assert.equal(db.auditLogs.some(row => row.target_id === id), false);
 });
 
 test("media upload rejects oversized streams even without Content-Length", async () => {
