@@ -1,4 +1,6 @@
 import { createApprovalRequestFingerprint } from "../../../packages/approval-policy/src/request-fingerprint";
+import { executeApprovedAction } from "../../../packages/approval-policy/src/execution-gate";
+import { estimateElevenLabsSpeechCost, synthesizeElevenLabsSpeech } from "../../../packages/provider-gateway/src/elevenlabs-tts";
 import { D1OwnerSessionRepository } from "../../../packages/owner-auth/src/d1-session-repository";
 import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
 import { readSessionCookie, validateBrowserRequest } from "../../../packages/owner-auth/src/cookies";
@@ -18,6 +20,9 @@ export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
   ELEVENLABS_API_KEY?: string;
+  /** Owner-configured conservative estimate in minor currency units per 1,000 characters. */
+  ELEVENLABS_COST_PER_1000_CHARS_MINOR?: string;
+  ELEVENLABS_BILLING_CURRENCY?: string;
   GOOGLE_CLOUD_PROJECT_ID?: string;
   GOOGLE_SERVICE_ACCOUNT_EMAIL?: string;
   GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?: string;
@@ -101,6 +106,8 @@ function requiredPermission(request: Request): Permission | null {
   if (path === "/api/audio-voices/google/catalog" && method === "GET") return "provider:use";
   if (path === "/api/audio-voices") return method === "GET" ? "media:read" : method === "POST" ? "media:write" : null;
   if (path === "/api/audio-generation/approvals/consume" && method === "POST") return "provider:use";
+  if (path === "/api/audio-generation/approvals" && method === "POST") return "provider:use";
+  if (path === "/api/audio-generation/execute" && method === "POST") return "provider:use";
   if (path === "/api/audio-generation/preflight" && method === "POST") return "provider:use";
   if (path === "/api/movie-timelines") return method === "GET" ? "media:read" : method === "POST" ? "media:write" : null;
   if (path === "/api/story-projects") return method === "GET" ? "owner:read" : method === "POST" ? "owner:write" : null;
@@ -583,6 +590,168 @@ export default {
         return json({ok:true,selection:{id,projectId,language,gender,ageCategory,voiceLabel:label,provider,providerVoiceId}},200,origin);
       }
 
+      if (request.method === "POST" && url.pathname === "/api/audio-generation/approvals") {
+        // Create a server-derived approval for one exact ElevenLabs speech request.
+        // Client-supplied fingerprints or provider prices are never trusted.
+        const body = await readJson(request);
+        const projectId = textField(body?.projectId, 128);
+        const language = textField(body?.language, 8);
+        const textValue = textField(body?.text, 10000);
+        const reason = textField(body?.reason, 2000) ?? "Owner approval requested for speech generation";
+        if (!projectId || !language || !new Set(["en", "hi"]).has(language) || !textValue) {
+          return json({ ok: false, error: "projectId, language (en/hi) and text (up to 10000 characters) are required" }, 400, origin);
+        }
+        const rate = Number(env.ELEVENLABS_COST_PER_1000_CHARS_MINOR);
+        const currency = textField(env.ELEVENLABS_BILLING_CURRENCY, 3)?.toUpperCase();
+        if (!Number.isSafeInteger(rate) || rate < 1 || !currency || !/^[A-Z]{3}$/.test(currency)) {
+          return json({ ok: false, error: "provider_cost_configuration_required" }, 503, origin);
+        }
+        const project = await env.RIRI_DB!.prepare("SELECT id FROM projects WHERE id=?").bind(projectId).first<{ id: string }>();
+        if (!project) return json({ ok: false, error: "Project not found" }, 404, origin);
+        const voice = await env.RIRI_DB!.prepare(
+          "SELECT provider, provider_voice_id FROM audio_voice_selections WHERE project_id=? AND language=?"
+        ).bind(projectId, language).first<{ provider: string; provider_voice_id: string | null }>();
+        if (!voice || voice.provider !== "elevenlabs" || !voice.provider_voice_id) {
+          return json({ ok: false, error: "An ElevenLabs voice must be selected for this project and language" }, 409, origin);
+        }
+        const estimatedCostMinor = estimateElevenLabsSpeechCost(textValue.length, rate);
+        const budgetLimitMinor = body?.maxCostMinor === undefined ? estimatedCostMinor : body.maxCostMinor;
+        if (!Number.isSafeInteger(budgetLimitMinor) || (budgetLimitMinor as number) < estimatedCostMinor) {
+          return json({ ok: false, error: "maxCostMinor must cover the configured speech cost estimate" }, 400, origin);
+        }
+        const actionKind = "speech.generate";
+        const payload = {
+          projectId, language, text: textValue, providerId: "elevenlabs",
+          voiceId: voice.provider_voice_id, outputFormat: "mp3"
+        };
+        const requestFingerprint = await createApprovalRequestFingerprint({
+          actionKind, targetId: projectId, payload,
+          amountMinor: estimatedCostMinor, currency
+        });
+        const approvalId = crypto.randomUUID();
+        const now = new Date().toISOString();
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+        const details = JSON.stringify({ ...payload, estimatedCostMinor, currency });
+        const result = await env.RIRI_DB!.batch([
+          env.RIRI_DB!.prepare(
+            "INSERT INTO approvals (id, action_type, title, details, task_id, action_kind, reason, requested_at, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)"
+          ).bind(approvalId, "speech_generation", reason.slice(0, 120), details, actionKind, reason, now, projectId, requestFingerprint, expiresAt, budgetLimitMinor, currency),
+          env.RIRI_DB!.prepare(
+            "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1"
+          ).bind(crypto.randomUUID(), principal.ownerId, "approval.requested", "approval", approvalId,
+            JSON.stringify({ actionKind, projectId, requestFingerprint, estimatedCostMinor, budgetLimitMinor, currency, expiresAt }))
+        ]);
+        if ((result[0]?.meta?.changes ?? 0) !== 1 || (result[1]?.meta?.changes ?? 0) !== 1) {
+          throw new Error("Speech approval request and audit must persist atomically");
+        }
+        return json({ ok: true, approval: { id: approvalId, actionKind, projectId, requestFingerprint, estimatedCostMinor, budgetLimitMinor, currency, expiresAt, status: "pending" } }, 201, origin);
+      }
+
+      if (request.method === "POST" && url.pathname === "/api/audio-generation/execute") {
+        // All trusted approval fields are loaded from D1; the client supplies only
+        // the approval ID. The single-use gate is consumed immediately before TTS.
+        const body = await readJson(request);
+        const approvalId = textField(body?.approvalId, 36);
+        if (!approvalId || !/^[a-f0-9-]{36}$/i.test(approvalId)) {
+          return json({ ok: false, error: "A valid approvalId is required" }, 400, origin);
+        }
+        if (!env.ELEVENLABS_API_KEY || !env.RIRI_MEDIA) {
+          return json({ ok: false, error: "speech_provider_or_media_storage_not_configured" }, 503, origin);
+        }
+        const rate = Number(env.ELEVENLABS_COST_PER_1000_CHARS_MINOR);
+        const currency = textField(env.ELEVENLABS_BILLING_CURRENCY, 3)?.toUpperCase();
+        if (!Number.isSafeInteger(rate) || rate < 1 || !currency || !/^[A-Z]{3}$/.test(currency)) {
+          return json({ ok: false, error: "provider_cost_configuration_required" }, 503, origin);
+        }
+        const approval = await env.RIRI_DB!.prepare(
+          "SELECT id, action_kind, status, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency, consumed_at, executed_by, decided_by, details FROM approvals WHERE id=?"
+        ).bind(approvalId).first<{
+          id: string; action_kind: string; status: string; target_id: string; request_fingerprint: string;
+          expires_at: string; budget_limit_minor: number | null; budget_currency: string | null;
+          consumed_at: string | null; executed_by: string | null; decided_by: string | null; details: string | null;
+        }>();
+        if (!approval || approval.action_kind !== "speech.generate") return json({ ok: false, error: "Speech approval not found" }, 404, origin);
+        if (approval.status !== "approved" || approval.consumed_at || !approval.decided_by) {
+          return json({ ok: false, error: "Speech approval is not approved or has already been consumed" }, 409, origin);
+        }
+        if (approval.decided_by !== principal.ownerId) return json({ ok: false, error: "Approval must be executed by the verified approving owner" }, 403, origin);
+        if (!approval.expires_at || Date.parse(approval.expires_at) <= Date.now()) {
+          return json({ ok: false, error: "Speech approval has expired" }, 409, origin);
+        }
+        let details: JsonRecord;
+        try {
+          const parsed: unknown = JSON.parse(approval.details ?? "");
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
+          details = parsed as JsonRecord;
+        } catch {
+          return json({ ok: false, error: "Speech approval payload is invalid" }, 409, origin);
+        }
+        const projectId = textField(details.projectId, 128);
+        const language = textField(details.language, 8);
+        const textValue = textField(details.text, 10000);
+        const voiceId = textField(details.voiceId, 180);
+        const estimatedCostMinor = details.estimatedCostMinor;
+        if (!projectId || !language || !new Set(["en", "hi"]).has(language) || !textValue || !voiceId ||
+            details.providerId !== "elevenlabs" || details.outputFormat !== "mp3" ||
+            !Number.isSafeInteger(estimatedCostMinor) || details.currency !== currency ||
+            approval.target_id !== projectId || approval.budget_currency !== currency ||
+            !Number.isSafeInteger(approval.budget_limit_minor) ||
+            (approval.budget_limit_minor as number) < (estimatedCostMinor as number)) {
+          return json({ ok: false, error: "Speech approval scope or budget is invalid" }, 409, origin);
+        }
+        const voice = await env.RIRI_DB!.prepare(
+          "SELECT provider, provider_voice_id FROM audio_voice_selections WHERE project_id=? AND language=?"
+        ).bind(projectId, language).first<{ provider: string; provider_voice_id: string | null }>();
+        if (!voice || voice.provider !== "elevenlabs" || voice.provider_voice_id !== voiceId) {
+          return json({ ok: false, error: "Selected provider voice no longer matches the approved request" }, 409, origin);
+        }
+        const currentEstimate = estimateElevenLabsSpeechCost(textValue.length, rate);
+        if (currentEstimate !== estimatedCostMinor) return json({ ok: false, error: "Provider cost estimate changed; request a new approval" }, 409, origin);
+        const requestFingerprint = await createApprovalRequestFingerprint({
+          actionKind: "speech.generate", targetId: projectId,
+          payload: { projectId, language, text: textValue, providerId: "elevenlabs", voiceId, outputFormat: "mp3" },
+          amountMinor: currentEstimate, currency
+        });
+        if (requestFingerprint !== approval.request_fingerprint) {
+          return json({ ok: false, error: "Speech request fingerprint does not match the approved request" }, 409, origin);
+        }
+        const execution = await executeApprovedAction(env.RIRI_DB!, {
+          approvalId, actionKind: "speech.generate", targetId: projectId, requestFingerprint,
+          now: new Date().toISOString(), executorId: principal.ownerId,
+          amountMinor: currentEstimate, currency
+        }, async () => {
+          const audio = await synthesizeElevenLabsSpeech(
+            { apiKey: env.ELEVENLABS_API_KEY!, costPerThousandCharactersMinor: rate, currency },
+            { text: textValue, voiceId, outputFormat: "mp3" }
+          );
+          const assetId = crypto.randomUUID();
+          const objectKey = "generated-audio/" + new Date().toISOString().slice(0, 10) + "/" + assetId + ".mp3";
+          const checksum = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", audio))).map(value => value.toString(16).padStart(2, "0")).join("");
+          await env.RIRI_MEDIA!.put(objectKey, audio, {
+            httpMetadata: { contentType: "audio/mpeg" },
+            customMetadata: { uploadedBy: principal.ownerId, assetId, checksumSha256: checksum, provider: "elevenlabs" }
+          });
+          try {
+            const saved = await env.RIRI_DB!.batch([
+              env.RIRI_DB!.prepare(
+                "INSERT INTO media_assets (id, project_id, object_key, media_type, mime_type, size_bytes, checksum_sha256, visibility, metadata_json) VALUES (?, ?, ?, 'audio', 'audio/mpeg', ?, ?, 'private', ?)"
+              ).bind(assetId, projectId, objectKey, audio.byteLength, checksum, JSON.stringify({ generatedBy: principal.ownerId, provider: "elevenlabs", language, approvalId })),
+              env.RIRI_DB!.prepare(
+                "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+              ).bind(crypto.randomUUID(), principal.ownerId, "audio.generated", "media_asset", assetId,
+                JSON.stringify({ projectId, language, provider: "elevenlabs", approvalId, sizeBytes: audio.byteLength, checksumSha256: checksum }))
+            ]);
+            if (saved.length !== 2 || saved.some(item => !item.success)) throw new Error("Generated audio asset persistence failed");
+          } catch (error) {
+            await env.RIRI_MEDIA!.delete(objectKey);
+            throw error;
+          }
+          return { assetId, projectId, objectKey, mimeType: "audio/mpeg", sizeBytes: audio.byteLength, checksumSha256: checksum };
+        });
+        if (!execution.authorized) return json({ ok: false, error: "Speech approval could not be consumed" }, 409, origin);
+        return json({ ok: true, asset: execution.value }, 201, origin);
+      }
+
       if (request.method === "POST" && url.pathname === "/api/audio-generation/approvals/consume") {
         // Client-supplied approval metadata is never an authorization decision.
         // Keep this endpoint unavailable until a trusted server-side approval
@@ -793,7 +962,7 @@ export default {
         const body = await readJson(request);
         const actionKind = textField(body?.actionKind, 40);
         const reason = textField(body?.reason, 2000);
-        const allowedKinds = new Set(["spend", "publish", "outreach", "finance", "permission_change", "production_deploy"]);
+        const allowedKinds = new Set(["spend", "publish", "outreach", "finance", "permission_change", "production_deploy", "speech.generate"]);
         if (!actionKind || !allowedKinds.has(actionKind) || !reason) {
           return json({ ok: false, error: "A supported actionKind and reason are required" }, 400, origin);
         }
