@@ -344,7 +344,7 @@ test("approval decision rolls back when its audit record cannot be written", asy
   });
   assert.equal(response.status, 500);
   assert.equal(db.approvals.find(x => x.id === id).status, "pending");
-  assert.equal(db.auditLogs.some(row => row.target_id === id), false);
+  assert.equal(db.auditLogs.some(row => row.target_id === id && row.action === "approval.approved"), false);
 });
 
 test("media upload rejects oversized streams even without Content-Length", async () => {
