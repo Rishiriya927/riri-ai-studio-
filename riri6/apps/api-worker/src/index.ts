@@ -820,7 +820,7 @@ export default {
           actionKind,
           targetId,
           payload: { taskId, reason },
-          amountMinor: budgetLimitMinor,
+          amountMinor: budgetLimitMinor === undefined ? undefined : budgetLimitMinor as number,
           currency: budgetCurrency ?? undefined
         });
         const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
