@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
-const source = readFileSync(fileURLToPath(new URL("../packages/approval-policy/src/index.ts", import.meta.url)), "utf8");
+const source = readFileSync(fileURLToPath(new URL("../packages/approval-policy/src/index.ts", import.meta.url)), "utf8")
+  .replace(/^export \{[^\n]+\};\s*/m, "");
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 }).outputText;
