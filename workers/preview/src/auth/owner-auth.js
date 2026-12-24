@@ -1,7 +1,6 @@
 import { verifyPassword } from "./password.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import {
-  createOwnerSession,
   getOwnerSession,
   revokeOwnerSession
 } from "./owner-session.js";
@@ -116,15 +115,10 @@ export async function handleOwnerAuth(request, env) {
       return json({ ok: false, error: "invalid_credentials" }, 401);
     }
 
-    try {
-      await rateLimit(env, env.OWNER_ID, "success");
-      const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE, sameSite: "Strict" });
-      return json({ ok: true, authenticated: true, expiresAt: session.expiresAt }, 200, {
-        "Set-Cookie": session.cookie
-      });
-    } catch {
-      return json({ ok: false, error: "login_temporarily_unavailable" }, 503);
-    }
+    // Password verification is only the first factor. Until the complete
+    // server-side MFA challenge/verification flow is configured, fail closed:
+    // never mint a password-only owner session.
+    return json({ ok: false, error: "mfa_verification_required" }, 503);
   }
 
   if (path === "/api/auth/logout" && method === "POST") {

@@ -114,22 +114,18 @@ test("login requires a bounded JSON password request", async () => {
   assert.equal(response.status, 400);
 });
 
-test("successful login creates a digest-only owner session and stable limiter key", async () => {
+test("password-only login fails closed and never creates an owner session", async () => {
   const { env, db, limiter } = await makeEnv();
   const response = await handleOwnerAuth(
     await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
     env
   );
-  assert.equal(response.status, 200);
-  assert.equal(response.headers.get("set-cookie").includes("HttpOnly"), true);
-  assert.equal(response.headers.get("set-cookie").includes("SameSite=Strict"), true);
-  assert.equal(db.rows.length, 1);
-  assert.notEqual(db.rows[0].token_digest, response.headers.get("set-cookie").split(";")[0].split("=")[1]);
-  assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
-  assert.equal(limiter.actions[0].key, limiter.actions[1].key);
-  assert.equal(limiter.keys[0], limiter.keys[1]);
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "mfa_verification_required" });
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(db.rows.length, 0);
+  assert.deepEqual(limiter.actions.map(item => item.action), ["check"]);
 });
-
 test("invalid password increments the shared lockout counter", async () => {
   const { env, limiter } = await makeEnv();
   const response = await handleOwnerAuth(
