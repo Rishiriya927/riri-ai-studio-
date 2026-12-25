@@ -15,6 +15,7 @@ export const cloudflareDevopsAgent: Agent = {
     if (!context.task.projectId?.trim()) {
       return { taskId: context.task.id, agentId: "cloudflare-devops", status: "failed", outputType: "json", requiresApproval: false, errors: ["A projectId is required to preserve project isolation."] };
     }
+    const liveEvidence = context.providers ? await Promise.all(["cloudflare.workers","cloudflare.worker-deployments"].map((operation) => context.providers!.execute({ operation, input: { method: "GET" }, idempotencyKey: context.task.id + ":" + operation, maxCostMinor: 0, currency: "INR" }))) : null;
     return {
       taskId: context.task.id,
       agentId: "cloudflare-devops",
