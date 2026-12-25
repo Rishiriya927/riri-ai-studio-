@@ -133,17 +133,19 @@ test("Boss Agent fails closed for Banking App until a separate project runtime i
     },
     fetchImpl: async () => { calls += 1; throw new Error("must_not_call"); }
   });
-  assert.equal(result.ok, true);
-  assert.equal(result.blocked, 1);
-  assert.equal(result.results[0].status, "blocked");
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 403);
+  assert.equal(result.error, "project_runtime_not_registered");
   assert.equal(calls, 0);
 });
 
 test("Boss Agent rejects missing trusted project context before planning", async () => {
   const result = await runRiRiBossPlan({
     env: {},
+    projectId: "riri-6",
     plan: { summary: "Missing scope", tasks: [] }
   });
   assert.equal(result.ok, false);
-  assert.equal(result.error, "trusted_project_scope_required");
+  assert.equal(result.status, 401);
+  assert.equal(result.error, "verified_owner_context_required");
 });
