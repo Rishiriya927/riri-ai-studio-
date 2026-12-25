@@ -121,6 +121,11 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
       },
       async batch(statements) {
         assert.equal(statements.length, 3);
+        assert.match(statements[0].sql, /UPDATE workflow_runs/);
+        assert.match(statements[1].sql, /UPDATE agent_tasks.*project_id/s);
+        assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
+        assert.equal(statements[2].args[1], "verified-owner-1");
+        assert.equal(statements[2].args[5], "riri-6");
         return statements.map(() => ({ success: true, meta: { changes: 1 } }));
       }
     }
@@ -152,4 +157,5 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
   assert.equal(result.ok, true);
   assert.equal(result.processedCount, 1);
   assert.equal(result.processed[0].ok, true);
+  assert.equal(providerCalls.length, 0);
 });
