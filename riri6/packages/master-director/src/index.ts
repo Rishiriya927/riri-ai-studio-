@@ -51,9 +51,20 @@ export class MasterDirector {
     }
     const specialistIds = ["project-planner", "github-developer", "cloudflare-devops"];
     const context: AgentContext = { task, now, attempt, providers: this.providers };
-    return Promise.all(specialistIds.map(async (agentId) => {
-      const agent = this.registry.get(agentId);
-      return runAgent(agent, context);
+    return Promise.all(specialistIds.map(async (agentId): Promise<AgentResult> => {
+      try {
+        const agent = this.registry.get(agentId);
+        return await runAgent(agent, context);
+      } catch (error) {
+        return {
+          taskId: task.id,
+          agentId,
+          status: "failed",
+          outputType: "json",
+          requiresApproval: true,
+          errors: [error instanceof Error ? error.message : "Specialist execution failed."],
+        };
+      }
     }));
   }
 
