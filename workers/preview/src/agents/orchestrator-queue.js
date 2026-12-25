@@ -9,7 +9,7 @@ export async function enqueueReadyPlanTasks({ plan, enqueueTask, projectId = nul
   if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() || idempotencyKey.length > 128) {
     return { ok: false, status: 400, error: "invalid_idempotency_key" };
   }
-  if (projectId !== null && (typeof projectId !== "string" || projectId.length > 128)) {
+  if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) {
     return { ok: false, status: 400, error: "invalid_project_id" };
   }
   if (!inputByTaskId || typeof inputByTaskId !== "object" || Array.isArray(inputByTaskId)) {
