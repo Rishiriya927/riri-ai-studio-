@@ -6,7 +6,7 @@ import { persistTaskResult } from "./task-result-store.js";
 // class is re-derived from the server-owned agent policy, never task metadata.
 export async function executeClaimedAgentTask({ env, task, actorId, executeAgent, now = () => new Date() }) {
   if (!task || typeof task !== "object" ||
-      typeof task.taskId !== "string" || typeof task.workflowId !== "string" ||
+      typeof task.taskId !== "string" || typeof task.workflowId !== "string" || typeof task.projectId !== "string" || !task.projectId.trim() ||
       typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" ||
       task.status !== "running") {
     return { ok: false, status: 400, error: "invalid_claimed_task" };
@@ -28,6 +28,7 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
     result = await executeAgent(Object.freeze({
       taskId: task.taskId,
       workflowId: task.workflowId,
+      projectId: task.projectId,
       agentId: task.agentId,
       objective: task.objective,
       input: task.input ?? {},
