@@ -27,6 +27,20 @@ const POLICIES = Object.freeze({
   research: Object.freeze({
     research_public_sources: Object.freeze({ actionType: "read_repository", requiresApproval: false })
   })
+  ,
+  "github-ops": Object.freeze({
+    read_branch: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_commit: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_workflow_runs: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_workflow_jobs: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_job_logs: Object.freeze({ actionType: "read_repository", requiresApproval: false })
+  }),
+  "cloudflare-ops": Object.freeze({
+    read_worker_metadata: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_d1_metadata: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_deployment_status: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
+    read_logs: Object.freeze({ actionType: "read_repository", requiresApproval: false })
+  })
 });
 
 export function trustedOperationPolicyForAgent(agentId, operationId) {
