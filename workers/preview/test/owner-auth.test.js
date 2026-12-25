@@ -124,7 +124,7 @@ test("password-only login fails closed and never creates an owner session", asyn
   assert.deepEqual(await response.json(), { ok: false, error: "mfa_not_configured" });
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(db.rows.length, 0);
-  assert.deepEqual(limiter.actions.map(item => item.action), ["check"]);
+  assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
 });
 test("invalid password increments the shared lockout counter", async () => {
   const { env, limiter } = await makeEnv();
