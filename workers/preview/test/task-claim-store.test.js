@@ -30,7 +30,7 @@ function fakeDb({ claimed = null, workflow = null, fail = false } = {}) {
 
 const claimed = {
   id: "11111111-1111-4111-8111-111111111111",
-  project_id: null,
+  project_id: "project-a",
   agent_id: "developer",
   objective: "Inspect the patch.",
   status: "running",
@@ -49,6 +49,7 @@ test("atomically claims one queued task and loads its workflow input", async () 
   });
   assert.equal(result.ok, true);
   assert.equal(result.task.taskId, claimed.id);
+  assert.equal(result.task.projectId, "project-a");
   assert.equal(result.task.input.objective, "Inspect");
   assert.equal(result.task.operationId, "inspect_repository");
   assert.equal(result.task.actionType, "read_repository");
@@ -57,7 +58,7 @@ test("atomically claims one queued task and loads its workflow input", async () 
   assert.equal(db.calls.length, 4);
 });
 
-test("returns an empty queue without follow-up writes", async () => {
+test("fails closed when a claimed task has no project scope", async () => {\n  const db = fakeDb({ claimed: { ...claimed, project_id: null } });\n  const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });\n  assert.equal(result.error, "invalid_task_claim_result");\n});\n\ntest("returns an empty queue without follow-up writes", async () => {
   const db = fakeDb({ claimed: null });
   const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });
   assert.deepEqual(result, { ok: true, task: null });
