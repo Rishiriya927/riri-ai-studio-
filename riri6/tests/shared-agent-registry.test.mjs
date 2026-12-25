@@ -18,7 +18,7 @@ test("shared registry includes planner, GitHub developer and Cloudflare DevOps a
 test("GitHub and Cloudflare agents require project scope and remain plan-only", () => {
   for (const source of [github, cloudflare]) {
     assert.match(source, /context\.task\.projectId\?\.trim\(\)/);
-    assert.match(source, /mode: "plan-only"/);
+    assert.match(source, /mode: liveEvidence \? "live-read-only" : "plan-only"/);
     assert.match(source, /requiresApproval: false/);
     assert.match(source, /prohibitedWithoutApproval/);
   }
@@ -48,4 +48,22 @@ test("Master Director coordinates all three specialists through validated agent 
   assert.match(director, /Promise\.all\(specialistIds\.map/);
   assert.match(director, /runAgent\(agent, context\)/);
   assert.match(director, /coordinated dispatch/);
+});
+
+test("GitHub and Cloudflare agents execute only fixed read-only provider operations when injected", () => {
+  assert.match(github, /github\.recent-commits/);
+  assert.match(github, /github\.workflow-runs/);
+  assert.match(cloudflare, /cloudflare\.workers/);
+  assert.match(cloudflare, /cloudflare\.worker-deployments/);
+  assert.match(github, /maxCostMinor: 0/);
+  assert.match(cloudflare, /maxCostMinor: 0/);
+});
+
+test("provider adapters restrict requests to fixed API origins and GET methods", () => {
+  const adapters = read("../packages/provider-gateway/src/http-adapters.ts");
+  assert.match(adapters, /https:\/\/api\.github\.com/);
+  assert.match(adapters, /https:\/\/api\.cloudflare\.com\/client\/v4/);
+  assert.match(adapters, /method: "GET"/);
+  assert.match(adapters, /Only read-only GET operations are permitted/);
+  assert.doesNotMatch(adapters, /method: "POST"|method: "PUT"|method: "DELETE"/);
 });
