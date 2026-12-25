@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { executeAgentAdapter, resolveAgentAdapter } from "../src/agents/agent-adapter-registry.js";
 
 const task = {
+  projectId: "project-a",
   agentId: "qa",
   operationId: "prepare_test_plan",
   objective: "Review the supplied test output.",
