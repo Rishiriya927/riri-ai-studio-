@@ -14,7 +14,7 @@ function safeLimit(value) {
 }
 
 // Internal maintenance primitive. Run only from a trusted scheduled/internal trigger.
-// Requires migration 0002_agent_task_leases.sql; never expose as a public endpoint.
+// Requires workers/preview/migrations/0004_task_leases.sql; never expose as a public endpoint.
 export async function recoverExpiredAgentTasks(env, options = {}) {
   if (!env?.RIRI6_DB) throw new Error("database_binding_unavailable");
   const nowMs = Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
