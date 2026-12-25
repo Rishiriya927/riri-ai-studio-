@@ -46,7 +46,7 @@ export function generateCsrfToken(): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Enforce exact configured origin for browser requests; unsafe methods also require double-submit CSRF. */
+/** Require a matching browser source on every cookie-authenticated request; unsafe methods also require double-submit CSRF. */
 export function validateBrowserRequest(request: Request, allowedOrigin: string): boolean {
   let expected: URL;
   try { expected = new URL(allowedOrigin); } catch { return false; }
@@ -54,18 +54,20 @@ export function validateBrowserRequest(request: Request, allowedOrigin: string):
 
   const originHeader = request.headers.get("origin");
   const refererHeader = request.headers.get("referer");
-  let sourceOrigin: string | null = null;
+  if (!originHeader && !refererHeader) return false;
+
   if (originHeader) {
-    try { sourceOrigin = new URL(originHeader).origin; } catch { return false; }
-    if (sourceOrigin !== expected.origin) return false;
-  } else if (refererHeader) {
-    try { sourceOrigin = new URL(refererHeader).origin; } catch { return false; }
-    if (sourceOrigin !== expected.origin) return false;
+    // Origin is a serialized origin, not an arbitrary URL whose .origin happens to match.
+    if (originHeader !== expected.origin) return false;
+  }
+  if (refererHeader) {
+    try {
+      if (new URL(refererHeader).origin !== expected.origin) return false;
+    } catch { return false; }
   }
 
   const unsafe = !new Set(["GET", "HEAD", "OPTIONS"]).has(request.method.toUpperCase());
   if (!unsafe) return true;
-  if (!sourceOrigin) return false;
   const cookie = cookieValue(request, CSRF_COOKIE);
   const header = request.headers.get("x-csrf-token") ?? "";
   return Boolean(cookie && /^[a-f0-9]{64}$/.test(cookie) && /^[a-f0-9]{64}$/.test(header) && constantTimeEqual(cookie, header));
