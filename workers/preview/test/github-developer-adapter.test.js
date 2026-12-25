@@ -56,7 +56,7 @@ test("rejects traversal paths and oversized file lists before provider requests"
   assert.equal(calls, 0);
 });
 
-test("normalizes provider failures without leaking provider details", async () => {
+test("propagates provider errors to the task executor for sanitization", async () => {
   const adapter = createGitHubDeveloperAdapter({ GITHUB_READ_TOKEN: "read-only-token" }, async () => {
     throw new Error("sensitive provider detail");
   });
