@@ -53,3 +53,16 @@ export function trustedOperationsForAgent(agentId) {
   if (!operations) return [];
   return Object.keys(operations);
 }
+
+export function trustedReadOnlyOperationPoliciesForAgent(agentId) {
+  const operations = POLICIES[agentId];
+  if (!operations) return [];
+  return Object.entries(operations)
+    .filter(([, policy]) => policy.actionType === "read_repository" && policy.requiresApproval === false)
+    .map(([operationId, policy]) => Object.freeze({
+      agentId,
+      operationId,
+      actionType: policy.actionType,
+      requiresApproval: policy.requiresApproval
+    }));
+}
