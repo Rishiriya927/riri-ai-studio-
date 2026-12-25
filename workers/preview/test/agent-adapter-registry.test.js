@@ -4,6 +4,7 @@ import { executeAgentAdapter, resolveAgentAdapter } from "../src/agents/agent-ad
 
 const task = {
   agentId: "qa",
+  operationId: "prepare_test_plan",
   objective: "Review the supplied test output.",
   input: { changedFiles: ["src/example.js"], testOutput: "All tests passed." },
   idempotencyKey: "qa-check-1"

@@ -11,7 +11,6 @@ const task = id => ({
   requiresApproval: false,
   objective: "Inspect change " + id,
   status: "running",
-  actionType: "internal",
   input: {}
 });
 

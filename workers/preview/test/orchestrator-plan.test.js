@@ -45,7 +45,7 @@ test("rejects dependency cycles and self dependencies", () => {
   assert.ok(cycle.errors.includes("dependency_cycle"));
   const self = validateOrchestratorPlan({
     summary: "Self",
-    tasks: [{ taskId: "a", agentId: "qa", objective: "A", dependsOn: ["a"] }]
+    tasks: [{ taskId: "a", agentId: "qa", operationId: "prepare_test_plan", objective: "A", dependsOn: ["a"] }]
   });
   assert.ok(self.errors.includes("self_dependency:a"));
 });
@@ -66,7 +66,7 @@ test("derives approval requirement for agents with high-impact execution scope",
     tasks: [{ taskId: "db", agentId: "database", operationId: "draft_migration", objective: "Apply migration" }]
   });
   assert.equal(result.ok, true);
-  assert.equal(result.value.tasks[0].actionType, "migration_apply");
+  assert.equal(result.value.tasks[0].actionType, "migration_draft");
   assert.equal(result.value.tasks[0].requiresApproval, true);
 });
 

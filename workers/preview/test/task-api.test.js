@@ -73,6 +73,7 @@ function request(path, { method = "GET", body, origin = ORIGIN, cookie = COOKIE 
 
 const validTask = {
   agentId: "qa",
+  operationId: "prepare_test_plan",
   objective: "Review the preview API contract",
   input: { changedFiles: ["workers/preview/src/index.js"] },
   idempotencyKey: "qa-api-test-001"

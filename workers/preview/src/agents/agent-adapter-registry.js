@@ -32,6 +32,9 @@ export async function executeAgentAdapter({ adapters, task, context = {}, timeou
     const raw = await Promise.race([
       Promise.resolve().then(() => resolved.adapter(Object.freeze({
         agentId: checked.value.agentId,
+        operationId: checked.value.operationId,
+        actionType: checked.value.actionType,
+        requiresApproval: checked.value.requiresApproval,
         objective: checked.value.objective,
         input: checked.value.input,
         context

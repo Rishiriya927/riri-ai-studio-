@@ -26,6 +26,7 @@ export async function runOrchestratorPlan({
         adapters,
         task: {
           agentId: task.agentId,
+          operationId: task.operationId,
           objective: task.objective,
           input: context.inputByTaskId?.[task.taskId] ?? {},
           idempotencyKey: context.idempotencyKey

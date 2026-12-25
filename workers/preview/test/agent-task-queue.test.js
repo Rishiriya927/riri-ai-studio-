@@ -40,7 +40,7 @@ test("does not enqueue when actor is missing", async () => {
 test("does not enqueue disabled agents", async () => {
   const db = fakeDb({ enabled: 0 });
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
-    agentId: "qa", objective: "test", idempotencyKey: "k2"
+    agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "test", idempotencyKey: "k2"
   });
   assert.equal(result.error, "agent_not_enabled");
   assert.equal(db.calls.some(call => call.kind === "batch"), false);
@@ -99,7 +99,7 @@ test("does not write when project authorization cannot be completed", async () =
     enqueueAgentTask(
       { RIRI6_DB: db },
       "owner-1",
-      { agentId: "qa", objective: "Review project", projectId: "private-project", idempotencyKey: "k-project-error" },
+      { agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Review project", projectId: "private-project", idempotencyKey: "k-project-error" },
       async () => { throw new Error("private authorization detail"); }
     ),
     /private authorization detail/
