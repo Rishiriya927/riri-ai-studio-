@@ -13,7 +13,7 @@ const plan = {
   ]
 };
 
-function mockDb({ writes = null, existing = null, linkChanges = 1 } = {}) {
+function mockDb({ writes = null, existing = null, existingLink = null, linkChanges = 1 } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -26,7 +26,7 @@ function mockDb({ writes = null, existing = null, linkChanges = 1 } = {}) {
           calls.push(statement);
           return {
             ...statement,
-            async first() { return existing; },
+            async first() { return sql.includes("SELECT agent_task_id") ? existingLink : existing; },
             async run() { return { success: true, meta: { changes: linkChanges } }; }
           };
         } };
@@ -96,4 +96,17 @@ test("rejects duplicate or stale task link transitions", async () => {
   });
   assert.equal(result.ok, false);
   assert.equal(result.status, 409);
+});
+
+test("accepts an identical task link on safe retry", async () => {
+  const mock = mockDb({
+    linkChanges: 0,
+    existingLink: { agent_task_id: "agent-task-1", workflow_run_id: "workflow-1" }
+  });
+  const result = await linkOrchestratorPlanTask({ RIRI6_DB: mock.db }, {
+    planId: "plan-1", planTaskId: "developer-check",
+    agentTaskId: "agent-task-1", workflowRunId: "workflow-1"
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.deduplicated, true);
 });
