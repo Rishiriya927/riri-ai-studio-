@@ -1,6 +1,6 @@
 import { OwnerLoginRateLimiter } from "./auth/login-rate-limiter-do.js";
 export { OwnerLoginRateLimiter };
-import { publicAgentCatalog } from "./agents/registry.js";
+import { publicAgentCatalog, publicAgentRuntimeStatus } from "./agents/registry.js";
 import { handleOwnerAuth } from "./auth/owner-auth.js";
 import { handleAgentTaskApi } from "./agents/task-api.js";
 import { handleOrchestratorApi } from "./agents/orchestrator-api.js";
@@ -130,10 +130,11 @@ export default {
       return json({
         ok: true,
         service: "RiRi 6.0 Agent Workforce",
-        execution: "not_enabled",
+        execution: publicAgentRuntimeStatus(env).execution.state,
+        runtime: publicAgentRuntimeStatus(env),
         count: publicAgentCatalog().length,
         agents: publicAgentCatalog(),
-        note: "Agent specifications are registered. Authenticated task dispatch and model/provider execution are not yet enabled."
+        note: "Agent specifications are registered. Runtime status reflects configuration only; live provider execution must be separately verified."
       }, 200, origin);
     }
 
