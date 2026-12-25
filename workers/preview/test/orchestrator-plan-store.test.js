@@ -15,8 +15,10 @@ const plan = {
 
 function mockDb({ writes = null, existing = null, linkChanges = 1 } = {}) {
   const calls = [];
+  const batches = [];
   return {
     calls,
+    batches,
     db: {
       prepare(sql) {
         return { bind(...values) {
@@ -30,7 +32,7 @@ function mockDb({ writes = null, existing = null, linkChanges = 1 } = {}) {
         } };
       },
       async batch(statements) {
-        calls.push(statements);
+        batches.push(statements);
         return writes ?? statements.map(() => ({ success: true, meta: { changes: 1 } }));
       }
     }
@@ -45,11 +47,11 @@ test("persists plan and dependency graph in one bounded D1 batch", async () => {
   });
   assert.equal(result.ok, true);
   assert.equal(result.taskCount, 2);
-  assert.equal(mock.calls.length, 1);
-  assert.equal(mock.calls[0].length, 3);
-  assert.match(mock.calls[0][0].sql, /INSERT INTO orchestrator_plans/);
-  assert.match(mock.calls[0][1].sql, /INSERT INTO orchestrator_plan_tasks/);
-  assert.equal(mock.calls[0][2].values[4], JSON.stringify(["developer-check"]));
+  assert.equal(mock.batches.length, 1);
+  assert.equal(mock.batches[0].length, 3);
+  assert.match(mock.batches[0][0].sql, /INSERT INTO orchestrator_plans/);
+  assert.match(mock.batches[0][1].sql, /INSERT INTO orchestrator_plan_tasks/);
+  assert.equal(mock.batches[0][2].values[4], JSON.stringify(["developer-check"]));
 });
 
 test("fails closed on incomplete batch persistence", async () => {
