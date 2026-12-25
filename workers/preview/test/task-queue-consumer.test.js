@@ -12,6 +12,8 @@ const task = id => ({
   requiresApproval: false,
   objective: "Inspect change " + id,
   status: "running",
+  claimToken: "claim-token-" + id,
+  leaseExpiresAt: "2026-12-23T00:02:00.000Z",
   input: {}
 });
 
