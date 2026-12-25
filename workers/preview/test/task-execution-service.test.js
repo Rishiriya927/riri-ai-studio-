@@ -50,7 +50,14 @@ test("derives action class from trusted agent policy, ignoring task-supplied esc
   assert.equal(env.calls[0].length, 3);
 });
 
-test("rejects claimed tasks without a project scope before executor invocation", async () => {\n  let invoked = false;\n  const result = await executeClaimedAgentTask({ env: envWithResultStore(), task: { ...task, projectId: "" }, actorId: "owner-1", executeAgent: async () => { invoked = true; } });\n  assert.equal(result.error, "invalid_claimed_task");\n  assert.equal(invoked, false);\n});\n\ntest("blocks server-classified high-impact agents even if task metadata claims internal", async () => {
+test("rejects claimed tasks without a project scope before executor invocation", async () => {
+  let invoked = false;
+  const result = await executeClaimedAgentTask({ env: envWithResultStore(), task: { ...task, projectId: "" }, actorId: "owner-1", executeAgent: async () => { invoked = true; } });
+  assert.equal(result.error, "invalid_claimed_task");
+  assert.equal(invoked, false);
+});
+
+test("blocks server-classified high-impact agents even if task metadata claims internal", async () => {
   let invoked = false;
   const result = await executeClaimedAgentTask({
     env: envWithResultStore(),
