@@ -66,3 +66,16 @@ test("rejects duplicate or malformed task results", () => {
   });
   assert.deepEqual(result, { ok: false, error: "invalid_orchestrator_task_result" });
 });
+
+test("rejects result identities and dependencies outside the plan", () => {
+  const unknownResult = resolveNextOrchestratorWave({
+    plan,
+    results: [{ taskId: "not-in-plan", status: "completed" }]
+  });
+  assert.deepEqual(unknownResult, { ok: false, error: "invalid_orchestrator_task_result" });
+
+  const missingDependency = resolveNextOrchestratorWave({
+    plan: { tasks: [{ taskId: "task-a", agentId: "developer", dependsOn: ["missing"] }] }
+  });
+  assert.deepEqual(missingDependency, { ok: false, error: "invalid_orchestrator_dependency" });
+});
