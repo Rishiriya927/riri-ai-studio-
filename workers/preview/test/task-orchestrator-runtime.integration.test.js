@@ -34,7 +34,7 @@ test("claimed task project scope reaches orchestrator runtime and registered ada
       requiresApproval: false,
       objective: "Inspect the isolated Banking App workspace.",
       status: "running",
-      input: { files: ["README.md"] }
+      input: { objective: "Inspect README and project structure.", files: ["README.md"] }
     },
     actorId: "owner-1",
     executeAgent: async claimed => {
