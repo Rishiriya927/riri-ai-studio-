@@ -145,7 +145,8 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
     actorId: "verified-owner-1",
     batchSize: 2,
     claimNextTask: async () => claims.shift(),
-    now: () => new Date("2026-12-25T00:00:00.000Z")
+    now: () => new Date("2026-12-25T00:00:00.000Z"),
+    fetchImpl: async () => response({ commit: { sha } })
   });
   assert.equal(result.ok, true);
   assert.equal(result.processedCount, 1);
