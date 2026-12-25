@@ -127,7 +127,7 @@ test("rejects unknown request fields", async () => {
 
 import { handleOrchestratorAdvanceApi } from "../src/agents/orchestrator-api.js";
 
-function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evidence = true, projectAllowed = true, claimChanges = 1 } = {}) {
+function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evidence = true, projectAllowed = true, claimChanges = 1, reviewTaskState = "pending", reviewUpdatedAt = new Date().toISOString() } = {}) {
   const planDefinition = {
     summary: "Advance verified tasks",
     tasks: [
@@ -162,8 +162,8 @@ function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evide
             },
             all: async () => ({
               results: [
-                { plan_task_id: "inspect", agent_id: "developer", operation_id: "inspect_repository", depends_on_json: "[]", agent_task_id: "task-1", workflow_run_id: "wf-1", state: taskState, result_json: JSON.stringify(resultEnvelope) },
-                { plan_task_id: "review", agent_id: "github-ops", operation_id: "read_branch", depends_on_json: JSON.stringify(["inspect"]), agent_task_id: null, workflow_run_id: null, state: "pending", result_json: null }
+                { plan_task_id: "inspect", agent_id: "developer", operation_id: "inspect_repository", depends_on_json: "[]", agent_task_id: "task-1", workflow_run_id: "wf-1", state: taskState, result_json: JSON.stringify(resultEnvelope), updated_at: new Date().toISOString() },
+                { plan_task_id: "review", agent_id: "github-ops", operation_id: "read_branch", depends_on_json: JSON.stringify(["inspect"]), agent_task_id: null, workflow_run_id: null, state: reviewTaskState, result_json: null, updated_at: reviewUpdatedAt }
               ]
             }),
             run: async () => ({
@@ -244,5 +244,29 @@ test("does not enqueue when a concurrent request already won the task claim", as
   const response = await handleOrchestratorAdvanceApi(advanceRequest(), fixture.env, "plan-1");
   assert.equal(response.status, 409);
   assert.equal((await response.json()).error, "orchestrator_task_claim_conflict");
+  assert.equal(fixture.queueBatchCalls, 0);
+});
+
+
+test("reclaims an expired unlinked running task after a worker crash", async () => {
+  const stale = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+  const fixture = advanceEnv({ reviewTaskState: "running", reviewUpdatedAt: stale });
+  const response = await handleOrchestratorAdvanceApi(advanceRequest(), fixture.env, "plan-1");
+  const body = await response.json();
+  assert.equal(response.status, 202);
+  assert.equal(body.queued.length, 1);
+  assert.equal(body.queued[0].taskId, "review");
+  const claim = fixture.statements.find(entry => entry.sql.includes("UPDATE orchestrator_plan_tasks SET state='running'"));
+  assert.ok(claim);
+  assert.equal(claim.values[3], stale);
+});
+
+test("does not reclaim a fresh unlinked running task before its lease expires", async () => {
+  const fresh = new Date().toISOString();
+  const fixture = advanceEnv({ reviewTaskState: "running", reviewUpdatedAt: fresh });
+  const response = await handleOrchestratorAdvanceApi(advanceRequest(), fixture.env, "plan-1");
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.queued.length, 0);
   assert.equal(fixture.queueBatchCalls, 0);
 });
