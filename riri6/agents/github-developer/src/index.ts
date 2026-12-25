@@ -1,0 +1,29 @@
+import type { Agent, AgentContext, AgentResult } from "../../../packages/shared-types/src/index";
+
+const checks = [
+  "Inspect the requested project's repository and exact target branch.",
+  "Review recent commits, pull requests, workflow runs and job logs.",
+  "Implement only scoped development-branch changes.",
+  "Run typecheck, validation, unit and relevant integration tests.",
+  "Return commit SHA, changed files, test evidence and unresolved risks.",
+];
+
+export const githubDeveloperAgent: Agent = {
+  id: "github-developer",
+  capabilities: ["github", "repository", "code", "bug", "test", "ci", "pull-request", "developer"],
+  async execute(context: AgentContext): Promise<AgentResult> {
+    if (!context.task.projectId?.trim()) {
+      return { taskId: context.task.id, agentId: "github-developer", status: "failed", outputType: "json", requiresApproval: false, errors: ["A projectId is required to preserve project isolation."] };
+    }
+    return {
+      taskId: context.task.id,
+      agentId: "github-developer",
+      status: "succeeded",
+      outputType: "json",
+      output: { projectId: context.task.projectId, mode: "plan-only", checks, prohibitedWithoutApproval: ["merge", "production deployment", "secrets or permissions changes", "destructive operations"] },
+      estimatedCostMinor: 0,
+      currency: context.task.currency ?? "INR",
+      requiresApproval: false,
+    };
+  },
+};
