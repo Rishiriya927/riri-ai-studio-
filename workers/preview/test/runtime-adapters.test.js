@@ -293,3 +293,33 @@ test("Boss Agent rejects missing owner or non-RiRi project before provider acces
   assert.equal(wrongProject.error, "project_runtime_not_registered");
   assert.equal(calls, 0);
 });
+
+
+test("Boss Agent executes dependent Developer then GitHub tasks in order", async () => {
+  const calls = [];
+  const result = await runRiRiBossPlan({
+    env: { GITHUB_READ_TOKEN: "github-read-token-123" },
+    ownerId: "verified-owner-1",
+    projectId: "riri-6",
+    traceId: "boss-dependent-test",
+    plan: {
+      summary: "Sequential read-only developer and repository checks",
+      tasks: [
+        { taskId: "developer-inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect the approved RiRi source" },
+        { taskId: "github-verify", agentId: "github-ops", operationId: "read_branch", objective: "Verify the approved RiRi branch", dependsOn: ["developer-inspect"] }
+      ]
+    },
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), method: options?.method ?? "GET" });
+      return response({ commit: { sha } });
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, 2);
+  assert.deepEqual(result.results.map(item => item.taskId), ["developer-inspect", "github-verify"]);
+  assert.ok(result.results.every(item => item.status === "completed"));
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.method === "GET"));
+  assert.match(calls[0].url, /commits/);
+  assert.match(calls[1].url, /branches\/riri-6\.0-development/);
+});
