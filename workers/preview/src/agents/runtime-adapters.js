@@ -95,11 +95,11 @@ export function createRiRiTaskExecutor(env, fetchImpl = fetch, { timeoutMs = 10_
     } catch (error) {
       return {
         status: "failed",
-        summary: error?.message === "provider_timeout"
+        summary: controller.signal.aborted || error?.message === "provider_timeout"
           ? "Read-only provider operation exceeded its execution limit."
           : "Read-only provider operation failed.",
         evidence: [],
-        blockedReason: error?.message === "provider_timeout" ? "provider_timeout" : "provider_failed"
+        blockedReason: controller.signal.aborted || error?.message === "provider_timeout" ? "provider_timeout" : "provider_failed"
       };
     } finally {
       if (timer !== undefined) clearTimeout(timer);
