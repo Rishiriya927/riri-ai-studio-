@@ -123,3 +123,109 @@ test("rejects unknown request fields", async () => {
   assert.equal(response.status, 400);
   assert.equal((await response.json()).error, "unknown_request_field");
 });
+
+
+import { handleOrchestratorAdvanceApi } from "../src/agents/orchestrator-api.js";
+
+function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evidence = true, projectAllowed = true } = {}) {
+  const planDefinition = {
+    summary: "Advance verified tasks",
+    tasks: [
+      { taskId: "inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect repository.", dependsOn: [] },
+      { taskId: "review", agentId: "github-ops", operationId: "read_branch", objective: "Read the branch.", dependsOn: ["inspect"] }
+    ]
+  };
+  const resultEnvelope = {
+    status: resultStatus,
+    result: {
+      status: resultStatus,
+      ...(evidence ? { evidence: [{ kind: "test", reference: "ci-run-verified" }] } : {})
+    }
+  };
+  const statements = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          statements.push({ sql, values });
+          return {
+            first: async () => {
+              if (sql.includes("owner_sessions")) return { owner_id: "owner-1", mfa_verified: 1 };
+              if (sql.includes("project_owners")) return projectAllowed ? { allowed: 1 } : null;
+              if (sql.includes("SELECT id, plan_json, status FROM orchestrator_plans")) {
+                return { id: "plan-1", plan_json: JSON.stringify(planDefinition), status: "running" };
+              }
+              if (sql.includes("SELECT agent_task_id, workflow_run_id")) return null;
+              if (sql.includes("agent_registry")) return { id: "github-ops", enabled: 1 };
+              return null;
+            },
+            all: async () => ({
+              results: [
+                { plan_task_id: "inspect", agent_id: "developer", operation_id: "inspect_repository", depends_on_json: "[]", agent_task_id: "task-1", workflow_run_id: "wf-1", state: taskState, result_json: JSON.stringify(resultEnvelope) },
+                { plan_task_id: "review", agent_id: "github-ops", operation_id: "read_branch", depends_on_json: JSON.stringify(["inspect"]), agent_task_id: null, workflow_run_id: null, state: "pending", result_json: null }
+              ]
+            }),
+            run: async () => ({ success: true, meta: { changes: 1 } })
+          };
+        }
+      };
+    },
+    batch: async entries => entries.map(() => ({ success: true, meta: { changes: 1 } }))
+  };
+  return {
+    env: { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test" },
+    statements
+  };
+}
+
+function advanceRequest({ origin = "https://app.example.test", cookie = "__Host-riri6_session=" + "A".repeat(43), body = { projectId: "project-a" } } = {}) {
+  return new Request("https://worker.example.test/api/orchestrator/plans/plan-1/advance", {
+    method: "POST",
+    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+}
+
+test("advances one dependent task only after evidence-backed completion", async () => {
+  const { env, statements } = advanceEnv();
+  const response = await handleOrchestratorAdvanceApi(advanceRequest(), env, "plan-1");
+  const body = await response.json();
+  assert.equal(response.status, 202);
+  assert.equal(body.queued.length, 1);
+  assert.equal(body.queued[0].taskId, "review");
+  assert.equal(body.queued[0].agentId, "github-ops");
+  assert.ok(statements.some(entry => entry.sql.includes("UPDATE orchestrator_plan_tasks")));
+});
+
+test("does not advance after partial or failed task results", async () => {
+  for (const resultStatus of ["partial", "failed"]) {
+    const { env } = advanceEnv({ taskState: resultStatus === "partial" ? "running" : "failed", resultStatus });
+    const response = await handleOrchestratorAdvanceApi(advanceRequest(), env, "plan-1");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.queued.length, 0);
+  }
+});
+
+test("does not advance a succeeded result without evidence", async () => {
+  const { env } = advanceEnv({ evidence: false });
+  const response = await handleOrchestratorAdvanceApi(advanceRequest(), env, "plan-1");
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "invalid_orchestrator_task_result");
+});
+
+test("rejects advance requests outside the owner's project scope", async () => {
+  const { env } = advanceEnv({ projectAllowed: false });
+  const response = await handleOrchestratorAdvanceApi(advanceRequest(), env, "plan-1");
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "project_not_found");
+});
+
+test("rejects untrusted origin before any database access", async () => {
+  const { env, statements } = advanceEnv();
+  const response = await handleOrchestratorAdvanceApi(
+    advanceRequest({ origin: "https://attacker.example" }), env, "plan-1"
+  );
+  assert.equal(response.status, 403);
+  assert.equal(statements.length, 0);
+});
