@@ -384,3 +384,80 @@ test("Cloudflare provider execution receives and honors the bounded abort signal
   assert.equal(capturedSignal.aborted, true);
   assert.equal(JSON.stringify(result).includes("cloudflare-read-token-123"), false);
 });
+
+
+test("Boss Agent queue task delegates to GitHub and Cloudflare specialists and persists consolidated evidence", async () => {
+  const providerCalls = [];
+  const env = {
+    GITHUB_READ_TOKEN: "github-read-token-123",
+    CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    RIRI6_DB: {
+      prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+      async batch(statements) {
+        assert.equal(statements.length, 4);
+        assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
+        assert.equal(statements[2].args[1], "verified-owner-1");
+        assert.equal(statements[2].args[5], "riri-6");
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+    }
+  };
+  let claimed = false;
+  const result = await consumeRiRiAgentTaskBatch({
+    env, actorId: "verified-owner-1", projectId: "riri-6", batchSize: 1,
+    claimNextTask: async () => {
+      if (claimed) return null;
+      claimed = true;
+      return { ok: true, task: {
+        taskId: "boss-task-1", workflowId: "boss-workflow-1", projectId: "riri-6",
+        agentId: "orchestrator", operationId: "plan_work", actionType: "internal",
+        requiresApproval: false, objective: "Coordinate read-only infrastructure checks",
+        status: "running", claimToken: "boss-claim-token",
+        leaseExpiresAt: "2027-01-01T00:02:00.000Z",
+        input: {
+          goal: "Verify RiRi 6.0 infrastructure",
+          plan: {
+            summary: "Parallel specialist inspection",
+            tasks: [
+              { taskId: "github", agentId: "github-ops", operationId: "read_branch", objective: "Inspect the approved development branch" },
+              { taskId: "cloudflare", agentId: "cloudflare-ops", operationId: "read_worker_metadata", objective: "Inspect preview Worker metadata" }
+            ]
+          }
+        }
+      } };
+    },
+    now: () => new Date("2026-12-25T00:00:00.000Z"),
+    fetchImpl: async (url, options) => {
+      providerCalls.push({ url: String(url), method: options?.method ?? "GET" });
+      if (String(url).includes("api.github.com")) return response({ commit: { sha } });
+      return response({ success: true, result: [{ id: "riri6-api-preview" }] });
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.processedCount, 1);
+  assert.equal(result.processed[0].ok, true);
+  assert.equal(providerCalls.length, 2);
+  assert.ok(providerCalls.every(call => call.method === "GET"));
+  assert.ok(providerCalls.some(call => call.url.includes("/branches/riri-6.0-development")));
+  assert.ok(providerCalls.some(call => call.url.includes("/workers/scripts")));
+});
+
+test("Boss Agent rejects recursive or write-capable specialist plans before provider calls", async () => {
+  let calls = 0;
+  const result = await runRiRiBossPlan({
+    env: { GITHUB_READ_TOKEN: "github-read-token-123" },
+    ownerId: "verified-owner-1",
+    projectId: "riri-6",
+    plan: {
+      summary: "Unsafe nested plan",
+      tasks: [
+        { taskId: "nested", agentId: "orchestrator", operationId: "plan_work", objective: "Recursively delegate" }
+      ]
+    },
+    fetchImpl: async () => { calls++; return response({ commit: { sha } }); }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "boss_plan_must_contain_only_readonly_specialists");
+  assert.equal(calls, 0);
+});
