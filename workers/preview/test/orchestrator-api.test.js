@@ -27,6 +27,7 @@ function envWithSession({ mfaVerified = 1 } = {}) {
           return {
             first: async () => sql.includes("owner_sessions")
               ? { owner_id: "owner-1", mfa_verified: mfaVerified }
+              : sql.includes("project_owners") ? { allowed: 1 }
               : sql.includes("agent_registry") ? { id: "developer", enabled: 1 } : null
           };
         }
