@@ -4,7 +4,7 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   if (typeof actorId !== "string" || !actorId.trim()) {
     return { ok: false, status: 401, error: "authentication_required" };
   }
-  if (!task || typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string") {
+  if (!task || typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" || typeof task.projectId !== "string" || !task.projectId.trim()) {
     return { ok: false, status: 400, error: "invalid_task" };
   }
   const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
@@ -34,10 +34,10 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
     await env.RIRI6_DB.batch([
       env.RIRI6_DB.prepare(
         "INSERT INTO agent_tasks (id, project_id, agent_id, objective, status, currency) VALUES (?1, ?2, ?3, ?4, 'queued', 'INR')"
-      ).bind(taskId, task.projectId ?? null, task.agentId, objective),
+      ).bind(taskId, task.projectId, task.agentId, objective),
       env.RIRI6_DB.prepare(
         "INSERT INTO workflow_runs (id, project_id, task_id, workflow_type, status, idempotency_key, input_json) VALUES (?1, ?2, ?3, ?4, 'queued', ?5, ?6)"
-      ).bind(workflowId, task.projectId ?? null, taskId, workflowType, task.idempotencyKey, inputJson),
+      ).bind(workflowId, task.projectId, taskId, workflowType, task.idempotencyKey, inputJson),
       env.RIRI6_DB.prepare(
         "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?1, ?2, 'agent_task_queued', 'agent_task', ?3, ?4)"
       ).bind(auditId, actorId, taskId, JSON.stringify({ agentId: task.agentId, operationId: policy.operationId, actionType: policy.actionType, requiresApproval: policy.requiresApproval, workflowId }))
