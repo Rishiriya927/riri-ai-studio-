@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateTaskRequest, canTransitionTask, taskRequiresApproval } from "../src/agents/task-contract.js";
+import { validateTaskRequest, canTransitionTask, taskRequiresApproval, trustedActionTypeForAgent } from "../src/agents/task-contract.js";
 
 test("accepts a bounded known-agent task with schema-valid QA input", () => {
   const result = validateTaskRequest({
@@ -27,10 +27,19 @@ test("enforces task lifecycle transitions", () => {
   assert.equal(canTransitionTask("failed", "queued"), true);
 });
 
-test("marks high-impact actions for owner approval", () => {
+test("requires approval for unknown or missing action classes", () => {
   assert.equal(taskRequiresApproval("migration_apply"), true);
   assert.equal(taskRequiresApproval("external_publish"), true);
+  assert.equal(taskRequiresApproval(undefined), true);
+  assert.equal(taskRequiresApproval("made_up_action"), true);
   assert.equal(taskRequiresApproval("read_repository"), false);
+});
+
+test("derives execution class only from the server-owned agent registry", () => {
+  assert.equal(trustedActionTypeForAgent("qa"), "read_repository");
+  assert.equal(trustedActionTypeForAgent("developer"), "internal");
+  assert.equal(trustedActionTypeForAgent("backend"), "deploy");
+  assert.equal(trustedActionTypeForAgent("unknown"), null);
 });
 
 test("rejects missing required agent-specific input fields", () => {

@@ -1,7 +1,8 @@
 import { validateAgentResult } from "./agent-result.js";
+import { taskRequiresApproval, trustedActionTypeForAgent } from "./task-contract.js";
 
 // Executes an already-validated plan sequentially through a trusted injected
-// executor. Approval-gated tasks are never invoked by this module.
+// executor. Action policy is re-derived here too; plan fields are not authority.
 export async function executeOrchestratorPlan({ plan, executeTask }) {
   if (!plan || !Array.isArray(plan.tasks) || plan.tasks.length < 1 || plan.tasks.length > 12) {
     return { ok: false, error: "invalid_plan" };
@@ -23,9 +24,6 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
 
   const states = new Map(plan.tasks.map(task => [task.taskId, { status: "pending" }]));
   let remaining = plan.tasks.length;
-
-  // Each pass makes progress by executing a ready task or blocking one whose
-  // prerequisite did not complete. No detached promises or unbounded fan-out.
   while (remaining > 0) {
     let progressed = false;
     for (const task of plan.tasks) {
@@ -38,7 +36,8 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
         continue;
       }
       if (!deps.every(dep => dep.status === "completed")) continue;
-      if (task.requiresApproval === true) {
+      const actionType = trustedActionTypeForAgent(task.agentId);
+      if (taskRequiresApproval(actionType)) {
         states.set(task.taskId, { status: "blocked", reason: "owner_approval_required" });
         remaining--;
         progressed = true;
@@ -49,7 +48,7 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
           taskId: task.taskId,
           agentId: task.agentId,
           objective: task.objective,
-          actionType: task.actionType ?? "internal"
+          actionType
         }));
         const checked = validateAgentResult(raw);
         if (!checked.ok) states.set(task.taskId, { status: "failed", error: "invalid_agent_result" });

@@ -11,10 +11,12 @@ const valid = {
   ]
 };
 
-test("accepts a bounded plan with known agents and valid dependency order", () => {
+test("accepts a bounded plan and derives action policy from agent IDs", () => {
   const result = validateOrchestratorPlan(valid);
   assert.equal(result.ok, true);
   assert.deepEqual(result.value.tasks[2].dependsOn, ["inspect", "review"]);
+  assert.equal(result.value.tasks[0].actionType, "internal");
+  assert.equal(result.value.tasks[0].requiresApproval, false);
 });
 
 test("rejects unknown agents, duplicate task IDs and unknown dependencies", () => {
@@ -48,19 +50,24 @@ test("rejects dependency cycles and self dependencies", () => {
   assert.ok(self.errors.includes("self_dependency:a"));
 });
 
-test("requires approval flags for high-impact task action types", () => {
+test("rejects client-supplied action classifications and approval flags", () => {
   const result = validateOrchestratorPlan({
-    summary: "Publish after review",
-    tasks: [{ taskId: "publish", agentId: "backend", objective: "Publish release", actionType: "external_publish" }]
+    summary: "Try to escalate",
+    tasks: [{ taskId: "publish", agentId: "qa", objective: "Publish", actionType: "internal", requiresApproval: false }]
   });
   assert.equal(result.ok, false);
-  assert.ok(result.errors.includes("approval_flag_required:tasks[0]"));
-  const approved = validateOrchestratorPlan({
-    summary: "Publish after review",
-    tasks: [{ taskId: "publish", agentId: "backend", objective: "Publish release", actionType: "external_publish", requiresApproval: true }]
+  assert.ok(result.errors.includes("unknown_task_field:tasks[0].actionType"));
+  assert.ok(result.errors.includes("unknown_task_field:tasks[0].requiresApproval"));
+});
+
+test("derives approval requirement for agents with high-impact execution scope", () => {
+  const result = validateOrchestratorPlan({
+    summary: "Database work",
+    tasks: [{ taskId: "db", agentId: "database", objective: "Apply migration" }]
   });
-  assert.equal(approved.ok, true);
-  assert.equal(approved.value.tasks[0].requiresApproval, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.value.tasks[0].actionType, "migration_apply");
+  assert.equal(result.value.tasks[0].requiresApproval, true);
 });
 
 test("rejects extra fields and oversized plans", () => {

@@ -16,7 +16,7 @@ test("runs dependent tasks only after prerequisite completion", async () => {
   ] };
   const result = await executeOrchestratorPlan({
     plan,
-    executeTask: async task => { calls.push(task.taskId); return done(task.taskId); }
+    executeTask: async task => { calls.push(task.taskId); assert.equal(task.actionType, "internal" === task.actionType ? "internal" : "read_repository"); return done(task.taskId); }
   });
   assert.deepEqual(calls, ["inspect", "review"]);
   assert.equal(result.completed, 2);
@@ -39,10 +39,10 @@ test("blocks dependent tasks when prerequisite does not complete", async () => {
   assert.equal(result.results[1].status, "blocked");
 });
 
-test("does not execute approval-gated tasks", async () => {
+test("blocks high-impact agents even when the untrusted plan claims approval is unnecessary", async () => {
   let called = false;
   const result = await executeOrchestratorPlan({
-    plan: { tasks: [{ taskId: "publish", agentId: "backend", objective: "Publish", requiresApproval: true }] },
+    plan: { tasks: [{ taskId: "publish", agentId: "backend", objective: "Publish", requiresApproval: false, actionType: "internal" }] },
     executeTask: async () => { called = true; return done("published"); }
   });
   assert.equal(called, false);

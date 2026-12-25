@@ -8,7 +8,7 @@ const task = {
   agentId: "developer",
   objective: "Inspect a change.",
   status: "running",
-  actionType: "internal",
+  actionType: "deploy",
   input: {}
 };
 
@@ -28,7 +28,7 @@ function envWithResultStore() {
   };
 }
 
-test("runs a trusted executor and persists its validated result", async () => {
+test("derives action class from trusted agent policy, ignoring task-supplied escalation", async () => {
   const env = envWithResultStore();
   let received;
   const result = await executeClaimedAgentTask({
@@ -40,15 +40,28 @@ test("runs a trusted executor and persists its validated result", async () => {
     now: () => new Date("2026-12-23T00:00:00.000Z")
   });
   assert.equal(received.agentId, "developer");
+  assert.equal(received.actionType, "internal");
   assert.equal(result.ok, true);
   assert.equal(env.calls.length, 1);
   assert.equal(env.calls[0].length, 3);
 });
 
-test("never invokes an executor for an approval-gated action", async () => {
+test("blocks server-classified high-impact agents even if task metadata claims internal", async () => {
   let invoked = false;
   const result = await executeClaimedAgentTask({
-    env: envWithResultStore(), task: { ...task, actionType: "deploy" },
+    env: envWithResultStore(),
+    task: { ...task, agentId: "backend", actionType: "internal" },
+    actorId: "owner-1", executeAgent: async () => { invoked = true; }
+  });
+  assert.equal(result.error, "owner_approval_required");
+  assert.equal(invoked, false);
+});
+
+test("fails closed for unknown agent IDs", async () => {
+  let invoked = false;
+  const result = await executeClaimedAgentTask({
+    env: envWithResultStore(),
+    task: { ...task, agentId: "unregistered-agent" },
     actorId: "owner-1", executeAgent: async () => { invoked = true; }
   });
   assert.equal(result.error, "owner_approval_required");

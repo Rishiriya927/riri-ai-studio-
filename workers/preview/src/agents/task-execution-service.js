@@ -1,9 +1,9 @@
-import { taskRequiresApproval } from "./task-contract.js";
+import { taskRequiresApproval, trustedActionTypeForAgent } from "./task-contract.js";
 import { validateAgentResult } from "./agent-result.js";
 import { persistTaskResult } from "./task-result-store.js";
 
-// Runs only a task already claimed by a trusted queue consumer. Provider access
-// is injected by the server; request data can never supply an executor.
+// Runs only a task already claimed by a trusted queue consumer. The action
+// class is re-derived from the server-owned agent policy, never task metadata.
 export async function executeClaimedAgentTask({ env, task, actorId, executeAgent, now = () => new Date() }) {
   if (!task || typeof task !== "object" ||
       typeof task.taskId !== "string" || typeof task.workflowId !== "string" ||
@@ -14,7 +14,8 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) {
     return { ok: false, status: 400, error: "invalid_task_actor" };
   }
-  if (taskRequiresApproval(task.actionType)) {
+  const trustedActionType = trustedActionTypeForAgent(task.agentId);
+  if (taskRequiresApproval(trustedActionType)) {
     return { ok: false, status: 409, error: "owner_approval_required" };
   }
   if (typeof executeAgent !== "function") {
@@ -29,7 +30,7 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
       agentId: task.agentId,
       objective: task.objective,
       input: task.input ?? {},
-      actionType: task.actionType ?? "internal"
+      actionType: trustedActionType
     }));
   } catch {
     result = {
