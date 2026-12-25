@@ -14,7 +14,7 @@ export async function claimNextQueuedTask(env, {
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) return { ok: false, status: 400, error: "invalid_task_actor" };
   if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) return { ok: false, status: 400, error: "invalid_task_project" };
 
-  if (allowedAgentIds !== undefined && (!Array.isArray(allowedAgentIds) || allowedAgentIds.length < 1 || allowedAgentIds.length > 4 || allowedAgentIds.some(id => !["github-ops", "cloudflare-ops"].includes(id)))) return { ok: false, status: 400, error: "invalid_agent_allowlist" };
+  if (allowedAgentIds !== undefined && (!Array.isArray(allowedAgentIds) || allowedAgentIds.length < 1 || allowedAgentIds.length > 4 || allowedAgentIds.some(id => !["developer", "github-ops", "cloudflare-ops"].includes(id)))) return { ok: false, status: 400, error: "invalid_agent_allowlist" };
 
   let lease;
   try { lease = createTaskLease(nowMs, leaseDurationMs); }
