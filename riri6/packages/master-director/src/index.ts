@@ -4,6 +4,50 @@ import { AgentRegistry, runAgent } from "../../agent-core/src/index";
 export interface AgentSelection {
   agentId: string;
   reason: string;
+
+  /**
+   * Boss-level synthesis: coordinate all specialists, validate their identity and
+   * task scope, then produce a deterministic evidence summary. Any failed or
+   * missing specialist keeps the overall result in a blocked state.
+   */
+  async superviseTask(task: AgentTask, now: string, attempt = 1): Promise<{
+    taskId: string;
+    status: "succeeded" | "blocked";
+    specialistResults: AgentResult[];
+    summary: {
+      expectedAgents: string[];
+      completedAgents: string[];
+      failedAgents: string[];
+      requiresOwnerReview: boolean;
+      providerMutationsEnabled: false;
+    };
+  }> {
+    const expectedAgents = ["project-planner", "github-developer", "cloudflare-devops"];
+    const specialistResults = await this.coordinateAgents(task, now, attempt);
+    const completedAgents = specialistResults
+      .filter((result) => result.status === "succeeded")
+      .map((result) => result.agentId);
+    const failedAgents = specialistResults
+      .filter((result) => result.status !== "succeeded")
+      .map((result) => result.agentId);
+    const allExpectedPresent = expectedAgents.every((id) =>
+      specialistResults.some((result) => result.agentId === id && result.taskId === task.id)
+    );
+    const status = allExpectedPresent && failedAgents.length === 0 ? "succeeded" : "blocked";
+    return {
+      taskId: task.id,
+      status,
+      specialistResults,
+      summary: {
+        expectedAgents,
+        completedAgents,
+        failedAgents: allExpectedPresent ? failedAgents : [...failedAgents, "missing-specialist-result"],
+        requiresOwnerReview: true,
+        providerMutationsEnabled: false,
+      },
+    };
+  }
+
 }
 
 export class MasterDirector {
