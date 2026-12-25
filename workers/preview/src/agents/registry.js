@@ -86,6 +86,31 @@ export const AGENTS = Object.freeze([
     permissionScope: "research_only",
     requiresApprovalFor: ["account_connection", "provider_spending", "external_publish"]
   }
+  ,
+  {
+    id: "github-ops",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    outputSchema: { type: "object", properties: { summary: { type: "string" }, evidence: { type: "array", items: { type: "object" } }, status: { type: "string" } }, required: ["summary", "evidence", "status"], additionalProperties: false },
+    name: "GitHub Operations Agent",
+    version: "1.0.0",
+    status: "read_only_runtime_ready",
+    description: "Performs bounded read-only checks of the approved RiRi development branch, commits and CI runs.",
+    capabilities: ["read_branch", "read_commit", "read_workflow_runs", "read_workflow_jobs", "read_job_logs"],
+    permissionScope: "riri_6_read_only",
+    requiresApprovalFor: ["push_commit", "merge_pull_request", "change_branch_protection", "manage_secrets"]
+  },
+  {
+    id: "cloudflare-ops",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    outputSchema: { type: "object", properties: { summary: { type: "string" }, evidence: { type: "array", items: { type: "object" } }, status: { type: "string" } }, required: ["summary", "evidence", "status"], additionalProperties: false },
+    name: "Cloudflare Operations Agent",
+    version: "1.0.0",
+    status: "read_only_runtime_ready",
+    description: "Inspects approved RiRi preview Worker, D1 metadata and deployment status without mutations.",
+    capabilities: ["read_worker_metadata", "read_d1_metadata", "read_deployment_status", "read_logs"],
+    permissionScope: "riri_6_read_only",
+    requiresApprovalFor: ["deploy_worker", "write_d1", "apply_migration", "change_secrets", "delete_resource"]
+  }
 ]);
 
 export function publicAgentCatalog() {
