@@ -324,3 +324,32 @@ test("Boss Agent executes dependent Developer then GitHub tasks in order", async
   assert.match(calls[0].url, /branches\/riri-6\.0-development/);
   assert.match(calls[1].url, /branches\/riri-6\.0-development/);
 });
+
+
+test("claimed provider execution aborts and records a bounded timeout", async () => {
+  let capturedSignal;
+  const execute = createRiRiTaskExecutor(
+    { GITHUB_READ_TOKEN: "github-read-token-123" },
+    async (_url, options) => new Promise((_resolve, reject) => {
+      capturedSignal = options.signal;
+      options.signal.addEventListener("abort", () => reject(new Error("request aborted")), { once: true });
+    }),
+    { timeoutMs: 5 }
+  );
+  const result = await execute({
+    taskId: "task-timeout", projectId: "riri-6", agentId: "github-ops",
+    operationId: "read_branch", objective: "Read the approved branch", input: {}
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.blockedReason, "provider_timeout");
+  assert.equal(result.summary, "Read-only provider operation exceeded its execution limit.");
+  assert.equal(capturedSignal.aborted, true);
+  assert.equal(JSON.stringify(result).includes("github-read-token-123"), false);
+});
+
+test("claimed provider execution rejects an invalid timeout configuration", () => {
+  assert.throws(
+    () => createRiRiTaskExecutor({}, async () => response({}), { timeoutMs: 0 }),
+    /invalid provider timeout/
+  );
+});
