@@ -34,6 +34,8 @@ test("claimed task project scope reaches orchestrator runtime and registered ada
       requiresApproval: false,
       objective: "Inspect the isolated Banking App workspace.",
       status: "running",
+      claimToken: "claim-token-fixture",
+      leaseExpiresAt: "2026-12-25T00:02:00.000Z",
       input: { objective: "Inspect README and project structure.", files: ["README.md"] }
     },
     actorId: "owner-1",
