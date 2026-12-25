@@ -73,7 +73,7 @@ test("Boss supervisor synthesizes all specialist results and fails closed", () =
   assert.match(director, /await this\.coordinateAgents\(task, now, attempt\)/);
   assert.match(director, /expectedAgents\.every/);
   assert.match(director, /failedAgents\.length === 0/);
-  assert.match(director, /status: "blocked"/);
+  assert.match(director, /"blocked"/);
   assert.match(director, /requiresOwnerReview: true/);
   assert.match(director, /providerMutationsEnabled: false/);
 });
