@@ -26,8 +26,7 @@ const POLICIES = Object.freeze({
   }),
   research: Object.freeze({
     research_public_sources: Object.freeze({ actionType: "read_repository", requiresApproval: false })
-  })
-  ,
+  }),
   "github-ops": Object.freeze({
     read_branch: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
     read_commit: Object.freeze({ actionType: "read_repository", requiresApproval: false }),
