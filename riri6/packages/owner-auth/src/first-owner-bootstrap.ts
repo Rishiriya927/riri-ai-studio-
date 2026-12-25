@@ -31,9 +31,17 @@ export async function bootstrapFirstOwner(db: D1DatabaseLike, input: FirstOwnerB
     db.prepare("INSERT INTO owner_bootstrap_state (singleton_id, owner_id, attempt_id, completed_at) SELECT 1, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM owner_bootstrap_state) AND NOT EXISTS (SELECT 1 FROM owner_credentials)").bind(input.ownerId, attemptId, now),
     db.prepare("INSERT INTO owner_credentials (owner_id, credential_hash, enabled, created_at, updated_at) SELECT ?, ?, 1, ?, ? WHERE EXISTS (SELECT 1 FROM owner_bootstrap_state WHERE singleton_id = 1 AND attempt_id = ?) AND NOT EXISTS (SELECT 1 FROM owner_credentials)").bind(input.ownerId, credentialHash, now, now, attemptId),
     ...OWNER_PERMISSIONS.map(permission => db.prepare("INSERT INTO owner_permission_grants (owner_id, permission, granted, granted_by, created_at, updated_at) SELECT ?, ?, 1, ?, ?, ? WHERE EXISTS (SELECT 1 FROM owner_bootstrap_state WHERE singleton_id = 1 AND attempt_id = ?) AND EXISTS (SELECT 1 FROM owner_credentials WHERE owner_id = ? AND enabled = 1)").bind(input.ownerId, permission, input.ownerId, now, now, attemptId, input.ownerId)),
+    // Deliberately collide with the singleton primary key if any grant is missing.
+    // D1 batch transactions then roll back the credential, claim and partial grants together.
+    db.prepare("INSERT INTO owner_bootstrap_state (singleton_id, owner_id, attempt_id, completed_at) SELECT 1, ?, ?, ? WHERE EXISTS (SELECT 1 FROM owner_bootstrap_state WHERE singleton_id = 1 AND attempt_id = ?) AND (SELECT COUNT(*) FROM owner_permission_grants WHERE owner_id = ? AND granted = 1) != ?").bind(input.ownerId, attemptId, now, attemptId, input.ownerId, OWNER_PERMISSIONS.length),
     db.prepare("INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?, ?, 'owner.bootstrap.completed', 'owner', ?, ?, ? WHERE EXISTS (SELECT 1 FROM owner_bootstrap_state WHERE singleton_id = 1 AND attempt_id = ?) AND EXISTS (SELECT 1 FROM owner_credentials WHERE owner_id = ? AND enabled = 1)").bind(crypto.randomUUID(), input.ownerId, input.ownerId, JSON.stringify({method:"single-use-bootstrap",permissionCount:OWNER_PERMISSIONS.length}), new Date(now).toISOString(), attemptId, input.ownerId)
   ];
   const results = await db.batch(statements);
   if (results.length !== statements.length || results.some(result => !result.success)) throw new Error("First-owner bootstrap transaction failed");
-  return (results[0].meta?.changes ?? 0) === 1 && (results[1].meta?.changes ?? 0) === 1 && (results[results.length - 1].meta?.changes ?? 0) === 1;
+  const grantResults = results.slice(2, 2 + OWNER_PERMISSIONS.length);
+  return (results[0].meta?.changes ?? 0) === 1 &&
+    (results[1].meta?.changes ?? 0) === 1 &&
+    grantResults.length === OWNER_PERMISSIONS.length &&
+    grantResults.every(result => (result.meta?.changes ?? 0) === 1) &&
+    (results[results.length - 1].meta?.changes ?? 0) === 1;
 }
