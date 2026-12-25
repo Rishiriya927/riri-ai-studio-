@@ -20,7 +20,7 @@ export const githubDeveloperAgent: Agent = {
       agentId: "github-developer",
       status: "succeeded",
       outputType: "json",
-      output: { projectId: context.task.projectId, mode: "plan-only", checks, prohibitedWithoutApproval: ["merge", "production deployment", "secrets or permissions changes", "destructive operations"] },
+      output: { projectId: context.task.projectId, mode: liveEvidence ? "live-read-only" : "plan-only", checks, liveEvidence, prohibitedWithoutApproval: ["merge", "production deployment", "secrets or permissions changes", "destructive operations"] },
       estimatedCostMinor: 0,
       currency: context.task.currency ?? "INR",
       requiresApproval: false,
