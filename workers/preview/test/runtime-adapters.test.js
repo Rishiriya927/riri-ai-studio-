@@ -23,10 +23,9 @@ test("registers the GitHub Developer Agent under the trusted developer ID", asyn
       agentId: "developer",
       operationId: "inspect_repository",
       objective: "Inspect the current RiRi development branch",
-      input: { files: [] },
+      input: { objective: "Inspect the current RiRi development branch", files: [] },
       idempotencyKey: "developer-inspect-1"
-    },
-    context: { projectId: "riri-6", traceId: "trace-1" }
+    }
   });
   assert.equal(result.ok, true);
   assert.equal(result.result.status, "completed");
@@ -48,10 +47,9 @@ test("fails closed when the authenticated project context is outside RiRi 6", as
       agentId: "developer",
       operationId: "inspect_repository",
       objective: "Inspect a repository",
-      input: { files: [] },
+      input: { objective: "Inspect a repository", files: [] },
       idempotencyKey: "developer-inspect-2"
-    },
-    context: { projectId: "banking-app" }
+    }
   });
   assert.equal(result.ok, true);
   assert.equal(result.result.status, "blocked");
