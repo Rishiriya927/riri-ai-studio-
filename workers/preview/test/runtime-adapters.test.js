@@ -142,6 +142,8 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
       requiresApproval: false,
       objective: "Inspect the current RiRi branch",
       status: "running",
+      claimToken: "claim-token-fixture",
+      leaseExpiresAt: "2026-12-25T00:02:00.000Z",
       claimToken: "claim-token-runtime",
       leaseExpiresAt: "2026-12-25T00:02:00.000Z",
       input: { objective: "Inspect the current RiRi branch", files: [] }
@@ -263,6 +265,8 @@ test("queue consumer admits the read-only Developer Agent and persists its resul
         projectId: "riri-6", agentId: "developer", operationId: "inspect_repository",
         actionType: "read_repository", requiresApproval: false,
         objective: "Inspect the approved development branch", status: "running",
+      claimToken: "claim-token-fixture",
+      leaseExpiresAt: "2026-12-25T00:02:00.000Z",
         input: { objective: "Inspect current branch", files: [] }
       } };
     },
