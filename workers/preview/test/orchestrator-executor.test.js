@@ -64,3 +64,29 @@ test("rejects adapter completion without evidence and catches executor failures"
   const failed = await executeOrchestratorPlan({ plan, executeTask: async () => { throw new Error("private"); } });
   assert.equal(failed.results[0].error, "task_executor_failed");
 });
+
+test("runs independent ready tasks concurrently and waits for all before dependent wave", async () => {
+  let active = 0;
+  let maxActive = 0;
+  const calls = [];
+  const plan = { summary: "Parallel specialist checks", tasks: [
+    { taskId: "github", agentId: "github-ops", operationId: "read_branch", objective: "Inspect branch" },
+    { taskId: "cloudflare", agentId: "cloudflare-ops", operationId: "read_worker_metadata", objective: "Inspect Worker" },
+    { taskId: "summary", agentId: "qa", operationId: "prepare_test_plan", objective: "Summarize checks", dependsOn: ["github", "cloudflare"] }
+  ] };
+  const result = await executeOrchestratorPlan({
+    plan,
+    executeTask: async task => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      calls.push(task.taskId);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      active--;
+      return done(task.taskId);
+    }
+  });
+  assert.equal(result.completed, 3);
+  assert.equal(maxActive, 2);
+  assert.deepEqual(calls.slice(0, 2).sort(), ["cloudflare", "github"]);
+  assert.equal(calls[2], "summary");
+});
