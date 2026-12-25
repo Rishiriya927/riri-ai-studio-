@@ -7,9 +7,17 @@ import { handleOrchestratorApi } from "./agents/orchestrator-api.js";
 import { handleAgentExecutionApi } from "./agents/task-execution-api.js";
 import { runScheduledDevOpsCheck } from "./agents/devops-scheduled-check.js";
 
-const ALLOWED_ORIGINS = new Set([
-  "https://rishiriya927.github.io"
-]);
+function allowedOrigins(env) {
+  const configuredOrigin = typeof env?.RIRI6_APP_ORIGIN === "string" ? env.RIRI6_APP_ORIGIN.trim() : "";
+  if (!configuredOrigin) return new Set();
+  try {
+    const parsed = new URL(configuredOrigin);
+    if (parsed.protocol !== "https:" || parsed.origin !== configuredOrigin) return new Set();
+    return new Set([parsed.origin]);
+  } catch {
+    return new Set();
+  }
+}
 
 function json(data, status = 200, origin = "") {
   const headers = {
@@ -34,6 +42,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const origin = request.headers.get("Origin") || "";
+    const ALLOWED_ORIGINS = allowedOrigins(env);
 
     if (origin && !ALLOWED_ORIGINS.has(origin)) {
       return json({ ok: false, error: "Origin not allowed" }, 403);
