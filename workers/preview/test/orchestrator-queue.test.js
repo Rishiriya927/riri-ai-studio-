@@ -119,6 +119,7 @@ test("queues the Boss Agent with a bounded nested read-only specialist plan", as
   assert.equal(calls[0].actionType, "internal");
   assert.equal(calls[0].requiresApproval, false);
   assert.deepEqual(calls[0].input.plan, nestedPlan);
-  assert.equal(validateTaskRequest({ ...calls[0], idempotencyKey: "boss-contract-key" }).ok, true);
+  const { actionType, requiresApproval, ...clientTask } = calls[0];
+  assert.equal(validateTaskRequest({ ...clientTask, idempotencyKey: "boss-contract-key" }).ok, true);
   assert.equal(trustedOperationPolicyForAgent("orchestrator", "plan_work").actionType, "internal");
 });
