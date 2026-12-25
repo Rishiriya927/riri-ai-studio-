@@ -60,9 +60,15 @@ export async function linkOrchestratorPlanTask(env, {
       "UPDATE orchestrator_plan_tasks SET agent_task_id=?1, workflow_run_id=?2, state='queued', updated_at=?3 WHERE plan_id=?4 AND plan_task_id=?5 AND state='pending' AND agent_task_id IS NULL AND workflow_run_id IS NULL"
     ).bind(agentTaskId, workflowRunId, linkedAt, planId, planTaskId).run();
     if ((result?.meta?.changes ?? 0) !== 1) {
+      const existing = await env.RIRI6_DB.prepare(
+        "SELECT agent_task_id, workflow_run_id FROM orchestrator_plan_tasks WHERE plan_id=?1 AND plan_task_id=?2 LIMIT 1"
+      ).bind(planId, planTaskId).first();
+      if (existing?.agent_task_id === agentTaskId && existing?.workflow_run_id === workflowRunId) {
+        return { ok: true, status: 200, deduplicated: true };
+      }
       return { ok: false, status: 409, error: "orchestrator_task_link_conflict" };
     }
-    return { ok: true, status: 200 };
+    return { ok: true, status: 200, deduplicated: false };
   } catch {
     return { ok: false, status: 503, error: "orchestrator_task_link_unavailable" };
   }
