@@ -94,7 +94,7 @@ export async function readOrchestratorPlanState(env, { planId, ownerId, projectI
       return { ok: false, status: 503, error: "orchestrator_plan_corrupt" };
     }
     const rows = await env.RIRI6_DB.prepare(
-      "SELECT plan_task_id, agent_id, operation_id, depends_on_json, agent_task_id, workflow_run_id, state, result_json FROM orchestrator_plan_tasks WHERE plan_id=?1 ORDER BY created_at, plan_task_id"
+      "SELECT plan_task_id, agent_id, operation_id, depends_on_json, agent_task_id, workflow_run_id, state, result_json, updated_at FROM orchestrator_plan_tasks WHERE plan_id=?1 ORDER BY created_at, plan_task_id"
     ).bind(planId).all();
     if (!Array.isArray(rows?.results)) return { ok: false, status: 503, error: "orchestrator_plan_tasks_unavailable" };
     const tasks = rows.results.map(row => {
@@ -107,7 +107,7 @@ export async function readOrchestratorPlanState(env, { planId, ownerId, projectI
       return {
         taskId: row.plan_task_id, agentId: row.agent_id, operationId: row.operation_id,
         dependsOn, agentTaskId: row.agent_task_id, workflowId: row.workflow_run_id,
-        state: row.state, result
+        state: row.state, result, updatedAt: row.updated_at
       };
     });
     return { ok: true, status: 200, plan: { ...definition, id: plan.id, state: plan.status, idempotencyKey: plan.idempotency_key }, tasks };
