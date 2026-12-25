@@ -67,3 +67,13 @@ test("provider adapters restrict requests to fixed API origins and GET methods",
   assert.match(adapters, /Only read-only GET operations are permitted/);
   assert.doesNotMatch(adapters, /method: "POST"|method: "PUT"|method: "DELETE"/);
 });
+
+test("Boss supervisor synthesizes all specialist results and fails closed", () => {
+  assert.match(director, /async superviseTask\(task: AgentTask, now: string, attempt = 1\)/);
+  assert.match(director, /await this\.coordinateAgents\(task, now, attempt\)/);
+  assert.match(director, /expectedAgents\.every/);
+  assert.match(director, /failedAgents\.length === 0/);
+  assert.match(director, /status: "blocked"/);
+  assert.match(director, /requiresOwnerReview: true/);
+  assert.match(director, /providerMutationsEnabled: false/);
+});
