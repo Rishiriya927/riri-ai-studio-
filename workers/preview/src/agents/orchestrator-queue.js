@@ -1,6 +1,9 @@
 import { validateOrchestratorPlan } from "./orchestrator-plan.js";
 
 const MAX_PLAN_TASKS = 12;
+// Only agents with trusted queue-consumer adapters may enter the durable queue.
+// Specification-only agents remain visible in the catalog but must not create stuck tasks.
+const QUEUE_RUNTIME_AGENT_IDS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 
 export async function enqueueReadyPlanTasks({ plan, enqueueTask, projectId = null, inputByTaskId = {}, idempotencyKey }) {
   const checked = validateOrchestratorPlan(plan);
