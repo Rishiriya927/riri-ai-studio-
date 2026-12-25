@@ -84,7 +84,7 @@ test("rejects unbounded batches and missing claim adapters", async () => {
   });
   assert.equal(invalid.error, "invalid_batch_size");
   const missing = await consumeClaimedTaskBatch({
-    env: envWithStore(), actorId: "owner-1"
+    env: envWithStore(), actorId: "owner-1", projectId: "project-a"
   });
   assert.equal(missing.ok, true);
   assert.equal(missing.processedCount, 0);
