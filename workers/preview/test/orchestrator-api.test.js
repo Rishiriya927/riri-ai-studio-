@@ -152,7 +152,7 @@ function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evide
             first: async () => {
               if (sql.includes("owner_sessions")) return { owner_id: "owner-1", mfa_verified: 1 };
               if (sql.includes("project_owners")) return projectAllowed ? { allowed: 1 } : null;
-              if (sql.includes("SELECT id, plan_json, status FROM orchestrator_plans")) {
+              if (sql.includes("SELECT id, plan_json, status, idempotency_key FROM orchestrator_plans")) {
                 return { id: "plan-1", plan_json: JSON.stringify(planDefinition), status: "running" };
               }
               if (sql.includes("SELECT agent_task_id, workflow_run_id")) return null;
