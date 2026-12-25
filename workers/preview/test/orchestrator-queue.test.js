@@ -31,7 +31,7 @@ test("queues only root tasks and defers dependent and high-impact tasks", async 
   assert.equal(result.blocked[0].reason, "owner_approval_required");
 });
 
-test("rejects invalid plans and missing queue adapter", async () => {
+test("rejects plans without an explicit project scope", async () => {\n  const result = await enqueueReadyPlanTasks({ plan, idempotencyKey: "unscoped", enqueueTask: async () => ({ ok: true }) });\n  assert.equal(result.status, 400);\n  assert.equal(result.error, "invalid_project_id");\n});\n\ntest("rejects invalid plans and missing queue adapter", async () => {
   const invalid = await enqueueReadyPlanTasks({ plan: { summary: "", tasks: [] }, idempotencyKey: "x", enqueueTask: async () => ({ ok: true }) });
   assert.equal(invalid.error, "invalid_orchestrator_plan");
   const missing = await enqueueReadyPlanTasks({ plan, idempotencyKey: "x" });
@@ -45,6 +45,7 @@ test("stops safely on queue failure and reports already queued tasks", async () 
       { taskId: "a", agentId: "developer", operationId: "inspect_repository", objective: "A" },
       { taskId: "b", agentId: "qa", operationId: "prepare_test_plan", objective: "B" }
     ] },
+    projectId: "project-1",
     idempotencyKey: "plan-2",
     enqueueTask: async () => {
       calls++;
