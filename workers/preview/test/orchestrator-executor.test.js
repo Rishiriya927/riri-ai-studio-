@@ -8,7 +8,7 @@ const done = summary => ({
   evidence: [{ kind: "source", reference: "src:reviewed" }]
 });
 
-test("runs dependent tasks only after prerequisite completion", async () => {
+test("runs dependent tasks only after prerequisite completion with server-derived action classes", async () => {
   const calls = [];
   const plan = { summary: "Check code", tasks: [
     { taskId: "inspect", agentId: "developer", objective: "Inspect" },
@@ -16,9 +16,9 @@ test("runs dependent tasks only after prerequisite completion", async () => {
   ] };
   const result = await executeOrchestratorPlan({
     plan,
-    executeTask: async task => { calls.push(task.taskId); assert.equal(task.actionType, "internal" === task.actionType ? "internal" : "read_repository"); return done(task.taskId); }
+    executeTask: async task => { calls.push([task.taskId, task.actionType]); return done(task.taskId); }
   });
-  assert.deepEqual(calls, ["inspect", "review"]);
+  assert.deepEqual(calls, [["inspect", "internal"], ["review", "read_repository"]]);
   assert.equal(result.completed, 2);
 });
 

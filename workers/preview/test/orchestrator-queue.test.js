@@ -7,11 +7,11 @@ const plan = {
   tasks: [
     { taskId: "inspect", agentId: "developer", objective: "Inspect files." },
     { taskId: "review", agentId: "security", objective: "Review risks.", dependsOn: ["inspect"] },
-    { taskId: "publish", agentId: "backend", objective: "Publish release.", actionType: "external_publish", requiresApproval: true }
+    { taskId: "publish", agentId: "backend", objective: "Publish release." }
   ]
 };
 
-test("queues only root tasks and defers dependent tasks", async () => {
+test("queues only root tasks and defers dependent and high-impact tasks", async () => {
   const calls = [];
   const result = await enqueueReadyPlanTasks({
     plan,
@@ -27,6 +27,7 @@ test("queues only root tasks and defers dependent tasks", async () => {
   assert.equal(calls[0].agentId, "developer");
   assert.equal(calls[0].idempotencyKey, "plan-1:inspect");
   assert.deepEqual(result.pending, [{ taskId: "review", dependsOn: ["inspect"] }]);
+  assert.equal(result.blocked[0].taskId, "publish");
   assert.equal(result.blocked[0].reason, "owner_approval_required");
 });
 
