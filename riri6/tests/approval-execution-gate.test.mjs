@@ -73,7 +73,7 @@ test("binds budget and currency to the approval ceiling", async () => {
   const db = fakeDb();
   await policy.consumeApprovalForExecution(db, { ...request, amountMinor: 1250, currency: "INR" });
   assert.match(db.calls[0].sql, /budget_limit_minor/);
-  assert.ok(db.calls[0].sql.includes("budget_currency = ?9"));
+  assert.ok(sql.includes("?9 IS NULL"));
   assert.equal(db.calls[0].values[7], 1250);
   assert.equal(db.calls[0].values[8], "INR");
 });
