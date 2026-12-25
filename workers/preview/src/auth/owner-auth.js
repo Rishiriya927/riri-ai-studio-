@@ -117,6 +117,14 @@ export async function handleOwnerAuth(request, env) {
       return json({ ok: false, error: "invalid_credentials" }, 401);
     }
 
+    // A verified password clears prior failures before the independent MFA step.
+    // If the shared limiter cannot persist the reset, fail closed.
+    try {
+      await rateLimit(env, env.OWNER_ID, "success");
+    } catch {
+      return json({ ok: false, error: "login_temporarily_unavailable" }, 503);
+    }
+
     try {
       const credential = await env.RIRI6_DB.prepare(
         "SELECT owner_id FROM owner_totp_credentials WHERE owner_id = ?1 AND mfa_enabled = 1 LIMIT 1"
