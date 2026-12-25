@@ -4,7 +4,7 @@ import { buildRiRiBossPlan } from "./boss-planner.js";
 const DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const MAX_GOAL = 4000;
 const MAX_RESPONSE_CHARS = 12_000;
-const HIGH_IMPACT = /\b(deploy|publish|release|merge|migrate|migration|apply|write|delete|destroy|secret|credential|production|spend|purchase|billing|payment)\\b/i;
+const HIGH_IMPACT = /\b(deploy|publish|release|merge|migrate|migration|apply|write|delete|destroy|secret|credential|production|spend|purchase|billing|payment)\b/i;
 const ALLOWED_AGENTS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 
 function endpointFor(env) {
