@@ -80,6 +80,7 @@ export function createRiRiTaskExecutor(env, fetchImpl = fetch) {
 }
 
 import { consumeClaimedTaskBatch } from "./task-queue-consumer.js";
+import { runOrchestratorPlan } from "./orchestrator-runtime.js";
 
 // Explicitly invoked queue-consumer composition. This does not schedule or
 // expose execution from the Worker; callers must supply an authenticated actor.
@@ -99,5 +100,36 @@ export function consumeRiRiAgentTaskBatch({
     now,
     claimNextTask,
     executeAgent
+  });
+}
+
+
+// Boss Agent composition for validated, bounded plans. Project scope is
+// supplied by trusted caller context and is forwarded to every specialist.
+// This helper does not expose a route, schedule work, or grant write access.
+export async function runRiRiBossPlan({
+  env,
+  plan,
+  ownerId,
+  projectId,
+  traceId,
+  inputByTaskId = {},
+  timeoutMs = 10_000,
+  fetchImpl = fetch
+}) {
+  if (typeof projectId !== "string" || !projectId.trim()) {
+    return { ok: false, status: 400, error: "trusted_project_scope_required" };
+  }
+  const adapters = createRiRiAgentAdapters(env, fetchImpl);
+  return runOrchestratorPlan({
+    plan,
+    adapters,
+    timeoutMs,
+    context: {
+      ownerId: ownerId ?? null,
+      projectId,
+      traceId: traceId ?? null,
+      inputByTaskId
+    }
   });
 }
