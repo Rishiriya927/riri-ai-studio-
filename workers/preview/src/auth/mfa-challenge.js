@@ -4,6 +4,15 @@ import { decryptTotpSecret, importTotpEncryptionKey } from "./totp-vault.js";
 const MAX_CHALLENGE_ATTEMPTS = 5;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
+export function getTotpEncryptionKey(env) {
+  const value = env?.OWNER_TOTP_ENCRYPTION_KEY ?? env?.TOTP_ENCRYPTION_KEY;
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new TypeError("totp_key_invalid");
+  const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=");
+  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  if (bytes.byteLength !== 32) throw new TypeError("totp_key_invalid");
+  return bytes;
+}
+
 function decodeKey(value) {
   if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new TypeError("totp_key_invalid");
   const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=");
@@ -32,8 +41,8 @@ export async function verifyMfaChallenge(env, ownerId, challengeId, code, now = 
   const credential = await env.RIRI6_DB.prepare(
     "SELECT encrypted_secret FROM owner_totp_credentials WHERE owner_id = ?1 AND mfa_enabled = 1 LIMIT 1"
   ).bind(ownerId).first();
-  if (!credential || typeof env.TOTP_ENCRYPTION_KEY !== "string") return false;
-  const key = await importTotpEncryptionKey(decodeKey(env.TOTP_ENCRYPTION_KEY));
+  if (!credential || typeof (env.OWNER_TOTP_ENCRYPTION_KEY ?? env.TOTP_ENCRYPTION_KEY) !== "string") return false;
+  const key = await importTotpEncryptionKey(getTotpEncryptionKey(env));
   const secret = await decryptTotpSecret(ownerId, credential.encrypted_secret, key);
   const counterRepository = {
     async consumeCounter(id, counter) {
