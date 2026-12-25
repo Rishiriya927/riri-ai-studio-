@@ -95,7 +95,7 @@ document.getElementById('audioProject').addEventListener('change',loadVoiceProfi
 document.getElementById('voiceLanguage').addEventListener('change',loadVoiceProfile);
 
 let ownerEnrollment=null;
-function ownerApiUrl(){const raw=document.getElementById('ownerApiBase').value.trim().replace(/\/$/,'');if(!raw)throw new Error('Enter the isolated staging API URL.');const parsed=new URL(raw);if(parsed.protocol!=='https:'&&parsed.hostname!=='localhost'&&parsed.hostname!=='127.0.0.1')throw new Error('Use HTTPS for staging API connections.');return raw;}
+function ownerApiUrl(){const raw=document.getElementById('ownerApiBase').value.trim().replace(/\/$/,'');if(!raw)return window.location.origin;const parsed=new URL(raw,window.location.origin);if(parsed.origin!==window.location.origin)throw new Error('Owner authentication must use this dashboard origin so Secure SameSite cookies remain first-party.');if(parsed.protocol!=='https:'&&parsed.hostname!=='localhost'&&parsed.hostname!=='127.0.0.1')throw new Error('Use HTTPS for staging API connections.');return parsed.origin;}
 function ownerCsrf(){const match=document.cookie.match(/(?:^|; )__Host-riri_csrf=([^;]+)/);return match?decodeURIComponent(match[1]):'';}
 async function ownerRequest(path,body){const headers={'content-type':'application/json'};const csrf=ownerCsrf();if(csrf)headers['x-csrf-token']=csrf;const response=await fetch(ownerApiUrl()+path,{method:'POST',credentials:'include',headers,body:JSON.stringify(body||{})});const data=await response.json().catch(()=>({}));if(!response.ok||data.ok===false)throw new Error(data.error||('HTTP '+response.status));return data;}
 function ownerStatus(id,message){document.getElementById(id).textContent=message;}
