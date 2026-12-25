@@ -9,7 +9,7 @@ test("dispatcher requires a project and resolves its workspace before agent exec
   assert.match(source, /A projectId is required for every dispatched task/);
   assert.match(source, /workspaces\.assertTaskScope\(projectId, task\.projectId/);
   assert.ok(source.indexOf("assertTaskScope") < source.indexOf("this.director.selectAgent"));
-  assert.ok(source.indexOf("this.director.selectAgent") < source.indexOf("runAgent"));
+  assert.ok(source.indexOf("this.director.selectAgent(task)") < source.indexOf("return runAgent(agent, context)"));
 });
 
 test("dispatcher validates attempts and uses the common agent result validator", () => {
