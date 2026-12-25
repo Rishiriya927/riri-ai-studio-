@@ -193,7 +193,7 @@ test("execution helper does not call the protected executor when atomic audit fa
   assert.equal(executed, false);
 });
 
-test("does not allow a budgeted approval to be consumed without amount and currency", async () => {
+test("requires an unbudgeted approval to have null budget fields", async () => {
   const db = fakeDb();
   const result = await policy.consumeApprovalForExecution(db, request);
   assert.equal(result.consumed, true);
