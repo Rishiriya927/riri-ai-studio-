@@ -36,7 +36,7 @@ export async function claimNextQueuedTask(env, {
     ).first();
 
     if (!claimed) return { ok: true, task: null };
-    if (!TASK_ID.test(claimed.id) || claimed.status !== "running" ||
+    if (!TASK_ID.test(claimed.id) || typeof claimed.project_id !== "string" || !claimed.project_id.trim() || claimed.status !== "running" ||
         claimed.claim_token !== lease.claimToken) {
       return { ok: false, status: 503, error: "invalid_task_claim_result" };
     }
@@ -80,6 +80,7 @@ export async function claimNextQueuedTask(env, {
       task: {
         taskId: claimed.id,
         workflowId: workflow.id,
+        projectId: claimed.project_id,
         agentId: claimed.agent_id,
         operationId: policy.operationId,
         actionType: policy.actionType,
