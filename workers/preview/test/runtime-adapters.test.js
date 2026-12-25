@@ -237,6 +237,46 @@ test("Boss Agent runs independent GitHub and Cloudflare checks in parallel for a
   assert.ok(calls.some(call => call.url.includes("/accounts/" + "a".repeat(32) + "/workers/scripts")));
 });
 
+test("queue consumer admits the read-only Developer Agent and persists its result", async () => {
+  const providerCalls = [];
+  let claimed = false;
+  const env = {
+    GITHUB_READ_TOKEN: "github-read-token-123",
+    RIRI6_DB: {
+      prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+      async batch(statements) {
+        assert.equal(statements.length, 3);
+        assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+    }
+  };
+  const result = await consumeRiRiAgentTaskBatch({
+    env, actorId: "verified-owner-1", projectId: "riri-6", batchSize: 1,
+    claimNextTask: async () => {
+      if (claimed) return null;
+      claimed = true;
+      return { ok: true, task: {
+        taskId: "developer-task-1", workflowId: "developer-workflow-1",
+        projectId: "riri-6", agentId: "developer", operationId: "inspect_repository",
+        actionType: "read_repository", requiresApproval: false,
+        objective: "Inspect the approved development branch", status: "running",
+        input: { objective: "Inspect current branch", files: [] }
+      } };
+    },
+    now: () => new Date("2026-12-25T00:00:00.000Z"),
+    fetchImpl: async (url, options) => {
+      providerCalls.push({ url: String(url), method: options?.method ?? "GET" });
+      return response({ commit: { sha } });
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.processedCount, 1);
+  assert.equal(providerCalls.length, 1);
+  assert.equal(providerCalls[0].method, "GET");
+  assert.ok(providerCalls[0].url.includes("/repos/Rishiriya927/riri-ai-studio-/branches/riri-6.0-development"));
+});
+
 test("Boss Agent rejects missing owner or non-RiRi project before provider access", async () => {
   let calls = 0;
   const args = {
