@@ -1,5 +1,6 @@
 import { verifyPassword } from "./password.js";
 import { createMfaChallenge, verifyMfaChallenge } from "./mfa-challenge.js";
+import { startTotpEnrollment, confirmTotpEnrollment } from "./mfa-enrollment.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import {
   createOwnerSession,
@@ -65,7 +66,7 @@ export async function handleOwnerAuth(request, env) {
   const path = url.pathname;
   const method = request.method;
 
-  if (!["/api/auth/login", "/api/auth/mfa/verify", "/api/auth/session", "/api/auth/logout"].includes(path)) {
+  if (!["/api/auth/login", "/api/auth/mfa/enroll", "/api/auth/mfa/enroll/verify", "/api/auth/mfa/verify", "/api/auth/session", "/api/auth/logout"].includes(path)) {
     return json({ ok: false, error: "not_found" }, 404);
   }
   if (!env?.RIRI6_DB) return json({ ok: false, error: "auth_unavailable" }, 503);
@@ -129,13 +130,59 @@ export async function handleOwnerAuth(request, env) {
       const credential = await env.RIRI6_DB.prepare(
         "SELECT owner_id FROM owner_totp_credentials WHERE owner_id = ?1 AND mfa_enabled = 1 LIMIT 1"
       ).bind(env.OWNER_ID).first();
-      if (!credential || typeof env.TOTP_ENCRYPTION_KEY !== "string") {
+      if (!credential || typeof (env.OWNER_TOTP_ENCRYPTION_KEY ?? env.TOTP_ENCRYPTION_KEY) !== "string") {
         return json({ ok: false, error: "mfa_not_configured" }, 503);
       }
       const challenge = await createMfaChallenge(env, env.OWNER_ID);
       return json({ ok: true, mfaRequired: true, ...challenge }, 200);
     } catch {
       return json({ ok: false, error: "mfa_temporarily_unavailable" }, 503);
+    }
+  }
+
+  if (path === "/api/auth/mfa/enroll" && method === "POST") {
+    if (!env.OWNER_ID || !env.OWNER_PASSWORD_HASH || !env.OWNER_RATE_LIMIT_KEY ||
+        typeof (env.OWNER_TOTP_ENCRYPTION_KEY ?? env.TOTP_ENCRYPTION_KEY) !== "string") {
+      return json({ ok: false, error: "mfa_enrollment_not_configured" }, 503);
+    }
+    const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!body || typeof body.password !== "string" || body.password.length > 1024) {
+      return json({ ok: false, error: "invalid_request" }, 400);
+    }
+    let gate;
+    try {
+      gate = await rateLimit(env, env.OWNER_ID, "check");
+    } catch {
+      return json({ ok: false, error: "login_temporarily_unavailable" }, 503);
+    }
+    if (!gate.allowed) return json({ ok: false, error: "login_temporarily_locked" }, 429, {
+      "Retry-After": String(Math.max(1, Math.ceil((gate.retryAfterMs ?? 0) / 1000)))
+    });
+    if (!await verifyPassword(body.password, env.OWNER_PASSWORD_HASH)) {
+      try { await rateLimit(env, env.OWNER_ID, "failure"); }
+      catch { return json({ ok: false, error: "login_temporarily_unavailable" }, 503); }
+      return json({ ok: false, error: "invalid_credentials" }, 401);
+    }
+    try {
+      await rateLimit(env, env.OWNER_ID, "success");
+      const enrollment = await startTotpEnrollment(env, env.OWNER_ID);
+      return json({ ok: true, mfaEnrollmentRequired: true, ...enrollment });
+    } catch {
+      return json({ ok: false, error: "mfa_enrollment_unavailable" }, 503);
+    }
+  }
+
+  if (path === "/api/auth/mfa/enroll/verify" && method === "POST") {
+    const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!body || typeof body.challengeId !== "string" || typeof body.code !== "string") {
+      return json({ ok: false, error: "invalid_request" }, 400);
+    }
+    try {
+      const enabled = await confirmTotpEnrollment(env, env.OWNER_ID, body.challengeId, body.code);
+      if (!enabled) return json({ ok: false, error: "invalid_or_expired_mfa_enrollment" }, 401);
+      return json({ ok: true, mfaEnabled: true });
+    } catch {
+      return json({ ok: false, error: "mfa_enrollment_unavailable" }, 503);
     }
   }
 
