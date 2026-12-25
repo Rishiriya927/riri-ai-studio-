@@ -8,7 +8,8 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
   if (!task || typeof task !== "object" ||
       typeof task.taskId !== "string" || typeof task.workflowId !== "string" || typeof task.projectId !== "string" || !task.projectId.trim() ||
       typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" ||
-      task.status !== "running") {
+      task.status !== "running" || typeof task.claimToken !== "string" || !task.claimToken.trim() ||
+      typeof task.leaseExpiresAt !== "string" || !Number.isFinite(Date.parse(task.leaseExpiresAt))) {
     return { ok: false, status: 400, error: "invalid_claimed_task" };
   }
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) {
@@ -68,6 +69,8 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
     projectId: task.projectId,
     agentId: task.agentId,
     actorId,
+    claimToken: task.claimToken,
+    leaseExpiresAt: task.leaseExpiresAt,
     result,
     recordedAt
   });
