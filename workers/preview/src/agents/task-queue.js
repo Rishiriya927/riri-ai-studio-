@@ -1,11 +1,14 @@
+import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 // D1-backed queue repository. Call only after a server-side session has been verified.
 export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   if (typeof actorId !== "string" || !actorId.trim()) {
     return { ok: false, status: 401, error: "authentication_required" };
   }
-  if (!task || typeof task.agentId !== "string" || typeof task.objective !== "string") {
+  if (!task || typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string") {
     return { ok: false, status: 400, error: "invalid_task" };
   }
+  const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
+  if (!policy || task.actionType !== policy.actionType || task.requiresApproval !== policy.requiresApproval) return { ok: false, status: 400, error: "invalid_task_operation" };
   if (task.projectId) {
     if (typeof authorizeProject !== "function" || !(await authorizeProject(actorId, task.projectId))) {
       return { ok: false, status: 404, error: "project_not_found" };
@@ -23,7 +26,7 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   const taskId = crypto.randomUUID();
   const workflowId = crypto.randomUUID();
   const auditId = crypto.randomUUID();
-  const inputJson = JSON.stringify(task.input ?? {});
+  const inputJson = JSON.stringify({ __ririTaskPolicy: { operationId: policy.operationId, actionType: policy.actionType, requiresApproval: policy.requiresApproval }, input: task.input ?? {} });
   const objective = task.objective.trim();
   const workflowType = "agent:" + task.agentId;
 
@@ -37,7 +40,7 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
       ).bind(workflowId, task.projectId ?? null, taskId, workflowType, task.idempotencyKey, inputJson),
       env.RIRI6_DB.prepare(
         "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?1, ?2, 'agent_task_queued', 'agent_task', ?3, ?4)"
-      ).bind(auditId, actorId, taskId, JSON.stringify({ agentId: task.agentId, workflowId }))
+      ).bind(auditId, actorId, taskId, JSON.stringify({ agentId: task.agentId, operationId: policy.operationId, actionType: policy.actionType, requiresApproval: policy.requiresApproval, workflowId }))
     ]);
     return { ok: true, status: 202, taskId, workflowId, state: "queued", deduplicated: false };
   } catch (error) {

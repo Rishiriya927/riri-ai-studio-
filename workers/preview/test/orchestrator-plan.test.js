@@ -5,9 +5,9 @@ import { validateOrchestratorPlan } from "../src/agents/orchestrator-plan.js";
 const valid = {
   summary: "Review and test a scoped preview API change.",
   tasks: [
-    { taskId: "inspect", agentId: "developer", objective: "Inspect the changed API files." },
-    { taskId: "review", agentId: "security", objective: "Review request validation.", dependsOn: ["inspect"] },
-    { taskId: "qa", agentId: "qa", objective: "Prepare QA checks.", dependsOn: ["inspect", "review"] }
+    { taskId: "inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect the changed API files." },
+    { taskId: "review", agentId: "security", operationId: "inspect_security", objective: "Review request validation.", dependsOn: ["inspect"] },
+    { taskId: "qa", agentId: "qa", operationId: "prepare_test_plan", objective: "Prepare QA checks.", dependsOn: ["inspect", "review"] }
   ]
 };
 
@@ -15,7 +15,7 @@ test("accepts a bounded plan and derives action policy from agent IDs", () => {
   const result = validateOrchestratorPlan(valid);
   assert.equal(result.ok, true);
   assert.deepEqual(result.value.tasks[2].dependsOn, ["inspect", "review"]);
-  assert.equal(result.value.tasks[0].actionType, "internal");
+  assert.equal(result.value.tasks[0].actionType, "read_repository");
   assert.equal(result.value.tasks[0].requiresApproval, false);
 });
 
@@ -23,8 +23,8 @@ test("rejects unknown agents, duplicate task IDs and unknown dependencies", () =
   const result = validateOrchestratorPlan({
     summary: "Invalid plan",
     tasks: [
-      { taskId: "same", agentId: "intruder", objective: "Do work" },
-      { taskId: "same", agentId: "qa", objective: "Check work", dependsOn: ["missing"] }
+      { taskId: "same", agentId: "intruder", operationId: "x", objective: "Do work" },
+      { taskId: "same", agentId: "qa", operationId: "prepare_test_plan", objective: "Check work", dependsOn: ["missing"] }
     ]
   });
   assert.equal(result.ok, false);
@@ -37,8 +37,8 @@ test("rejects dependency cycles and self dependencies", () => {
   const cycle = validateOrchestratorPlan({
     summary: "Cycle",
     tasks: [
-      { taskId: "a", agentId: "developer", objective: "A", dependsOn: ["b"] },
-      { taskId: "b", agentId: "qa", objective: "B", dependsOn: ["a"] }
+      { taskId: "a", agentId: "developer", operationId: "inspect_repository", objective: "A", dependsOn: ["b"] },
+      { taskId: "b", agentId: "qa", operationId: "prepare_test_plan", objective: "B", dependsOn: ["a"] }
     ]
   });
   assert.equal(cycle.ok, false);
@@ -63,7 +63,7 @@ test("rejects client-supplied action classifications and approval flags", () => 
 test("derives approval requirement for agents with high-impact execution scope", () => {
   const result = validateOrchestratorPlan({
     summary: "Database work",
-    tasks: [{ taskId: "db", agentId: "database", objective: "Apply migration" }]
+    tasks: [{ taskId: "db", agentId: "database", operationId: "draft_migration", objective: "Apply migration" }]
   });
   assert.equal(result.ok, true);
   assert.equal(result.value.tasks[0].actionType, "migration_apply");
@@ -75,7 +75,7 @@ test("rejects extra fields and oversized plans", () => {
   assert.ok(extra.errors.includes("unknown_plan_field:unexpected"));
   const tooMany = validateOrchestratorPlan({
     summary: "Too many",
-    tasks: Array.from({ length: 13 }, (_, i) => ({ taskId: "t" + i, agentId: "qa", objective: "Check" }))
+    tasks: Array.from({ length: 13 }, (_, i) => ({ taskId: "t" + i, agentId: "qa", operationId: "prepare_test_plan", objective: "Check" }))
   });
   assert.ok(tooMany.errors.includes("invalid_task_count"));
 });

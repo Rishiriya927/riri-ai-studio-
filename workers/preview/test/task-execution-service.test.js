@@ -6,9 +6,11 @@ const task = {
   taskId: "task-123",
   workflowId: "workflow-123",
   agentId: "developer",
+  operationId: "inspect_repository",
+  actionType: "read_repository",
+  requiresApproval: false,
   objective: "Inspect a change.",
   status: "running",
-  actionType: "deploy",
   input: {}
 };
 
@@ -40,7 +42,7 @@ test("derives action class from trusted agent policy, ignoring task-supplied esc
     now: () => new Date("2026-12-23T00:00:00.000Z")
   });
   assert.equal(received.agentId, "developer");
-  assert.equal(received.actionType, "internal");
+  assert.equal(received.actionType, "read_repository");
   assert.equal(result.ok, true);
   assert.equal(env.calls.length, 1);
   assert.equal(env.calls[0].length, 3);
@@ -50,7 +52,7 @@ test("blocks server-classified high-impact agents even if task metadata claims i
   let invoked = false;
   const result = await executeClaimedAgentTask({
     env: envWithResultStore(),
-    task: { ...task, agentId: "backend", actionType: "internal" },
+    task: { ...task, agentId: "backend", operationId: "draft_api_change", actionType: "draft_patch", requiresApproval: true },
     actorId: "owner-1", executeAgent: async () => { invoked = true; }
   });
   assert.equal(result.error, "owner_approval_required");
@@ -61,10 +63,17 @@ test("fails closed for unknown agent IDs", async () => {
   let invoked = false;
   const result = await executeClaimedAgentTask({
     env: envWithResultStore(),
-    task: { ...task, agentId: "unregistered-agent" },
+    task: { ...task, agentId: "unregistered-agent", operationId: "nope" },
     actorId: "owner-1", executeAgent: async () => { invoked = true; }
   });
   assert.equal(result.error, "owner_approval_required");
+  assert.equal(invoked, false);
+});
+
+test("rejects tampered persisted operation policy before dispatch", async () => {
+  let invoked = false;
+  const result = await executeClaimedAgentTask({ env: envWithResultStore(), task: { ...task, actionType: "internal" }, actorId: "owner-1", executeAgent: async () => { invoked = true; } });
+  assert.equal(result.error, "task_operation_policy_mismatch");
   assert.equal(invoked, false);
 });
 

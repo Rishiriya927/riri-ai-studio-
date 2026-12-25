@@ -32,6 +32,9 @@ export async function enqueueReadyPlanTasks({ plan, enqueueTask, projectId = nul
     try {
       const result = await enqueueTask({
         agentId: task.agentId,
+        operationId: task.operationId,
+        actionType: task.actionType,
+        requiresApproval: task.requiresApproval,
         objective: task.objective,
         input,
         projectId,
@@ -40,7 +43,7 @@ export async function enqueueReadyPlanTasks({ plan, enqueueTask, projectId = nul
       if (!result || result.ok !== true) {
         return { ok: false, status: result?.status ?? 503, error: result?.error ?? "task_enqueue_failed", queued, blocked, pending };
       }
-      queued.push({ taskId: task.taskId, agentId: task.agentId, taskIdInQueue: result.taskId, workflowId: result.workflowId, deduplicated: result.deduplicated === true });
+      queued.push({ taskId: task.taskId, agentId: task.agentId, operationId: task.operationId, taskIdInQueue: result.taskId, workflowId: result.workflowId, deduplicated: result.deduplicated === true });
     } catch {
       return { ok: false, status: 503, error: "task_enqueue_failed", queued, blocked, pending };
     }

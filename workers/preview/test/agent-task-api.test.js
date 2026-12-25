@@ -99,6 +99,7 @@ function req(path, { method = "GET", body, cookie } = {}) {
 
 const taskBody = {
   agentId: "qa",
+  operationId: "prepare_test_plan",
   objective: "Review this feature for regression risks.",
   input: { changedFiles: ["src/index.js"] },
   idempotencyKey: "qa-check-001"

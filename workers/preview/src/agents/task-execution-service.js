@@ -1,4 +1,4 @@
-import { taskRequiresApproval, trustedActionTypeForAgent } from "./task-contract.js";
+import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 import { validateAgentResult } from "./agent-result.js";
 import { persistTaskResult } from "./task-result-store.js";
 
@@ -7,15 +7,16 @@ import { persistTaskResult } from "./task-result-store.js";
 export async function executeClaimedAgentTask({ env, task, actorId, executeAgent, now = () => new Date() }) {
   if (!task || typeof task !== "object" ||
       typeof task.taskId !== "string" || typeof task.workflowId !== "string" ||
-      typeof task.agentId !== "string" || typeof task.objective !== "string" ||
+      typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" ||
       task.status !== "running") {
     return { ok: false, status: 400, error: "invalid_claimed_task" };
   }
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) {
     return { ok: false, status: 400, error: "invalid_task_actor" };
   }
-  const trustedActionType = trustedActionTypeForAgent(task.agentId);
-  if (taskRequiresApproval(trustedActionType)) {
+  const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
+  if (!policy || task.actionType !== policy.actionType || task.requiresApproval !== policy.requiresApproval) return { ok: false, status: 409, error: "task_operation_policy_mismatch" };
+  if (policy.requiresApproval) {
     return { ok: false, status: 409, error: "owner_approval_required" };
   }
   if (typeof executeAgent !== "function") {
@@ -30,7 +31,7 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
       agentId: task.agentId,
       objective: task.objective,
       input: task.input ?? {},
-      actionType: trustedActionType
+      actionType: policy.actionType
     }));
   } catch {
     result = {

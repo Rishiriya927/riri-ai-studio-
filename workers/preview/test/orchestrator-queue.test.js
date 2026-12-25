@@ -5,9 +5,9 @@ import { enqueueReadyPlanTasks } from "../src/agents/orchestrator-queue.js";
 const plan = {
   summary: "Inspect and test preview change.",
   tasks: [
-    { taskId: "inspect", agentId: "developer", objective: "Inspect files." },
-    { taskId: "review", agentId: "security", objective: "Review risks.", dependsOn: ["inspect"] },
-    { taskId: "publish", agentId: "backend", objective: "Publish release." }
+    { taskId: "inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect files." },
+    { taskId: "review", agentId: "security", operationId: "inspect_security", objective: "Review risks.", dependsOn: ["inspect"] },
+    { taskId: "publish", agentId: "backend", operationId: "draft_api_change", objective: "Publish release." }
   ]
 };
 
@@ -42,8 +42,8 @@ test("stops safely on queue failure and reports already queued tasks", async () 
   let calls = 0;
   const result = await enqueueReadyPlanTasks({
     plan: { summary: "Two roots", tasks: [
-      { taskId: "a", agentId: "developer", objective: "A" },
-      { taskId: "b", agentId: "qa", objective: "B" }
+      { taskId: "a", agentId: "developer", operationId: "inspect_repository", objective: "A" },
+      { taskId: "b", agentId: "qa", operationId: "prepare_test_plan", objective: "B" }
     ] },
     idempotencyKey: "plan-2",
     enqueueTask: async () => {

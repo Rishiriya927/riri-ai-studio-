@@ -11,22 +11,22 @@ const done = summary => ({
 test("runs dependent tasks only after prerequisite completion with server-derived action classes", async () => {
   const calls = [];
   const plan = { summary: "Check code", tasks: [
-    { taskId: "inspect", agentId: "developer", objective: "Inspect" },
-    { taskId: "review", agentId: "security", objective: "Review", dependsOn: ["inspect"] }
+    { taskId: "inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect" },
+    { taskId: "review", agentId: "security", operationId: "inspect_security", objective: "Review", dependsOn: ["inspect"] }
   ] };
   const result = await executeOrchestratorPlan({
     plan,
     executeTask: async task => { calls.push([task.taskId, task.actionType]); return done(task.taskId); }
   });
-  assert.deepEqual(calls, [["inspect", "internal"], ["review", "read_repository"]]);
+  assert.deepEqual(calls, [["inspect", "read_repository"], ["review", "read_repository"]]);
   assert.equal(result.completed, 2);
 });
 
 test("blocks dependent tasks when prerequisite does not complete", async () => {
   const calls = [];
   const plan = { tasks: [
-    { taskId: "first", agentId: "developer", objective: "Inspect" },
-    { taskId: "second", agentId: "qa", objective: "Test", dependsOn: ["first"] }
+    { taskId: "first", agentId: "developer", operationId: "inspect_repository", objective: "Inspect" },
+    { taskId: "second", agentId: "qa", operationId: "prepare_test_plan", objective: "Test", dependsOn: ["first"] }
   ] };
   const result = await executeOrchestratorPlan({
     plan,
@@ -42,7 +42,7 @@ test("blocks dependent tasks when prerequisite does not complete", async () => {
 test("blocks high-impact agents even when the untrusted plan claims approval is unnecessary", async () => {
   let called = false;
   const result = await executeOrchestratorPlan({
-    plan: { tasks: [{ taskId: "publish", agentId: "backend", objective: "Publish", requiresApproval: false, actionType: "internal" }] },
+    plan: { tasks: [{ taskId: "publish", agentId: "backend", operationId: "draft_api_change", objective: "Publish", requiresApproval: false, actionType: "internal" }] },
     executeTask: async () => { called = true; return done("published"); }
   });
   assert.equal(called, false);
@@ -51,7 +51,7 @@ test("blocks high-impact agents even when the untrusted plan claims approval is 
 
 test("rejects invalid plans and unconfigured executors", async () => {
   assert.equal((await executeOrchestratorPlan({ plan: {}, executeTask: async () => done("x") })).error, "invalid_plan");
-  assert.equal((await executeOrchestratorPlan({ plan: { tasks: [{ taskId: "x", agentId: "qa", objective: "x" }] } })).error, "executor_not_configured");
+  assert.equal((await executeOrchestratorPlan({ plan: { tasks: [{ taskId: "x", agentId: "qa", operationId: "prepare_test_plan", objective: "x" }] } })).error, "executor_not_configured");
 });
 
 test("rejects adapter completion without evidence and catches executor failures", async () => {

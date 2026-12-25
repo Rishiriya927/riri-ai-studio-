@@ -1,5 +1,5 @@
 import { AGENTS } from "./registry.js";
-import { taskRequiresApproval, trustedActionTypeForAgent } from "./task-contract.js";
+import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 
 const AGENT_IDS = new Set(AGENTS.map(agent => agent.id));
 const MAX_TASKS = 12;
@@ -25,12 +25,13 @@ export function validateOrchestratorPlan(value) {
     const task = value.tasks[index];
     const path = "tasks[" + index + "]";
     if (!task || typeof task !== "object" || Array.isArray(task)) { errors.push("invalid_task:" + path); continue; }
-    const fields = new Set(["taskId", "agentId", "objective", "dependsOn"]);
+    const fields = new Set(["taskId", "agentId", "operationId", "objective", "dependsOn"]);
     for (const key of Object.keys(task)) if (!fields.has(key)) errors.push("unknown_task_field:" + path + "." + key);
     if (typeof task.taskId !== "string" || !ID.test(task.taskId)) errors.push("invalid_task_id:" + path);
     else if (seen.has(task.taskId)) errors.push("duplicate_task_id:" + task.taskId);
     else seen.add(task.taskId);
     if (typeof task.agentId !== "string" || !AGENT_IDS.has(task.agentId)) errors.push("unknown_agent:" + path);
+    if (!trustedOperationPolicyForAgent(task.agentId, task.operationId)) errors.push("unknown_or_missing_operation:" + path);
     if (typeof task.objective !== "string" || !task.objective.trim() || task.objective.length > MAX_OBJECTIVE) errors.push("invalid_task_objective:" + path);
     if (task.dependsOn !== undefined && (!Array.isArray(task.dependsOn) || task.dependsOn.length > MAX_TASKS || !task.dependsOn.every(id => typeof id === "string" && ID.test(id)))) errors.push("invalid_dependencies:" + path);
     tasks.push(task);
@@ -64,14 +65,15 @@ export function validateOrchestratorPlan(value) {
     value: {
       summary: value.summary.trim(),
       tasks: tasks.map(task => {
-        const actionType = trustedActionTypeForAgent(task.agentId);
+        const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
         return {
           taskId: task.taskId,
           agentId: task.agentId,
+          operationId: policy.operationId,
           objective: task.objective.trim(),
           dependsOn: task.dependsOn ?? [],
-          actionType,
-          requiresApproval: taskRequiresApproval(actionType)
+          actionType: policy.actionType,
+          requiresApproval: policy.requiresApproval
         };
       })
     }

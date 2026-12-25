@@ -15,8 +15,8 @@ test("runs a validated plan through trusted agent adapters in dependency order",
     plan: {
       summary: "Run two internal agents",
       tasks: [
-        { taskId: "first", agentId: "qa", objective: "Review acceptance criteria" },
-        { taskId: "second", agentId: "security", objective: "Review security", dependsOn: ["first"] }
+        { taskId: "first", agentId: "qa", operationId: "prepare_test_plan", objective: "Review acceptance criteria" },
+        { taskId: "second", agentId: "security", operationId: "inspect_security", objective: "Review security", dependsOn: ["first"] }
       ]
     },
     adapters: {
@@ -43,6 +43,7 @@ test("does not invoke high-impact agents that require owner approval", async () 
       tasks: [{
         taskId: "publish",
         agentId: "backend",
+        operationId: "draft_api_change",
         objective: "Publish externally"
       }]
     },
@@ -58,7 +59,7 @@ test("returns a safe failed task result when an adapter is not configured", asyn
   const result = await runOrchestratorPlan({
     plan: {
       summary: "Missing adapter",
-      tasks: [{ taskId: "missing", agentId: "qa", objective: "Review" }]
+      tasks: [{ taskId: "missing", agentId: "qa", operationId: "prepare_test_plan", objective: "Review" }]
     },
     adapters: {}
   });

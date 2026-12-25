@@ -42,7 +42,7 @@ const claimed = {
 test("atomically claims one queued task and loads its workflow input", async () => {
   const db = fakeDb({
     claimed,
-    workflow: { id: "22222222-2222-4222-8222-222222222222", input_json: '{"objective":"Inspect"}' }
+    workflow: { id: "22222222-2222-4222-8222-222222222222", input_json: JSON.stringify({ __ririTaskPolicy: { operationId: "inspect_repository", actionType: "read_repository", requiresApproval: false }, input: { objective: "Inspect" } }) }
   });
   const result = await claimNextQueuedTask({ RIRI6_DB: db }, {
     actorId: "owner-1", nowMs: Date.parse("2026-12-23T00:00:00.000Z")
@@ -50,6 +50,8 @@ test("atomically claims one queued task and loads its workflow input", async () 
   assert.equal(result.ok, true);
   assert.equal(result.task.taskId, claimed.id);
   assert.equal(result.task.input.objective, "Inspect");
+  assert.equal(result.task.operationId, "inspect_repository");
+  assert.equal(result.task.actionType, "read_repository");
   assert.match(db.calls[0].sql, /^UPDATE agent_tasks/);
   assert.match(db.calls[0].sql, /RETURNING/);
   assert.equal(db.calls.length, 4);

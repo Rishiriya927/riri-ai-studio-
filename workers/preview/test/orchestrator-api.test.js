@@ -5,8 +5,8 @@ import { handleOrchestratorApi } from "../src/agents/orchestrator-api.js";
 const plan = {
   summary: "Run a safe internal review.",
   tasks: [
-    { taskId: "inspect", agentId: "developer", objective: "Inspect the requested change." },
-    { taskId: "review", agentId: "security", objective: "Review the change.", dependsOn: ["inspect"] }
+    { taskId: "inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect the requested change." },
+    { taskId: "review", agentId: "security", operationId: "inspect_security", objective: "Review the change.", dependsOn: ["inspect"] }
   ]
 };
 

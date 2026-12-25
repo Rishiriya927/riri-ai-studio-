@@ -1,4 +1,5 @@
 import { createTaskLease, TASK_LEASE_POLICY } from "./task-lease.js";
+import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 
 const TASK_ID = /^[0-9a-f-]{36}$/i;
 
@@ -53,15 +54,17 @@ export async function claimNextQueuedTask(env, {
       return { ok: false, status: 503, error: "task_workflow_missing" };
     }
 
-    let input = {};
-    if (typeof workflow.input_json === "string") {
-      try {
-        const parsed = JSON.parse(workflow.input_json);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) input = parsed;
-      } catch {
-        return { ok: false, status: 503, error: "task_input_invalid" };
-      }
+    if (typeof workflow.input_json !== "string") return { ok: false, status: 503, error: "task_input_invalid" };
+    let envelope;
+    try { envelope = JSON.parse(workflow.input_json); } catch { return { ok: false, status: 503, error: "task_input_invalid" }; }
+    if (!envelope || typeof envelope !== "object" || Array.isArray(envelope) ||
+        !envelope.__ririTaskPolicy || !envelope.input || typeof envelope.input !== "object" || Array.isArray(envelope.input)) {
+      return { ok: false, status: 503, error: "task_policy_missing" };
     }
+    const policy = trustedOperationPolicyForAgent(claimed.agent_id, envelope.__ririTaskPolicy.operationId);
+    if (!policy || policy.actionType !== envelope.__ririTaskPolicy.actionType ||
+        policy.requiresApproval !== envelope.__ririTaskPolicy.requiresApproval) return { ok: false, status: 503, error: "task_policy_mismatch" };
+    const input = envelope.input;
 
     await env.RIRI6_DB.prepare(
       "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?1, ?2, 'agent_task_claimed', 'agent_task', ?3, ?4)"
@@ -69,7 +72,7 @@ export async function claimNextQueuedTask(env, {
       crypto.randomUUID(),
       actorId,
       claimed.id,
-      JSON.stringify({ workflowId: workflow.id, attempt: claimed.attempt_count, leaseExpiresAt: claimed.lease_expires_at })
+      JSON.stringify({ workflowId: workflow.id, operationId: policy.operationId, actionType: policy.actionType, requiresApproval: policy.requiresApproval, attempt: claimed.attempt_count, leaseExpiresAt: claimed.lease_expires_at })
     ).run();
 
     return {
@@ -78,6 +81,9 @@ export async function claimNextQueuedTask(env, {
         taskId: claimed.id,
         workflowId: workflow.id,
         agentId: claimed.agent_id,
+        operationId: policy.operationId,
+        actionType: policy.actionType,
+        requiresApproval: policy.requiresApproval,
         objective: claimed.objective,
         status: claimed.status,
         attemptCount: claimed.attempt_count,

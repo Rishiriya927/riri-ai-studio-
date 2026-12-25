@@ -1,5 +1,5 @@
 import { validateAgentResult } from "./agent-result.js";
-import { taskRequiresApproval, trustedActionTypeForAgent } from "./task-contract.js";
+import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 
 // Executes an already-validated plan sequentially through a trusted injected
 // executor. Action policy is re-derived here too; plan fields are not authority.
@@ -12,9 +12,12 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
   const byId = new Map();
   for (const task of plan.tasks) {
     if (!task || typeof task.taskId !== "string" || byId.has(task.taskId) ||
-        typeof task.agentId !== "string" || typeof task.objective !== "string" ||
+        typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" ||
         !Array.isArray(task.dependsOn ?? [])) return { ok: false, error: "invalid_plan_task" };
-    byId.set(task.taskId, task);
+    const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
+    if (!policy || (task.actionType !== undefined && task.actionType !== policy.actionType) ||
+        (task.requiresApproval !== undefined && task.requiresApproval !== policy.requiresApproval)) return { ok: false, error: "task_operation_policy_mismatch" };
+    byId.set(task.taskId, { ...task, actionType: policy.actionType, requiresApproval: policy.requiresApproval });
   }
   for (const task of plan.tasks) {
     if ((task.dependsOn ?? []).some(id => !byId.has(id) || id === task.taskId)) {
@@ -36,8 +39,8 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
         continue;
       }
       if (!deps.every(dep => dep.status === "completed")) continue;
-      const actionType = trustedActionTypeForAgent(task.agentId);
-      if (taskRequiresApproval(actionType)) {
+      const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
+      if (!policy || policy.requiresApproval) {
         states.set(task.taskId, { status: "blocked", reason: "owner_approval_required" });
         remaining--;
         progressed = true;
@@ -47,8 +50,9 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
         const raw = await executeTask(Object.freeze({
           taskId: task.taskId,
           agentId: task.agentId,
+          operationId: policy.operationId,
           objective: task.objective,
-          actionType
+          actionType: policy.actionType
         }));
         const checked = validateAgentResult(raw);
         if (!checked.ok) states.set(task.taskId, { status: "failed", error: "invalid_agent_result" });

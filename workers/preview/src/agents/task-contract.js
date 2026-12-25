@@ -1,22 +1,10 @@
 import { AGENTS } from "./registry.js";
+import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 
 const AGENT_BY_ID = new Map(AGENTS.map(agent => [agent.id, agent]));
 const TASK_STATES = new Set(["queued", "running", "succeeded", "failed", "cancelled"]);
 const MAX_OBJECTIVE_LENGTH = 4000;
 const MAX_INPUT_BYTES = 32 * 1024;
-
-// This is server-owned policy. Never derive execution authority from task or
-// orchestrator request fields. Agents without an explicit policy fail closed.
-const TRUSTED_AGENT_ACTIONS = Object.freeze({
-  orchestrator: "internal",
-  developer: "internal",
-  backend: "deploy",
-  database: "migration_apply",
-  qa: "read_repository",
-  security: "read_repository",
-  research: "provider_spending"
-});
-const SAFE_ACTIONS = new Set(["internal", "read_repository"]);
 
 function validateSchemaValue(value, schema, path, errors) {
   if (schema.type === "object") {
@@ -47,9 +35,12 @@ function validateSchemaValue(value, schema, path, errors) {
 export function validateTaskRequest(value) {
   const errors = [];
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, errors: ["body_must_be_object"] };
-  const { agentId, objective, input = {}, idempotencyKey, projectId = null } = value;
+  const { agentId, operationId, objective, input = {}, idempotencyKey, projectId = null } = value;
   const agent = typeof agentId === "string" ? AGENT_BY_ID.get(agentId) : null;
   if (!agent) errors.push("unknown_agent");
+  const policy = trustedOperationPolicyForAgent(agentId, operationId);
+  if (!policy) errors.push("unknown_or_missing_operation");
+  if (Object.prototype.hasOwnProperty.call(value, "actionType") || Object.prototype.hasOwnProperty.call(value, "requiresApproval")) errors.push("client_authority_fields_not_allowed");
   if (typeof objective !== "string" || !objective.trim() || objective.length > MAX_OBJECTIVE_LENGTH) errors.push("invalid_objective");
   if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() || idempotencyKey.length > 128) errors.push("invalid_idempotency_key");
   if (projectId !== null && (typeof projectId !== "string" || projectId.length > 128)) errors.push("invalid_project_id");
@@ -61,7 +52,7 @@ export function validateTaskRequest(value) {
     } catch { errors.push("input_not_serializable"); }
   }
   if (errors.length) return { ok: false, errors };
-  return { ok: true, value: { agentId, objective: objective.trim(), input, idempotencyKey: idempotencyKey.trim(), projectId } };
+  return { ok: true, value: { agentId, operationId, actionType: policy.actionType, requiresApproval: policy.requiresApproval, objective: objective.trim(), input, idempotencyKey: idempotencyKey.trim(), projectId } };
 }
 
 export function canTransitionTask(from, to) {
@@ -70,15 +61,8 @@ export function canTransitionTask(from, to) {
   return allowed[from].includes(to);
 }
 
-export function trustedActionTypeForAgent(agentId) {
-  if (!AGENT_BY_ID.has(agentId)) return null;
-  return TRUSTED_AGENT_ACTIONS[agentId] ?? null;
-}
-
-// Unknown or missing action types require approval. Only explicitly enumerated
-// read-only/internal classes may run without an owner approval.
 export function taskRequiresApproval(actionType) {
-  return typeof actionType !== "string" || !SAFE_ACTIONS.has(actionType);
+  return typeof actionType !== "string" || !new Set(["internal", "read_repository"]).has(actionType);
 }
 
 export const TASK_LIMITS = Object.freeze({ objectiveCharacters: MAX_OBJECTIVE_LENGTH, inputBytes: MAX_INPUT_BYTES, idempotencyKeyCharacters: 128, maxAttempts: 3 });
