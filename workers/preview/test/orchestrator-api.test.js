@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { handleOrchestratorApi } from "../src/agents/orchestrator-api.js";
 
 const plan = {
+  projectId: "project-a",
   summary: "Run a safe internal review.",
   tasks: [
     { taskId: "inspect", agentId: "developer", operationId: "inspect_repository", objective: "Inspect the requested change." },
