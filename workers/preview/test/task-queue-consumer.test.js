@@ -36,7 +36,7 @@ test("consumes a bounded batch of atomically claimed tasks and persists each res
   let calls = 0;
   const receivedProjects = [];
   const result = await consumeClaimedTaskBatch({
-    env: envWithStore(), actorId: "owner-1", batchSize: 5,
+    env: envWithStore(), actorId: "owner-1", projectId: "project-a", batchSize: 5,
     claimNextTask: async () => {
       calls++;
       const next = claims.shift();
@@ -61,7 +61,7 @@ test("consumes a bounded batch of atomically claimed tasks and persists each res
 test("stops after a claim adapter failure and preserves prior outcomes", async () => {
   let calls = 0;
   const result = await consumeClaimedTaskBatch({
-    env: envWithStore(), actorId: "owner-1",
+    env: envWithStore(), actorId: "owner-1", projectId: "project-a",
     claimNextTask: async () => {
       calls++;
       if (calls === 1) return { ok: true, task: task("1") };
@@ -79,7 +79,7 @@ test("stops after a claim adapter failure and preserves prior outcomes", async (
 
 test("rejects unbounded batches and missing claim adapters", async () => {
   const invalid = await consumeClaimedTaskBatch({
-    env: envWithStore(), actorId: "owner-1", batchSize: 100,
+    env: envWithStore(), actorId: "owner-1", projectId: "project-a", batchSize: 100,
     claimNextTask: async () => null, executeAgent: async () => ({})
   });
   assert.equal(invalid.error, "invalid_batch_size");
@@ -97,7 +97,7 @@ test("stops claiming when result persistence fails", async () => {
     async batch() { return []; }
   } };
   const result = await consumeClaimedTaskBatch({
-    env, actorId: "owner-1",
+    env, actorId: "owner-1", projectId: "project-a",
     claimNextTask: async () => { claims++; return { ok: true, task: task("1") }; },
     executeAgent: async () => ({
       status: "completed", summary: "Done.",
@@ -107,4 +107,15 @@ test("stops claiming when result persistence fails", async () => {
   assert.equal(result.ok, false);
   assert.equal(claims, 1);
   assert.equal(result.error, "result_store_write_failed");
+});
+
+test("requires project scope and rejects claims belonging to another project", async () => {
+  const missing = await consumeClaimedTaskBatch({ env: envWithStore(), actorId: "owner-1", claimNextTask: async () => null });
+  assert.equal(missing.error, "invalid_task_project");
+  const cross = await consumeClaimedTaskBatch({
+    env: envWithStore(), actorId: "owner-1", projectId: "project-a",
+    claimNextTask: async () => ({ ok: true, task: { ...task("x"), projectId: "banking-app" } }),
+    executeAgent: async () => { throw new Error("must_not_execute"); }
+  });
+  assert.equal(cross.error, "invalid_task_claim");
 });
