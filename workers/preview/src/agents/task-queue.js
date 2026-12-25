@@ -4,7 +4,8 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   if (typeof actorId !== "string" || !actorId.trim()) {
     return { ok: false, status: 401, error: "authentication_required" };
   }
-  if (!task || typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" || typeof task.projectId !== "string" || !task.projectId.trim()) {
+  if (!task || typeof task.agentId !== "string" || typeof task.operationId !== "string" || typeof task.objective !== "string" || typeof task.projectId !== "string" || !task.projectId.trim() ||
+      typeof task.idempotencyKey !== "string" || !task.idempotencyKey.trim() || task.idempotencyKey.length > 256) {
     return { ok: false, status: 400, error: "invalid_task" };
   }
   const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
