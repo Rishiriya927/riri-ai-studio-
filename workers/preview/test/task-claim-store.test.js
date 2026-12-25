@@ -159,3 +159,30 @@ test("atomic claim query excludes approval-required or malformed workflow policy
   assert.equal((claimSql.match(/a\.actor_id=\?6/g) ?? []).length, 2);
   assert.equal(db.calls[0].args[5], "owner-1");
 });
+
+
+test("admits the Boss Agent only for its trusted internal plan_work queue operation", async () => {
+  const db = fakeDb({
+    claimed: { ...claimed, agent_id: "orchestrator" },
+    workflow: { id: "33333333-3333-4333-8333-333333333333", input_json: JSON.stringify({
+      __ririTaskPolicy: { operationId: "plan_work", actionType: "internal", requiresApproval: false },
+      input: {
+        goal: "Inspect RiRi 6.0",
+        plan: { summary: "Read-only check", tasks: [
+          { taskId: "branch", agentId: "github-ops", operationId: "read_branch", objective: "Read branch" }
+        ] }
+      }
+    }) }
+  });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, {
+    actorId: "owner-1", projectId: "project-a",
+    allowedAgentIds: ["orchestrator", "developer", "github-ops", "cloudflare-ops"]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.task.agentId, "orchestrator");
+  assert.equal(result.task.operationId, "plan_work");
+  assert.equal(result.task.actionType, "internal");
+  assert.equal(result.task.requiresApproval, false);
+  assert.match(db.calls[0].sql, /agent_tasks\.agent_id='orchestrator'.*plan_work.*internal/);
+  assert.deepEqual(db.calls[0].args.slice(6), ["orchestrator", "developer", "github-ops", "cloudflare-ops"]);
+});
