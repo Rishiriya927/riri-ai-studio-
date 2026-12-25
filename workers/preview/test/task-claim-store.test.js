@@ -50,7 +50,7 @@ test("atomically claims one queued task and loads its workflow input", async () 
   assert.equal(result.ok, true);
   assert.equal(result.task.taskId, claimed.id);
   assert.equal(result.task.projectId, "project-a");
-  assert.match(db.calls[0].sql, /project_id=\\?4/);
+  assert.match(db.calls[0].sql, /project_id=\?4/);
   assert.ok(db.calls[0].args.includes("project-a"));
   assert.equal(result.task.input.objective, "Inspect");
   assert.equal(result.task.operationId, "inspect_repository");
