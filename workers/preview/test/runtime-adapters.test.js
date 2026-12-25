@@ -63,3 +63,48 @@ test("does not register a provider adapter without a read-only token", () => {
   const adapters = createRiRiAgentAdapters({});
   assert.equal(adapters.developer, undefined);
 });
+
+import { createRiRiTaskExecutor } from "../src/agents/runtime-adapters.js";
+
+test("claimed RiRi project ID reaches GitHub adapter through trusted task executor context", async () => {
+  const calls = [];
+  const execute = createRiRiTaskExecutor({ GITHUB_READ_TOKEN: "github-read-token-123" }, async (url, options) => {
+    calls.push({ url: String(url), method: options?.method ?? "GET" });
+    return response({ commit: { sha } });
+  });
+  const result = await execute({
+    taskId: "task-1", projectId: "riri-6", agentId: "github-ops",
+    operationId: "read_branch", objective: "Inspect approved RiRi branch", input: {}
+  });
+  assert.equal(result.status, "completed");
+  assert.equal(result.evidence.length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "GET");
+});
+
+test("claimed Banking App project is blocked before provider access", async () => {
+  let calls = 0;
+  const execute = createRiRiTaskExecutor({ GITHUB_READ_TOKEN: "github-read-token-123" }, async () => {
+    calls += 1;
+    throw new Error("must_not_call");
+  });
+  const result = await execute({
+    taskId: "task-2", projectId: "banking-app", agentId: "github-ops",
+    operationId: "read_branch", objective: "Attempt cross-project read", input: {}
+  });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.blockedReason, "project_scope_mismatch");
+  assert.equal(calls, 0);
+});
+
+test("claimed task executor rejects missing trusted project scope", async () => {
+  let calls = 0;
+  const execute = createRiRiTaskExecutor({}, async () => { calls += 1; });
+  const result = await execute({
+    taskId: "task-3", projectId: "", agentId: "github-ops",
+    operationId: "read_branch", objective: "Missing scope", input: {}
+  });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.blockedReason, "invalid_task_scope");
+  assert.equal(calls, 0);
+});
