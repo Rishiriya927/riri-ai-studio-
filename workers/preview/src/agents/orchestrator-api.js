@@ -182,14 +182,11 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
   const taskStateById = new Map(stored.tasks.map(task => [task.taskId, task.state]));
   // Already queued/running tasks are in-flight, not eligible for another enqueue.
   const storedTaskById = new Map(stored.tasks.map(task => [task.taskId, task]));
-  // A running row without queue IDs is a recoverable claim: enqueueTask uses
-  // the same persisted plan idempotency key, so retries converge on one queue row.
+  // Only pending rows may enter a new enqueue attempt. A running row with
+  // missing queue IDs may belong to another in-flight request; do not let a
+  // concurrent caller "recover" it until durable queue idempotency is verified.
   const readyIds = new Set(wave.ready
-    .filter(task => {
-      const row = storedTaskById.get(task.taskId);
-      return row?.state === "pending" ||
-        (row?.state === "running" && !row.agentTaskId && !row.workflowId);
-    })
+    .filter(task => storedTaskById.get(task.taskId)?.state === "pending")
     .map(task => task.taskId));
   if (readyIds.size === 0) {
     return json({ ok: true, planId, queued: [], pending: wave.pending, blocked: wave.blocked,
@@ -201,14 +198,13 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
       ...task, dependsOn: []
     }))
   };
-  // Atomically claim pending rows before queue insertion. If the worker
-  // stops after this point, a retry can recover the unlinked running row using
-  // the original persisted idempotency key.
+  // Atomically claim every pending row before queue insertion. A lost claim
+  // (zero changed rows) means another request won; fail closed and do not enqueue.
   for (const taskId of readyIds) {
     const claim = await env.RIRI6_DB.prepare(
       "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND agent_task_id IS NULL AND workflow_run_id IS NULL"
     ).bind(new Date().toISOString(), planId, taskId).run();
-    if ((claim?.meta?.changes ?? 0) > 1) {
+    if ((claim?.meta?.changes ?? 0) !== 1) {
       return json({ ok: false, error: "orchestrator_task_claim_conflict", planId }, 409);
     }
   }
