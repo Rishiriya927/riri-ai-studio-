@@ -11,7 +11,7 @@ const plan = {
   ]
 };
 
-function request({ origin = "https://app.example.test", cookie = "", body = { plan, idempotencyKey: "plan-test-1" }, method = "POST" } = {}) {
+function request({ origin = "https://app.example.test", cookie = "", body = { plan, projectId: "project-a", idempotencyKey: "plan-test-1" }, method = "POST" } = {}) {
   return new Request("https://worker.example.test/api/orchestrator/plans", {
     method,
     headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
