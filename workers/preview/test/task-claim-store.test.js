@@ -116,7 +116,7 @@ test("restricts claims to the explicit read-only agent allowlist", async () => {
   assert.equal(result.ok, true);
   assert.equal(result.task.agentId, "github-ops");
   assert.match(db.calls[0].sql, /agent_id IN \(\?6,\?7\)/);
-  assert.deepEqual(db.calls[0].args.slice(5), ["github-ops", "cloudflare-ops"]);
+  assert.deepEqual(db.calls[0].args.slice(6), ["github-ops", "cloudflare-ops"]);
 });
 
 test("allows the trusted read-only developer agent in the explicit queue allowlist", async () => {
@@ -131,7 +131,7 @@ test("allows the trusted read-only developer agent in the explicit queue allowli
   });
   assert.equal(result.ok, true);
   assert.equal(result.task.agentId, "developer");
-  assert.ok(db.calls[0].sql.includes("agent_id IN (?6,?7,?8)"));
+  assert.ok(db.calls[0].sql.includes("agent_id IN (?7,?8,?9)"));
 });
 
 test("rejects an allowlist containing any non-approved agent before database access", async () => {
@@ -154,4 +154,7 @@ test("atomic claim query excludes approval-required or malformed workflow policy
   assert.match(claimSql, /json_valid\(w\.input_json\)/);
   assert.match(claimSql, /json_extract\(w\.input_json, '\$\.__ririTaskPolicy\.requiresApproval'\)=0/);
   assert.equal((claimSql.match(/json_extract/g) ?? []).length, 2);
+  assert.match(claimSql, /a\.actor_id=\?6 AND a\.action='agent_task_queued'/);
+  assert.equal((claimSql.match(/a\.actor_id=\?6/g) ?? []).length, 2);
+  assert.equal(db.calls[0].args[5], "owner-1");
 });
