@@ -39,7 +39,7 @@ function mockDb({ writes = null, existing = null, linkChanges = 1 } = {}) {
 
 test("persists plan and dependency graph in one bounded D1 batch", async () => {
   const mock = mockDb();
-  const result = await persistOrchestratorPlan(mock.db, {
+  const result = await persistOrchestratorPlan({ RIRI6_DB: mock.db }, {
     ownerId: "owner-1", projectId: "riri-6", idempotencyKey: "owner-key",
     plan, createdAt: "2026-12-25T10:00:00.000Z"
   });
@@ -54,7 +54,7 @@ test("persists plan and dependency graph in one bounded D1 batch", async () => {
 
 test("fails closed on incomplete batch persistence", async () => {
   const mock = mockDb({ writes: [{ success: true, meta: { changes: 1 } }] });
-  const result = await persistOrchestratorPlan(mock.db, {
+  const result = await persistOrchestratorPlan({ RIRI6_DB: mock.db }, {
     ownerId: "owner-1", projectId: "riri-6", idempotencyKey: "owner-key", plan
   });
   assert.equal(result.ok, false);
@@ -67,7 +67,7 @@ test("returns existing identical owner-scoped plan on idempotent retry", async (
   };
   const mock = mockDb({ writes: null, existing });
   mock.db.batch = async () => { throw new Error("unique constraint"); };
-  const result = await persistOrchestratorPlan(mock.db, {
+  const result = await persistOrchestratorPlan({ RIRI6_DB: mock.db }, {
     ownerId: "owner-1", projectId: "riri-6", idempotencyKey: "owner-key", plan
   });
   assert.equal(result.ok, true);
@@ -77,7 +77,7 @@ test("returns existing identical owner-scoped plan on idempotent retry", async (
 
 test("links queued task and workflow identifiers only from pending state", async () => {
   const mock = mockDb();
-  const result = await linkOrchestratorPlanTask(mock.db, {
+  const result = await linkOrchestratorPlanTask({ RIRI6_DB: mock.db }, {
     planId: "plan-1", planTaskId: "developer-check",
     agentTaskId: "agent-task-1", workflowRunId: "workflow-1"
   });
@@ -88,7 +88,7 @@ test("links queued task and workflow identifiers only from pending state", async
 
 test("rejects duplicate or stale task link transitions", async () => {
   const mock = mockDb({ linkChanges: 0 });
-  const result = await linkOrchestratorPlanTask(mock.db, {
+  const result = await linkOrchestratorPlanTask({ RIRI6_DB: mock.db }, {
     planId: "plan-1", planTaskId: "developer-check",
     agentTaskId: "agent-task-1", workflowRunId: "workflow-1"
   });
