@@ -78,3 +78,25 @@ export function createRiRiTaskExecutor(env, fetchImpl = fetch) {
     });
   };
 }
+
+import { consumeClaimedTaskBatch } from "./task-queue-consumer.js";
+
+// Explicitly invoked queue-consumer composition. This does not schedule or
+// expose execution from the Worker; callers must supply an authenticated actor.
+export function consumeRiRiAgentTaskBatch({
+  env,
+  actorId,
+  batchSize = 5,
+  now = () => new Date(),
+  claimNextTask
+}) {
+  const executeAgent = createRiRiTaskExecutor(env);
+  return consumeClaimedTaskBatch({
+    env,
+    actorId,
+    batchSize,
+    now,
+    claimNextTask,
+    executeAgent
+  });
+}
