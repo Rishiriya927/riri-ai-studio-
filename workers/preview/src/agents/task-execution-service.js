@@ -65,6 +65,7 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
   return persistTaskResult(env, {
     taskId: task.taskId,
     workflowId: task.workflowId,
+    projectId: task.projectId,
     agentId: task.agentId,
     actorId,
     result,
