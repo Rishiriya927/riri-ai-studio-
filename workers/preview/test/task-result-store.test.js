@@ -21,6 +21,7 @@ function mockDb(changes = [1, 1, 1]) {
 const args = {
   taskId: "task-1",
   workflowId: "workflow-1",
+  projectId: "project-a",
   agentId: "developer",
   actorId: "owner-1",
   recordedAt: "2026-12-22T12:00:00.000Z",
@@ -34,10 +35,13 @@ test("persists task, workflow and audit record using existing columns and state 
   assert.equal(saved.state, "succeeded");
   assert.equal(mock.calls.length, 1);
   assert.equal(mock.calls[0].length, 3);
+  assert.match(mock.calls[0][0].sql, /project_id=\?6/);
+  assert.equal(mock.calls[0][0].values[5], "project-a");
   assert.match(mock.calls[0][0].sql, /status='running'/);
   assert.match(mock.calls[0][0].sql, /result_json/);
   assert.match(mock.calls[0][1].sql, /workflow_runs/);
   assert.match(mock.calls[0][2].sql, /INSERT INTO audit_logs/);
+  assert.match(mock.calls[0][2].values[3], /"projectId":"project-a"/);
 });
 
 test("rejects stale state if either guarded update changes no row", async () => {
@@ -53,6 +57,8 @@ test("rejects invalid evidence or actor before any database write", async () => 
   const invalidEvidence = await persistTaskResult({ RIRI6_DB: mock.db }, { ...args, result: { status: "completed", summary: "Missing evidence", evidence: [] } });
   assert.equal(invalidEvidence.ok, false);
   assert.equal(invalidEvidence.status, 400);
+  const invalidProject = await persistTaskResult({ RIRI6_DB: mock.db }, { ...args, projectId: "" });
+  assert.equal(invalidProject.error, "invalid_result_project");
   const invalidActor = await persistTaskResult({ RIRI6_DB: mock.db }, { ...args, actorId: "" });
   assert.equal(invalidActor.ok, false);
   assert.equal(invalidActor.error, "invalid_result_actor");
