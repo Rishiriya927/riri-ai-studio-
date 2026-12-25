@@ -1,7 +1,16 @@
 # RiRi 6.0 API contract
 
-All API routes except `GET /health` require:
-`Authorization: Bearer <OWNER_API_TOKEN>`
+All protected API routes require a server-validated, MFA-verified owner session cookie. The API Worker does not accept an `OWNER_API_TOKEN` bearer-token authentication fallback. Browser-authenticated requests must satisfy the configured exact Origin/Referer and CSRF checks. Login/enrollment endpoints are listed below and have their own credential/TOTP challenge requirements.
+
+## Authentication routes
+
+- `POST /api/auth/mfa/enroll/start` — begin owner-bound authenticator-app TOTP enrollment after server-side owner credential verification.
+- `POST /api/auth/mfa/enroll/complete` — verify the enrollment challenge and TOTP code, persist the encrypted TOTP secret, and complete enrollment.
+- `POST /api/auth/login/challenge` — verify the owner credential and begin a bounded, expiring MFA login challenge.
+- `POST /api/auth/login/complete` — verify the challenge and RFC 6238 code, then issue the server-side session and secure cookies.
+- `POST /api/auth/logout` — revoke the current server-side session and clear session/CSRF cookies.
+
+Owner authentication requires the `RIRI_DB` binding, exact `ALLOWED_ORIGIN`, and server-only `OWNER_TOTP_ENCRYPTION_KEY` secret (base64url-encoded 32-byte AES-256-GCM key). The first owner credential and permission grants are not seeded by migrations; a reviewed one-time bootstrap process is still required before staging login can be enabled.
 
 ## Routes
 
@@ -27,11 +36,11 @@ All API routes except `GET /health` require:
 
 ## Business HQ development preview
 
-`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals, audit-log, CRM clients and social channels endpoints. It includes forms to create projects, add CRM leads, register social channels, queue agent task records and request owner approval. The registered AI agent catalog is displayed from `GET /api/agents`. Client and channel lists refresh from the API after creation. New social channels remain disconnected; OAuth and publishing are not implemented. Approval requests can be approved or rejected from the dashboard. The temporary bearer token is held in page memory only and is cleared when the page is refreshed or closed.
+`apps/business-hq/index.html` is wired to the summary, projects, tasks, approvals, audit-log, CRM clients and social channels endpoints. It includes forms to create projects, add CRM leads, register social channels, queue agent task records and request owner approval. The registered AI agent catalog is displayed from `GET /api/agents`. Client and channel lists refresh from the API after creation. New social channels remain disconnected; OAuth and publishing are not implemented. Approval requests can be approved or rejected from the dashboard. The dashboard's legacy bearer-token authentication description is obsolete; protected API requests now require the server-issued owner session cookie.
 
 ## Important limitations
 
-The task endpoint records a queued task only; it does not yet dispatch an agent. The current agent catalog is informational and marks execution as not connected; it is not a live autonomous workflow engine. Approval decisions use a temporary bearer-token gate and are not yet backed by finished owner login/session/MFA. This dashboard is a development preview, not a production owner console.
+The task endpoint records a queued task only; it does not yet dispatch an agent. The current agent catalog is informational and marks execution as not connected; it is not a live autonomous workflow engine. Approval decisions require the verified owner session and persisted permission grants. This dashboard remains a development preview, not a production owner console.
 
 ## Database migration note
 
