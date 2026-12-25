@@ -6,6 +6,7 @@ import { handleAgentTaskApi } from "./agents/task-api.js";
 import { handleOrchestratorApi, handleOrchestratorAdvanceApi } from "./agents/orchestrator-api.js";
 import { handleAgentExecutionApi } from "./agents/task-execution-api.js";
 import { runScheduledDevOpsCheck } from "./agents/devops-scheduled-check.js";
+import { recoverExpiredAgentTasks } from "./agents/task-lease-recovery.js";
 
 function allowedOrigins(env) {
   const configuredOrigin = typeof env?.RIRI6_APP_ORIGIN === "string" ? env.RIRI6_APP_ORIGIN.trim() : "";
@@ -36,7 +37,16 @@ function json(data, status = 200, origin = "") {
 
 export default {
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(runScheduledDevOpsCheck(env));
+    const checks = [runScheduledDevOpsCheck(env)];
+    // Lease recovery is owner-gated by the same explicit autonomy flag and is
+    // never exposed through a public HTTP route.
+    if (env?.DEVOPS_AUTONOMY_ENABLED === "true" && env?.RIRI6_DB) {
+      checks.push(recoverExpiredAgentTasks(env).catch(() => {
+        console.log(JSON.stringify({ event: "riri_task_lease_recovery_failed" }));
+        return { ok: false, error: "task_lease_recovery_failed" };
+      }));
+    }
+    ctx.waitUntil(Promise.allSettled(checks));
   },
 
   async fetch(request, env) {
