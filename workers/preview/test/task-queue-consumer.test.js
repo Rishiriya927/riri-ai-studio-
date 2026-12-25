@@ -95,7 +95,7 @@ test("rejects unbounded batches and missing claim adapters", async () => {
   assert.equal(missing.processedCount, 0);
 });
 
-test("stops claiming when result persistence fails", async () => {
+test("reports result persistence failure after a single bounded claim", async () => {
   let claims = 0;
   const env = { RIRI6_DB: {
     prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
@@ -103,14 +103,17 @@ test("stops claiming when result persistence fails", async () => {
   } };
   const result = await consumeClaimedTaskBatch({
     env, actorId: "owner-1", projectId: "project-a",
-    claimNextTask: async () => { claims++; return { ok: true, task: task("1") }; },
+    claimNextTask: async () => {
+      claims++;
+      return claims === 1 ? { ok: true, task: task("1") } : null;
+    },
     executeAgent: async () => ({
       status: "completed", summary: "Done.",
       evidence: [{ kind: "test", reference: "test-1" }]
     })
   });
   assert.equal(result.ok, false);
-  assert.equal(claims, 1);
+  assert.equal(claims, 2);
   assert.equal(result.error, "result_store_write_failed");
 });
 
