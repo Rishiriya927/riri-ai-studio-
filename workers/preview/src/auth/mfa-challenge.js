@@ -13,14 +13,6 @@ export function getTotpEncryptionKey(env) {
   return bytes;
 }
 
-function decodeKey(value) {
-  if (typeof value !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value)) throw new TypeError("totp_key_invalid");
-  const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=");
-  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
-  if (bytes.byteLength !== 32) throw new TypeError("totp_key_invalid");
-  return bytes;
-}
-
 export async function createMfaChallenge(env, ownerId, now = Date.now()) {
   if (!env?.RIRI6_DB || typeof ownerId !== "string" || !ownerId.trim()) throw new TypeError("mfa_unavailable");
   const id = crypto.randomUUID();
