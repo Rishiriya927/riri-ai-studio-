@@ -37,4 +37,23 @@ export class MasterDirector {
     const context: AgentContext = { task, now, attempt };
     return runAgent(this.registry.get(selection.agentId), context);
   }
+
+  /**
+   * Runs the three registered specialist agents against the same isolated task.
+   * This is in-process coordination only; provider-side mutations remain disabled.
+   */
+  async coordinateAgents(task: AgentTask, now: string, attempt = 1): Promise<AgentResult[]> {
+    if (!task.id.trim() || !task.objective.trim() || !task.projectId?.trim()) {
+      throw new Error("Task id, objective and projectId are required for coordinated dispatch.");
+    }
+    if (!Number.isInteger(attempt) || attempt < 1) {
+      throw new Error("Attempt must be a positive integer.");
+    }
+    const specialistIds = ["project-planner", "github-developer", "cloudflare-devops"];
+    const context: AgentContext = { task, now, attempt };
+    return Promise.all(specialistIds.map(async (agentId) => {
+      const agent = this.registry.get(agentId);
+      return runAgent(agent, context);
+    }));
+  }
 }
