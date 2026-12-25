@@ -28,3 +28,16 @@ test("Master Director selects only registered capability-matched agents", () => 
   assert.match(director, /this\.registry\.list\(\)/);
   assert.match(director, /No registered agent matches this task/);
 });
+
+test("Master Director dispatches scoped tasks through the registered agent runtime", () => {
+  assert.match(director, /async dispatchTask\(task: AgentTask, now: string, attempt = 1\)/);
+  assert.match(director, /!task\.projectId\?\.trim\(\)/);
+  assert.match(director, /runAgent\(this\.registry\.get\(selection\.agentId\), context\)/);
+  assert.match(director, /Number\.isInteger\(attempt\)/);
+});
+
+test("shared registry exposes exactly the three initial RiRi 6 agents", () => {
+  assert.match(registry, /registry\.register\(projectPlannerAgent\)/);
+  assert.match(registry, /registry\.register\(githubDeveloperAgent\)/);
+  assert.match(registry, /registry\.register\(cloudflareDevopsAgent\)/);
+});
