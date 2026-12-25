@@ -4,9 +4,12 @@ function changedRows(result) {
   return result?.meta?.changes ?? result?.results?.[0]?.meta?.changes ?? 0;
 }
 
-export async function persistTaskResult(env, { taskId, workflowId, agentId, actorId, result, recordedAt }) {
+export async function persistTaskResult(env, { taskId, workflowId, projectId, agentId, actorId, result, recordedAt }) {
   if (!env?.RIRI6_DB || typeof env.RIRI6_DB.batch !== "function" || typeof env.RIRI6_DB.prepare !== "function") {
     return { ok: false, status: 503, error: "result_store_unavailable" };
+  }
+  if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) {
+    return { ok: false, status: 400, error: "invalid_result_project" };
   }
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) {
     return { ok: false, status: 400, error: "invalid_result_actor" };
@@ -18,8 +21,8 @@ export async function persistTaskResult(env, { taskId, workflowId, agentId, acto
     const auditId = crypto.randomUUID();
     const writes = await env.RIRI6_DB.batch([
       env.RIRI6_DB.prepare(
-        "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND status='running' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?5 AND task_id=?4 AND status='running')"
-      ).bind(envelope.value.taskStatus, envelope.serialized, recordedAt, taskId, workflowId),
+        "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND project_id=?6 AND status='running' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?5 AND task_id=?4 AND status='running')"
+      ).bind(envelope.value.taskStatus, envelope.serialized, recordedAt, taskId, workflowId, projectId),
       env.RIRI6_DB.prepare(
         "UPDATE workflow_runs SET status=?1, result_json=?2, error_code=?3, finished_at=?4, updated_at=?4 WHERE id=?5 AND task_id=?6 AND status='running' AND EXISTS (SELECT 1 FROM agent_tasks WHERE id=?6 AND status='running')"
       ).bind(
@@ -32,7 +35,7 @@ export async function persistTaskResult(env, { taskId, workflowId, agentId, acto
       ),
       env.RIRI6_DB.prepare(
         "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) VALUES (?1, ?2, 'agent_task_result_persisted', 'agent_task', ?3, ?4, ?5)"
-      ).bind(auditId, actorId, taskId, JSON.stringify({ workflowId, agentId, resultStatus: result.status }), recordedAt)
+      ).bind(auditId, actorId, taskId, JSON.stringify({ workflowId, projectId, agentId, resultStatus: result.status }), recordedAt)
     ]);
     if (!Array.isArray(writes) || writes.length !== 3 || writes.some(item => item?.success === false)) {
       return { ok: false, status: 503, error: "result_store_write_failed" };
