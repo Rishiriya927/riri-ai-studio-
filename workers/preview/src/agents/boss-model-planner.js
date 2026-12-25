@@ -4,6 +4,7 @@ import { buildRiRiBossPlan } from "./boss-planner.js";
 const DEFAULT_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 const MAX_GOAL = 4000;
 const MAX_RESPONSE_CHARS = 12_000;
+const HIGH_IMPACT = /\\b(deploy|publish|release|merge|migrate|migration|apply|write|delete|destroy|secret|credential|production|spend|purchase|billing|payment)\\b/i;
 const ALLOWED_AGENTS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 
 function endpointFor(env) {
@@ -64,6 +65,7 @@ export async function buildRiRiBossPlanWithModel({ goal, env = {}, fetchImpl = f
   if (typeof goal !== "string" || !goal.trim() || goal.length > MAX_GOAL) {
     return { ok: false, error: "invalid_goal" };
   }
+  if (HIGH_IMPACT.test(goal.trim())) return { ok: false, error: "owner_approval_required_for_high_impact_goal" };
   const apiKey = env.RIRI_BOSS_LLM_API_KEY;
   const model = env.RIRI_BOSS_LLM_MODEL;
   if (!apiKey && !model && !env.RIRI_BOSS_LLM_BASE_URL) return buildRiRiBossPlan(goal);
