@@ -26,10 +26,29 @@ export interface AgentResult {
   errors?: string[];
 }
 
+export interface AgentProviderGateway {
+  execute(request: {
+    operation: string;
+    input: Record<string, unknown>;
+    idempotencyKey: string;
+    maxCostMinor?: number;
+    currency?: string;
+  }): Promise<{
+    provider: string;
+    status: "succeeded" | "failed";
+    output?: unknown;
+    estimatedCostMinor?: number;
+    currency?: string;
+    error?: string;
+  }>;
+}
+
 export interface AgentContext {
   task: AgentTask;
   now: string;
   attempt: number;
+  /** Injected only by the trusted runtime; never supplied by task metadata. */
+  providers?: AgentProviderGateway;
 }
 
 export interface Agent {
