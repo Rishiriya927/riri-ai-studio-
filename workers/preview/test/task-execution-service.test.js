@@ -5,6 +5,7 @@ import { executeClaimedAgentTask } from "../src/agents/task-execution-service.js
 const task = {
   taskId: "task-123",
   workflowId: "workflow-123",
+  projectId: "project-a",
   agentId: "developer",
   operationId: "inspect_repository",
   actionType: "read_repository",
@@ -41,6 +42,7 @@ test("derives action class from trusted agent policy, ignoring task-supplied esc
     },
     now: () => new Date("2026-12-23T00:00:00.000Z")
   });
+  assert.equal(received.projectId, "project-a");
   assert.equal(received.agentId, "developer");
   assert.equal(received.actionType, "read_repository");
   assert.equal(result.ok, true);
@@ -48,7 +50,7 @@ test("derives action class from trusted agent policy, ignoring task-supplied esc
   assert.equal(env.calls[0].length, 3);
 });
 
-test("blocks server-classified high-impact agents even if task metadata claims internal", async () => {
+test("rejects claimed tasks without a project scope before executor invocation", async () => {\n  let invoked = false;\n  const result = await executeClaimedAgentTask({ env: envWithResultStore(), task: { ...task, projectId: "" }, actorId: "owner-1", executeAgent: async () => { invoked = true; } });\n  assert.equal(result.error, "invalid_claimed_task");\n  assert.equal(invoked, false);\n});\n\ntest("blocks server-classified high-impact agents even if task metadata claims internal", async () => {
   let invoked = false;
   const result = await executeClaimedAgentTask({
     env: envWithResultStore(),
