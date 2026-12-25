@@ -19,7 +19,7 @@ test("routes Cloudflare and staging D1 goals only to read-only metadata operatio
 test("routes security review goals to repository inspection without privileged operations", () => {
   const result = buildRiRiBossPlan("Review authentication, session and CSRF security.");
   assert.equal(result.ok, true);
-  assert.deepEqual(result.plan.tasks.map(task => task.operationId), ["read_branch", "read_workflow_runs", "inspect_repository"]);
+  assert.deepEqual(result.plan.tasks.map(task => task.operationId), ["inspect_repository"]);
 });
 
 test("rejects high-impact intent instead of generating an executable plan", () => {
