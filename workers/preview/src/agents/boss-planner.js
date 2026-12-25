@@ -2,7 +2,7 @@ import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 
 const MAX_GOAL = 4000;
 const MAX_TASKS = 12;
-const HIGH_IMPACT = /\b(deploy|deployment|publish|release|merge|migrate|migration|apply|write|delete|destroy|secret|credential|production|spend|purchase|billing|payment)\b/i;
+const HIGH_IMPACT = /\b(deploy|publish|release|merge|migrate|migration|apply|write|delete|destroy|secret|credential|production|spend|purchase|billing|payment)\b/i;
 
 function addTask(tasks, taskId, agentId, operationId, objective) {
   const policy = trustedOperationPolicyForAgent(agentId, operationId);
