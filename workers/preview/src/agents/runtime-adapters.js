@@ -102,7 +102,7 @@ export function consumeRiRiAgentTaskBatch({
     now,
     claimNextTask,
     executeAgent,
-    allowedAgentIds: ["github-ops", "cloudflare-ops"]
+    allowedAgentIds: ["developer", "github-ops", "cloudflare-ops"]
   });
 }
 
