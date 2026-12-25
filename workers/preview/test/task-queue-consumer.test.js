@@ -5,6 +5,7 @@ import { consumeClaimedTaskBatch } from "../src/agents/task-queue-consumer.js";
 const task = id => ({
   taskId: "task-" + id,
   workflowId: "workflow-" + id,
+  projectId: "project-a",
   agentId: "developer",
   operationId: "inspect_repository",
   actionType: "read_repository",
