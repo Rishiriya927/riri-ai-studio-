@@ -47,7 +47,7 @@ test("derives action class from trusted agent policy, ignoring task-supplied esc
   assert.equal(received.actionType, "read_repository");
   assert.equal(result.ok, true);
   assert.equal(env.calls.length, 1);
-  assert.equal(env.calls[0].length, 3);
+  assert.equal(env.calls[0].length, 4);
 });
 
 test("rejects claimed tasks without a project scope before executor invocation", async () => {
