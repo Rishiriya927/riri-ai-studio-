@@ -24,7 +24,8 @@
       "name": "riri-ai-business-os-6-staging",
       "vars": {
         "ENVIRONMENT": "staging",
-        "ALLOWED_ORIGIN": "https://riri6-staging.pages.dev"
+        "ALLOWED_ORIGIN": "https://riri6-staging.pages.dev",
+        "OWNER_BOOTSTRAP_OWNER_ID": "riri-primary-owner"
       },
       "d1_databases": [
         {
