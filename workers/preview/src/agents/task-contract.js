@@ -35,7 +35,7 @@ function validateSchemaValue(value, schema, path, errors) {
 export function validateTaskRequest(value) {
   const errors = [];
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, errors: ["body_must_be_object"] };
-  const { agentId, operationId, objective, input = {}, idempotencyKey, projectId = null } = value;
+  const { agentId, operationId, objective, input = {}, idempotencyKey, projectId } = value;
   const agent = typeof agentId === "string" ? AGENT_BY_ID.get(agentId) : null;
   if (!agent) errors.push("unknown_agent");
   const policy = trustedOperationPolicyForAgent(agentId, operationId);
@@ -43,7 +43,7 @@ export function validateTaskRequest(value) {
   if (Object.prototype.hasOwnProperty.call(value, "actionType") || Object.prototype.hasOwnProperty.call(value, "requiresApproval")) errors.push("client_authority_fields_not_allowed");
   if (typeof objective !== "string" || !objective.trim() || objective.length > MAX_OBJECTIVE_LENGTH) errors.push("invalid_objective");
   if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() || idempotencyKey.length > 128) errors.push("invalid_idempotency_key");
-  if (projectId !== null && (typeof projectId !== "string" || projectId.length > 128)) errors.push("invalid_project_id");
+  if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) errors.push("invalid_project_id");
   if (!input || typeof input !== "object" || Array.isArray(input)) errors.push("input_must_be_object");
   else {
     try {
