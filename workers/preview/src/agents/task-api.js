@@ -129,8 +129,13 @@ async function readTaskAudit(request, env, ownerId, taskId) {
 export async function handleAgentTaskApi(request, env) {
   if (!env?.RIRI6_DB || !env?.OWNER_ID || !env?.RIRI6_APP_ORIGIN) return json({ ok: false, error: "service_unavailable" }, 503);
   const url = new URL(request.url);
+  const routeParts = url.pathname.split("/");
+  const isTaskRead = routeParts[1] === "api" && routeParts[2] === "agents" &&
+    routeParts[3] === "tasks" && routeParts.length === 5 && Boolean(routeParts[4]);
+  const isTaskAuditRead = routeParts[1] === "api" && routeParts[2] === "agents" &&
+    routeParts[3] === "tasks" && routeParts.length === 6 && Boolean(routeParts[4]) && routeParts[5] === "audit";
   const knownRoute = (url.pathname === "/api/agents/tasks" && request.method === "POST") ||
-    (request.method === "GET" && /^\/api\/agents\/tasks\/[^/]+(?:\/audit)?$/.test(url.pathname));
+    (request.method === "GET" && (isTaskRead || isTaskAuditRead));
   if (!knownRoute) return json({ ok: false, error: "method_not_allowed" }, 405, {
     Allow: url.pathname === "/api/agents/tasks" ? "POST" : "GET"
   });
