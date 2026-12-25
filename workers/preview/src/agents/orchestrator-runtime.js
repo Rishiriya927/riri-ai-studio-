@@ -25,6 +25,7 @@ export async function runOrchestratorPlan({
       const execution = await executeAgentAdapter({
         adapters,
         task: {
+          projectId: context.projectId,
           agentId: task.agentId,
           operationId: task.operationId,
           objective: task.objective,
