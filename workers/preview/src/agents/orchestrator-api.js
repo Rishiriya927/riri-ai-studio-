@@ -182,12 +182,20 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
   const taskStateById = new Map(stored.tasks.map(task => [task.taskId, task.state]));
   // Already queued/running tasks are in-flight, not eligible for another enqueue.
   const storedTaskById = new Map(stored.tasks.map(task => [task.taskId, task]));
-  // Only pending rows may enter a new enqueue attempt. A running row with
-  // missing queue IDs may belong to another in-flight request; do not let a
-  // concurrent caller "recover" it until durable queue idempotency is verified.
-  const readyIds = new Set(wave.ready
-    .filter(task => storedTaskById.get(task.taskId)?.state === "pending")
-    .map(task => task.taskId));
+  // A task is claimable when pending, or when a prior claimant's lease has
+  // expired. updated_at is the compare-and-swap version: concurrent claimants
+  // read the same value, but only one conditional UPDATE can change that row.
+  const leaseCutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+  const claimableRows = new Map();
+  for (const task of wave.ready) {
+    const row = storedTaskById.get(task.taskId);
+    if (!row?.updatedAt) continue;
+    if (row.state === "pending" ||
+        (row.state === "running" && !row.agentTaskId && !row.workflowId && row.updatedAt <= leaseCutoff)) {
+      claimableRows.set(task.taskId, row);
+    }
+  }
+  const readyIds = new Set(claimableRows.keys());
   if (readyIds.size === 0) {
     return json({ ok: true, planId, queued: [], pending: wave.pending, blocked: wave.blocked,
       message: "Tasks are already queued or running; no duplicate work was created." }, 200);
@@ -198,12 +206,16 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
       ...task, dependsOn: []
     }))
   };
-  // Atomically claim every pending row before queue insertion. A lost claim
-  // (zero changed rows) means another request won; fail closed and do not enqueue.
+  // Claim pending work or reclaim an expired, unlinked attempt. The exact
+  // observed updated_at value is a CAS guard, so only one concurrent request
+  // can own this attempt. Queue insertion is protected by the unique
+  // workflow_runs.idempotency_key index (migration 0007).
   for (const taskId of readyIds) {
+    const observed = claimableRows.get(taskId);
+    const now = new Date().toISOString();
     const claim = await env.RIRI6_DB.prepare(
-      "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND agent_task_id IS NULL AND workflow_run_id IS NULL"
-    ).bind(new Date().toISOString(), planId, taskId).run();
+      "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND updated_at=?4 AND agent_task_id IS NULL AND workflow_run_id IS NULL AND ((state='pending') OR (state='running' AND updated_at<=?5))"
+    ).bind(now, planId, taskId, observed.updatedAt, leaseCutoff).run();
     if ((claim?.meta?.changes ?? 0) !== 1) {
       return json({ ok: false, error: "orchestrator_task_claim_conflict", planId }, 409);
     }
