@@ -7,7 +7,7 @@ export interface AgentSelection {
 }
 
 export class MasterDirector {
-  constructor(private readonly registry: AgentRegistry) {}
+  constructor(private readonly registry: AgentRegistry, private readonly providers?: AgentContext["providers"]) {}
 
   selectAgent(task: AgentTask): AgentSelection {
     const objective = task.objective.toLowerCase();
@@ -34,7 +34,7 @@ export class MasterDirector {
       throw new Error("Attempt must be a positive integer.");
     }
     const selection = this.selectAgent(task);
-    const context: AgentContext = { task, now, attempt };
+    const context: AgentContext = { task, now, attempt, providers: this.providers };
     return runAgent(this.registry.get(selection.agentId), context);
   }
 
