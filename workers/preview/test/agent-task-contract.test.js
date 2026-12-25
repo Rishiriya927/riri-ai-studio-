@@ -4,6 +4,7 @@ import { validateTaskRequest, canTransitionTask, taskRequiresApproval } from "..
 
 test("accepts a bounded known-agent task with schema-valid QA input", () => {
   const result = validateTaskRequest({
+    projectId: "project-a",
     agentId: "qa",
     operationId: "prepare_test_plan",
     objective: "Review the preview API contract",
