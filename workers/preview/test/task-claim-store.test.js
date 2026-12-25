@@ -58,7 +58,13 @@ test("atomically claims one queued task and loads its workflow input", async () 
   assert.equal(db.calls.length, 4);
 });
 
-test("fails closed when a claimed task has no project scope", async () => {\n  const db = fakeDb({ claimed: { ...claimed, project_id: null } });\n  const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });\n  assert.equal(result.error, "invalid_task_claim_result");\n});\n\ntest("returns an empty queue without follow-up writes", async () => {
+test("fails closed when a claimed task has no project scope", async () => {
+  const db = fakeDb({ claimed: { ...claimed, project_id: null } });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });
+  assert.equal(result.error, "invalid_task_claim_result");
+});
+
+test("returns an empty queue without follow-up writes", async () => {
   const db = fakeDb({ claimed: null });
   const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1" });
   assert.deepEqual(result, { ok: true, task: null });
