@@ -82,7 +82,7 @@ The following pure TypeScript packages are present on `riri-6.0-development` and
 - `packages/youtube-publishing`: metadata/chapter/subtitle validation and publishing readiness/approval payload. It does not publish.
 - `packages/youtube-analytics`: calculations from supplied snapshots only; no YouTube OAuth or analytics ingestion is connected.
 - `packages/crm`: lead consent/opt-out validation and proposal approval state. It does not send outreach or invoices.
-- `packages/owner-auth`: token digest and session validation/revocation primitives. These are not yet wired into the API Worker login/session routes; the current Worker still uses the development bearer-token boundary.
+- `packages/owner-auth`: integrated owner credential/TOTP challenge flows, encrypted TOTP secret storage, server-side session issuance/validation/revocation, and persisted permission-grant loading. First-owner credential/grant bootstrap and isolated staging E2E verification remain pending.
 - `packages/workflow-engine/src/durable-task.ts`: durable task status transition model and dependency gate. This is a domain state machine, not yet a Cloudflare Workflows/Queues persistence integration.
 - `packages/finance-ledger`: pure ledger validation and calculation helpers; no D1 repository or transactional debit implementation is connected.
 
@@ -94,7 +94,7 @@ These packages are implementation foundations, not a completed integrated produc
 - `packages/owner-auth/src/d1-session-repository.ts` maps owner session rows and supports conditional revocation. It depends on the `owner_sessions` table in migration 0004.
 - `database/migrations/0004_security_ledger_constraints.sql` adds unique indexes for credit references and provider request IDs, plus the owner session table.
 - Both repositories have mocked adapter tests. These tests do not prove real D1 transaction/concurrency behavior.
-- Migration 0004 depends on migrations 0001-0003 and is not applied to any Cloudflare database. Owner login routes still are not connected to these session primitives; API authentication remains the development bearer token.
+- Migration 0004 depends on migrations 0001-0003. Later owner-auth migrations 0009-0012 define TOTP replay protection, owner credentials/MFA challenges, login rate limits, and permission grants. These migrations are code artifacts and must not be applied without separate owner approval; the current Worker authentication is session-cookie based, not bearer-token based.
 
 - `packages/workflow-engine/src/d1-run-repository.ts` adds D1 workflow-run creation with idempotency-key deduplication and compare-and-set status transitions. It relies on `workflow_runs` from migration 0003. It is a persistence adapter, not yet wired to the API task route or a Cloudflare Queue/Workflow dispatcher.
 - Mocked tests cover duplicate creation, allowed/blocked transitions, stale concurrent updates and JSON validation. Real D1 concurrency and retry behavior still require staging verification.
