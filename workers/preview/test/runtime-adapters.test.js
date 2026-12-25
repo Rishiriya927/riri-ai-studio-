@@ -302,6 +302,7 @@ test("Boss Agent executes dependent Developer then GitHub tasks in order", async
     ownerId: "verified-owner-1",
     projectId: "riri-6",
     traceId: "boss-dependent-test",
+    inputByTaskId: { "developer-inspect": { objective: "Inspect the approved RiRi source", files: [] } },
     plan: {
       summary: "Sequential read-only developer and repository checks",
       tasks: [
