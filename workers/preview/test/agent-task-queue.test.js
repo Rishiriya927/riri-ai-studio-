@@ -74,7 +74,7 @@ test("returns existing task on idempotency collision", async () => {
   db.batch = async () => { throw new Error("unique constraint"); };
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
     projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "same-key"
-  });
+  }, async () => true);
   assert.equal(result.deduplicated, true);
   assert.equal(result.taskId, "task-existing");
   assert.equal(result.workflowId, "wf-existing");
