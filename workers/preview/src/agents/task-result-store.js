@@ -21,18 +21,19 @@ export async function persistTaskResult(env, { taskId, workflowId, projectId, ag
     const auditId = crypto.randomUUID();
     const writes = await env.RIRI6_DB.batch([
       env.RIRI6_DB.prepare(
-        "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND project_id=?6 AND status='running' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?5 AND task_id=?4 AND status='running')"
-      ).bind(envelope.value.taskStatus, envelope.serialized, recordedAt, taskId, workflowId, projectId),
-      env.RIRI6_DB.prepare(
-        "UPDATE workflow_runs SET status=?1, result_json=?2, error_code=?3, finished_at=?4, updated_at=?4 WHERE id=?5 AND task_id=?6 AND status='running' AND EXISTS (SELECT 1 FROM agent_tasks WHERE id=?6 AND status='running')"
+        "UPDATE workflow_runs SET status=?1, result_json=?2, error_code=?3, finished_at=?4, updated_at=?4 WHERE id=?5 AND task_id=?6 AND status='running' AND EXISTS (SELECT 1 FROM agent_tasks WHERE id=?6 AND project_id=?7 AND status='running')"
       ).bind(
         envelope.value.taskStatus,
         envelope.serialized,
         result.status === "failed" ? "agent_result_failed" : null,
         result.status === "partial" ? null : recordedAt,
         workflowId,
-        taskId
+        taskId,
+        projectId
       ),
+      env.RIRI6_DB.prepare(
+        "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND project_id=?5 AND status='running' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?6 AND task_id=?4 AND status=?1)"
+      ).bind(envelope.value.taskStatus, envelope.serialized, recordedAt, taskId, projectId, workflowId),
       env.RIRI6_DB.prepare(
         "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) VALUES (?1, ?2, 'agent_task_result_persisted', 'agent_task', ?3, ?4, ?5)"
       ).bind(auditId, actorId, taskId, JSON.stringify({ workflowId, projectId, agentId, resultStatus: result.status }), recordedAt)
