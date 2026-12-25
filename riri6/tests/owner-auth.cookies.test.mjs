@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const source = readFileSync(new URL("../packages/owner-auth/src/cookies.ts", import.meta.url), "utf8");
@@ -40,8 +39,21 @@ test("unsafe browser requests require exact origin and matching double-submit CS
   assert.equal(validateBrowserRequest(wrongOrigin, "https://hq.example.test"), false);
 });
 
-test("safe GET can use exact Origin or Referer but malformed configured origin fails closed", () => {
+test("safe GET requires a matching Origin or Referer and rejects missing source", () => {
   assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: { origin: "https://hq.example.test" } }), "https://hq.example.test"), true);
   assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: { referer: "https://hq.example.test/app" } }), "https://hq.example.test"), true);
-  assert.equal(validateBrowserRequest(new Request("https://api.example.test"), "not-a-url"), false);
+  assert.equal(validateBrowserRequest(new Request("https://api.example.test"), "https://hq.example.test"), false);
+  assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: { origin: "https://evil.example" } }), "https://hq.example.test"), false);
+});
+
+test("rejects non-serialized Origin URLs and contradictory Origin/Referer pairs", () => {
+  assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: { origin: "https://hq.example.test/path" } }), "https://hq.example.test"), false);
+  assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: {
+    origin: "https://hq.example.test", referer: "https://evil.example/page"
+  } }), "https://hq.example.test"), false);
+  assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: { origin: "https://hq.example.test/" } }), "https://hq.example.test"), false);
+});
+
+test("malformed configured origin fails closed", () => {
+  assert.equal(validateBrowserRequest(new Request("https://api.example.test", { headers: { origin: "https://hq.example.test" } }), "not-a-url"), false);
 });
