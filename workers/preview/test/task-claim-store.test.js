@@ -142,3 +142,16 @@ test("rejects an allowlist containing any non-approved agent before database acc
   assert.equal(result.error, "invalid_agent_allowlist");
   assert.equal(db.calls.length, 0);
 });
+
+test("atomic claim query excludes approval-required or malformed workflow policy envelopes", async () => {
+  const db = fakeDb({ claimed: null });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, {
+    actorId: "owner-1", projectId: "project-a",
+    allowedAgentIds: ["developer", "github-ops", "cloudflare-ops"]
+  });
+  assert.deepEqual(result, { ok: true, task: null });
+  const claimSql = db.calls[0].sql;
+  assert.match(claimSql, /json_valid\(w\.input_json\)/);
+  assert.match(claimSql, /json_extract\(w\.input_json, '\$\.__ririTaskPolicy\.requiresApproval'\)=0/);
+  assert.equal((claimSql.match(/json_extract/g) ?? []).length, 2);
+});
