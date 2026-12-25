@@ -30,6 +30,7 @@ export async function executeClaimedAgentTask({ env, task, actorId, executeAgent
       workflowId: task.workflowId,
       projectId: task.projectId,
       agentId: task.agentId,
+      operationId: task.operationId,
       objective: task.objective,
       input: task.input ?? {},
       actionType: policy.actionType
