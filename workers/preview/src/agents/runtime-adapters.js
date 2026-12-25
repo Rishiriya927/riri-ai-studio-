@@ -47,8 +47,11 @@ export function createRiRiAgentAdapters(env, fetchImpl = fetch) {
 
 // Queue executor bridge: task.projectId is populated only by the trusted claim
 // store. Convert it into adapter context explicitly; never read it from input.
-export function createRiRiTaskExecutor(env, fetchImpl = fetch) {
+export function createRiRiTaskExecutor(env, fetchImpl = fetch, { timeoutMs = 10_000 } = {}) {
   const adapters = createRiRiAgentAdapters(env, fetchImpl);
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) {
+    throw new TypeError("invalid provider timeout");
+  }
   return async task => {
     if (!task || typeof task !== "object" ||
         typeof task.projectId !== "string" || !task.projectId.trim() ||
@@ -69,13 +72,38 @@ export function createRiRiTaskExecutor(env, fetchImpl = fetch) {
         blockedReason: "adapter_not_configured"
       };
     }
-    return adapter({
-      agentId: task.agentId,
-      operationId: task.operationId,
-      objective: task.objective,
-      input: task.input ?? {},
-      context: { projectId: task.projectId }
-    });
+    const controller = new AbortController();
+    let timer;
+    try {
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error("provider_timeout"));
+        }, timeoutMs);
+      });
+      return await Promise.race([
+        Promise.resolve().then(() => adapter({
+          agentId: task.agentId,
+          operationId: task.operationId,
+          objective: task.objective,
+          input: task.input ?? {},
+          context: { projectId: task.projectId },
+          signal: controller.signal
+        })),
+        timeout
+      ]);
+    } catch (error) {
+      return {
+        status: "failed",
+        summary: error?.message === "provider_timeout"
+          ? "Read-only provider operation exceeded its execution limit."
+          : "Read-only provider operation failed.",
+        evidence: [],
+        blockedReason: error?.message === "provider_timeout" ? "provider_timeout" : "provider_failed"
+      };
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   };
 }
 
@@ -91,9 +119,10 @@ export function consumeRiRiAgentTaskBatch({
   batchSize = 5,
   now = () => new Date(),
   claimNextTask,
-  fetchImpl = fetch
+  fetchImpl = fetch,
+  adapterTimeoutMs = 10_000
 }) {
-  const executeAgent = createRiRiTaskExecutor(env, fetchImpl);
+  const executeAgent = createRiRiTaskExecutor(env, fetchImpl, { timeoutMs: adapterTimeoutMs });
   return consumeClaimedTaskBatch({
     env,
     actorId,
