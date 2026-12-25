@@ -98,6 +98,7 @@ function req(path, { method = "GET", body, cookie } = {}) {
 }
 
 const taskBody = {
+  projectId: "project-a",
   agentId: "qa",
   operationId: "prepare_test_plan",
   objective: "Review this feature for regression risks.",
