@@ -374,6 +374,7 @@ test("Cloudflare provider execution receives and honors the bounded abort signal
   });
   assert.equal(result.status, "failed");
   assert.equal(result.blockedReason, "provider_timeout");
+  assert.equal(result.summary, "Read-only provider operation exceeded its execution limit.");
   assert.equal(capturedSignal.aborted, true);
   assert.equal(JSON.stringify(result).includes("cloudflare-read-token-123"), false);
 });
