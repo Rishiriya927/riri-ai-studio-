@@ -153,7 +153,8 @@ test("atomic claim query excludes approval-required or malformed workflow policy
   const claimSql = db.calls[0].sql;
   assert.match(claimSql, /json_valid\(w\.input_json\)/);
   assert.match(claimSql, /json_extract\(w\.input_json, '\$\.__ririTaskPolicy\.requiresApproval'\)=0/);
-  assert.equal((claimSql.match(/json_extract/g) ?? []).length, 2);
+  assert.match(claimSql, /agent_tasks\.agent_id='developer'.*inspect_repository.*read_repository/);
+  assert.doesNotMatch(claimSql, /draft_patch|draft_api_change|draft_migration/);
   assert.match(claimSql, /a\.actor_id=\?6 AND a\.action='agent_task_queued'/);
   assert.equal((claimSql.match(/a\.actor_id=\?6/g) ?? []).length, 2);
   assert.equal(db.calls[0].args[5], "owner-1");
