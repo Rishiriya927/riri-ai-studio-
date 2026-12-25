@@ -15,6 +15,7 @@ export const githubDeveloperAgent: Agent = {
     if (!context.task.projectId?.trim()) {
       return { taskId: context.task.id, agentId: "github-developer", status: "failed", outputType: "json", requiresApproval: false, errors: ["A projectId is required to preserve project isolation."] };
     }
+    const liveEvidence = context.providers ? await Promise.all(["github.repo","github.branch","github.recent-commits","github.pull-requests","github.workflow-runs"].map((operation) => context.providers!.execute({ operation, input: { method: "GET" }, idempotencyKey: context.task.id + ":" + operation, maxCostMinor: 0, currency: "INR" }))) : null;
     return {
       taskId: context.task.id,
       agentId: "github-developer",
