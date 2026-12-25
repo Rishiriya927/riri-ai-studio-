@@ -126,6 +126,7 @@ test("Boss Agent fails closed for Banking App until a separate project runtime i
       CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
       CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
     },
+    ownerId: "verified-owner-1",
     projectId: "banking-app",
     plan: {
       summary: "Cross-project request",
