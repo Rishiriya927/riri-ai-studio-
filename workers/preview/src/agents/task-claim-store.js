@@ -21,10 +21,11 @@ export async function claimNextQueuedTask(env, {
   catch { return { ok: false, status: 400, error: "invalid_task_lease" }; }
 
   try {
-    const agentFilter = allowedAgentIds ? " AND agent_id IN (" + allowedAgentIds.map((_, index) => "?"+(index+6)).join(",") + ")" : "";
+    const actorFilter = " AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.target_type='agent_task' AND a.target_id=agent_tasks.id AND a.actor_id=?6 AND a.action='agent_task_queued')";
+    const agentFilter = allowedAgentIds ? " AND agent_id IN (" + allowedAgentIds.map((_, index) => "?"+(index+7)).join(",") + ")" : "";
     const approvalFilter = " AND EXISTS (SELECT 1 FROM workflow_runs w WHERE w.task_id=agent_tasks.id AND json_valid(w.input_json) AND json_extract(w.input_json, '$.__ririTaskPolicy.requiresApproval')=0)";
-    const claimSql = "UPDATE agent_tasks SET status='running', attempt_count=attempt_count+1, claim_token=?1, lease_expires_at=?2, updated_at=?3 WHERE id=(SELECT id FROM agent_tasks WHERE status='queued' AND project_id=?4 AND attempt_count < ?5" + approvalFilter + agentFilter + " ORDER BY created_at, id LIMIT 1) AND status='queued' AND project_id=?4 AND attempt_count < ?5" + approvalFilter + agentFilter + " RETURNING id, project_id, agent_id, objective, status, attempt_count, claim_token, lease_expires_at";
-    const claimed = await env.RIRI6_DB.prepare(claimSql).bind(lease.claimToken, lease.leaseExpiresAt, new Date(nowMs).toISOString(), projectId, TASK_LEASE_POLICY.maxAttempts, ...(allowedAgentIds ?? [])).first();
+    const claimSql = "UPDATE agent_tasks SET status='running', attempt_count=attempt_count+1, claim_token=?1, lease_expires_at=?2, updated_at=?3 WHERE id=(SELECT id FROM agent_tasks WHERE status='queued' AND project_id=?4 AND attempt_count < ?5" + actorFilter + approvalFilter + agentFilter + " ORDER BY created_at, id LIMIT 1) AND status='queued' AND project_id=?4 AND attempt_count < ?5" + actorFilter + approvalFilter + agentFilter + " RETURNING id, project_id, agent_id, objective, status, attempt_count, claim_token, lease_expires_at";
+    const claimed = await env.RIRI6_DB.prepare(claimSql).bind(lease.claimToken, lease.leaseExpiresAt, new Date(nowMs).toISOString(), projectId, TASK_LEASE_POLICY.maxAttempts, actorId, ...(allowedAgentIds ?? [])).first();
 
     if (!claimed) return { ok: true, task: null };
     if (!TASK_ID.test(claimed.id) || claimed.project_id !== projectId || claimed.status !== "running" || claimed.claim_token !== lease.claimToken) {
