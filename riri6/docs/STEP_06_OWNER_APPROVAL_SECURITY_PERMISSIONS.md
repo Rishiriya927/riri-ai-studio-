@@ -1,85 +1,87 @@
 # RiRi 6.0 Step 6 — Owner Approval and Security Permissions
 
-Date: 2026-12-23
+Date: 2026-12-25
 Branch: riri-6.0-development
-Status: IN PROGRESS — owner authentication, TOTP MFA, route authorization and execution-bound approvals are mandatory. Full granular role administration may remain deferred.
+Status: IN PROGRESS — source implementation and automated CI are substantially present; isolated staging end-to-end acceptance and owner-controlled credential provisioning are not yet evidenced.
 
-## Latest automated verification
+## Latest verified repository state
 
-- GitHub Actions run `51377778260` for commit `8f93f073da3fa1b338a6caaa45ce8ff1f7cf5762` completed successfully on 2026-12-23.
-- The workflow's typecheck, validation, and automated test step passed, including the D1 write-failure regression test.
-- The staging Worker bundle dry-run passed.
-- The staging deployment step was skipped (manual dispatch only); no staging or production deployment occurred.
-- This CI result validates the current automated suite and build only. It does not satisfy the isolated staging end-to-end authentication or approval-enforcement acceptance criteria below.
+- Branch HEAD at this assessment: `b5171010e66581613ceeb5fb21a42a8afcb6c7c3`.
+- GitHub Actions workflow run #519: `51738835486` completed successfully for this HEAD.
+- Typecheck, validation, and unit tests passed; 223/223 unit tests passed.
+- Staging Worker build dry-run passed.
+- Staging deployment step was skipped. No deployment was performed as part of this verification.
+- This CI result is automated repository/build evidence, not proof of a deployed end-to-end security flow.
 
-## Roadmap objective
+## Current source implementation verified
 
-Implement owner approval and security permissions so agents can perform bounded internal work autonomously but cannot perform protected actions without an authenticated, action-scoped owner decision.
+The following items were inspected in the current `riri-6.0-development` source:
 
-## Existing implementation verified in source
+1. **Owner credential login and MFA integration**
+   - API Worker exposes MFA enrollment start/complete and owner login challenge/complete routes.
+   - Login completion calls the verified owner login flow and issues session and CSRF cookies only after successful credential and TOTP verification.
+   - Login and enrollment requests enforce configured origin, JSON content type, and trusted request-source requirements.
+   - Login throttling and bounded, expiring, owner/attempt-bound MFA challenges are implemented in D1-backed repositories.
 
-- `packages/security/src/approval-policy.ts` classifies spending, publishing, outreach, finance, permission changes, and production deployments as requiring owner approval.
-- `packages/approval-policy/src/index.ts` checks protected action kinds, external side effects, and budget overruns; it validates basic decision-record fields.
-- `POST /api/approvals`, `GET /api/approvals`, and `POST /api/approvals/:id/decision` exist in the API Worker.
-- Approval requests and decisions are written to `audit_logs`; decisions use a conditional update from pending to a terminal state.
-- Owner session primitives exist: token digesting, D1 session lookup/revocation, and session issuance. Session issuance creates an unverified-MFA session and is only a primitive.
-- PBKDF2-SHA256 owner credential hash generation and D1 verification primitives exist (minimum 310,000 iterations). A persistent per-source login throttle is now implemented: SHA-256 source-key digest, 10 attempts per 15-minute window, and fail-closed behavior. It requires migration `0011_owner_login_rate_limits.sql`; migration application and API route integration remain pending.
-- D1 MFA challenge primitives create owner/attempt-bound challenges with a five-minute default expiry, bounded attempts, and one-time consumption. An orchestration method verifies RFC 6238 and consumes the replay counter before consuming the challenge.
-- D1 TOTP counter persistence uses a conditional update so an enabled owner can consume only a strictly newer counter.
-- AES-256-GCM TOTP secret envelope encryption exists with random IVs and owner-bound authenticated data. The secret vault is not yet wired to the D1 credential table or enrollment/login routes.
-- Migrations `0009_owner_totp_replay_protection.sql`, `0010_owner_credentials_mfa_challenges.sql`, and `0011_owner_login_rate_limits.sql` have been applied to the isolated D1 database `riri6-staging-business-db` (ID `a562212b-0b2e-4dea-94df-1f6f6133007d`). A direct `sqlite_master` query confirmed `owner_totp_credentials`, `owner_credentials`, `owner_mfa_challenges`, and `owner_auth_attempt_limits`. No owner credential or MFA secret has been seeded.
-- `AUTONOMY_POLICY.md` documents safe internal work and protected actions.
+2. **TOTP and secret protection**
+   - RFC 6238 TOTP verification and one-time counter consumption are implemented.
+   - TOTP secrets use AES-256-GCM envelope encryption with random IVs and owner-bound authenticated data.
+   - Enrollment tests cover encrypted pending-secret storage, owner/challenge binding, invalid codes, and replay rejection.
 
+3. **Session and browser request security**
+   - API requests derive the principal from a persisted server-side session; session validation requires MFA.
+   - Session cookie uses Secure, HttpOnly, and SameSite=Strict.
+   - Browser requests enforce the configured exact Origin/Referer and double-submit CSRF checks.
+   - Logout revokes the persisted session and clears cookies.
 
-## Staging environment check (2026-12-23)
+4. **Authorization**
+   - API Worker uses a server-side route/method permission map.
+   - Unknown routes and unsupported method combinations are denied by default.
+   - Persisted permission grants are loaded for the verified owner. Missing grants or grant-loading failures fail closed.
+   - Current API Worker source contains no `OWNER_API_TOKEN` bearer fallback. Integration tests reject legacy bearer-token access.
 
-- The isolated D1 database `riri6-staging-business-db` has the Step 6 tables from migrations 0009–0011; schema presence was verified with a read-only `sqlite_master` query after applying the DDL.
-- The currently observed deployed preview Worker is `riri6-api-preview` and exposes the D1 binding name `RIRI6_DB`. The repository's staging configuration instead defines Worker `riri-ai-business-os-6-staging` with binding `RIRI_DB`. Treat these as different configurations until an explicit staging deployment is performed and verified; do not silently change or repurpose the existing preview Worker.
-- No owner credential hash, TOTP secret, bootstrap secret, or encryption key has been provisioned. Login and MFA cannot be enabled until the secure enrollment/bootstrap design is implemented and the owner provisions the required secrets through Cloudflare's secret manager.
-- Applying migrations did not deploy or modify a Worker and did not touch production resources.
+5. **Approval execution gate**
+   - The execution gate atomically binds approval ID, action kind, target, canonical request fingerprint, expiry, and applicable budget/currency.
+   - Authorization and audit persistence are committed together; execution is invoked only after successful consumption.
+   - Execution success/failure outcomes are recorded against the verified executor identity.
+   - The ElevenLabs speech path checks request scope, current cost estimate, voice selection, target, and fingerprint before invoking the protected executor.
 
-## Security gaps that block Step 6 acceptance
+6. **Automated security tests**
+   - API integration tests cover missing sessions, legacy bearer rejection, Origin/CSRF enforcement, missing permissions, unknown routes/methods, login/enrollment fail-closed behavior, and protected speech execution.
+   - TOTP and enrollment tests cover RFC 6238 vectors, encrypted-secret behavior, challenge binding, expiry/attempt handling, and replay prevention.
+   - Approval execution tests cover exact scope, budget/currency, expiry, replay, audit failure, and executor ordering.
 
-1. **Owner session integration is partial:** API Worker now uses the shared `__Host-riri_owner_session` cookie parser, validates the persisted D1 session with MFA required, and applies exact configured-origin plus double-submit CSRF checks to cookie-authenticated requests. Credentialed CORS is limited to the configured allowlisted origin. A legacy `OWNER_API_TOKEN` bearer fallback remains temporarily, and no integrated login/enrollment route issues or sets the cookie yet. Remove the fallback only after credential login and MFA are integrated and tested.
-2. **Audit actor integration is partial:** API Worker write paths now use the principal returned by authentication for audit actor IDs and uploader attribution. Verified session requests are attributed to the session owner ID; the temporary legacy bearer fallback still maps to `owner-token` until credential login/MFA is integrated and the fallback is removed.
-3. **No integrated credential login:** PBKDF2, persistent source throttling, and challenge repositories are backend primitives only. Worker login, enrollment, MFA verification, and session issuance after MFA are not wired. Apply migration 0011 in isolated staging before enabling the new limiter in a deployed Worker. Do not trust owner IDs or privilege flags supplied by browser requests. Authenticator-app TOTP is mandatory: RFC 6238, encrypted-at-rest secrets, expiring single-use challenges, attempt limits and replay prevention.
-4. **Approval is not yet execution-bound:** the approval endpoints record decisions, but there is no demonstrated dispatcher gate that consumes a valid, unexpired, exact-action approval immediately before executing a protected action.
-5. **No complete granular role/permission enforcement:** defer full owner/admin/agent/read-only role administration. The MVP still requires deny-by-default checks on critical owner APIs and must not grant agents owner privileges.
-6. **Sensitive routes still need a route-by-route authorization audit:** verify that audit logs, media, client/channel data, provider operations, task endpoints, and approval routes all require the correct authenticated principal and permission.
-7. **No end-to-end security evidence:** unit tests and mocked D1 tests do not prove deployed Worker authentication, approval enforcement, or audit attribution.
+## Remaining acceptance blockers
 
-## Required implementation sequence
+Step 6 is **not yet certified complete**. The following evidence is still required:
 
-1. Define a server-trusted principal contract and explicit permission matrix. Deny by default.
-2. Integrate minimal owner credential verification, secure session issuance/validation, expiry, revocation, and logout. Never accept identity or privilege status from request JSON. Implement RFC 6238 TOTP enrollment and verification with encrypted secret storage, challenge expiry, attempt limits and replay prevention.
-3. Replace hard-coded audit actor values with the verified principal ID.
-4. Add action-scoped approval records: exact action, target/resource, canonical request fingerprint, budget/currency where applicable, expiry, requester, approver, decision, and consumed timestamp.
-5. Add a server-side execution gate that fails closed and atomically consumes approval before any protected side effect. A rejected, expired, mismatched, replayed, or already-consumed approval must block execution.
-6. Enforce minimum deny-by-default authorization on critical owner routes and protected actions; add negative tests for unauthenticated access, agent privilege escalation and cross-project access. Defer granular role administration.
-7. Add security tests for unauthenticated, invalid, expired, revoked, non-MFA, wrong-role, replay, expiry, target mismatch, budget overrun, and audit attribution cases.
-8. Run typecheck, validation, unit tests, staging dry-run, then isolated staging end-to-end tests after the owner explicitly configures secrets. No production deployment.
+1. **Isolated staging end-to-end verification:** demonstrate the real configured staging Worker flow from owner credential challenge through TOTP verification, session issuance, a permitted API call, a denied API call, logout/revocation, and an approved protected execution. Mocked D1 tests and a build dry-run do not replace this.
+2. **Owner-controlled secret readiness:** verify through the owner-controlled setup process that the credential verifier, TOTP encryption key, and required environment bindings are provisioned for the intended isolated staging configuration. Do not expose secret values in logs or this document.
+3. **Staging configuration identity:** the earlier assessment recorded different preview and staging Worker/binding names. Reconfirm the intended isolated staging Worker and D1 binding before any staging action. Do not repurpose the preview Worker.
+4. **Full route/actor audit:** complete a route-by-route review of every protected API path and confirm audit actor attribution always comes from the verified principal. Existing tests cover important paths but do not alone prove every route.
+5. **Fresh final verification after any further code/config change:** rerun typecheck, validation, unit tests, and staging build dry-run, then retain the resulting run and job-log evidence.
 
-## Acceptance criteria
+## Required acceptance criteria
 
-Step 6 is complete only when all of the following are evidenced:
+Step 6 may be marked COMPLETE only when all of the following are evidenced:
 
-- Authenticated owner identity comes from server-verified credentials and a valid session, not request fields or a shared development token.
-- RFC 6238 TOTP is verified server-side; encrypted secret storage, challenge expiry, attempt limits and replay prevention are tested. No browser-supplied MFA claim is trusted.
-- Critical owner routes and protected actions enforce minimum least-privilege checks; unknown actions fail closed. Full role matrix is deferred.
-- All protected actions are blocked until a valid owner approval is recorded for that exact action and target.
-- Approval is single-use, time-limited, budget-bounded where relevant, and replay-resistant.
-- Audit entries identify the verified actor and capture request, decision, and execution outcome.
-- Automated negative and positive tests pass, followed by isolated staging verification.
+- Server-verified owner credentials and MFA are required to issue an authenticated session.
+- RFC 6238 TOTP, encrypted-at-rest secret storage, expiring/attempt-limited challenges, and replay prevention are tested.
+- Sessions are opaque, server-side, expiring, revocable, and protected by Secure/HttpOnly/SameSite=Strict cookies.
+- Exact Origin/Referer and CSRF protections are enforced for browser-authenticated requests.
+- Protected routes enforce least-privilege permissions; unknown routes and methods fail closed.
+- No shared-token authentication bypass remains.
+- Audit actors are verified owner IDs, and approval decision/execution outcomes are recorded.
+- Protected execution requires an atomic, single-use, unexpired approval bound to exact action, target, fingerprint, and applicable budget/currency.
+- Positive and negative automated tests pass, followed by isolated staging end-to-end verification.
 - RiRi 5.0, production Worker, production D1/R2, and `main` remain untouched.
 
 ## Deferred from current MVP
 
-- Recovery-code management (unless separately approved and fully tested).
+- Recovery-code management, unless separately approved and fully tested.
 - Full granular role administration and role-management UI.
-- Live dashboard, queue-depth/latency analytics and advanced operational alerting.
-
-These items remain in the later-phase backlog and are not deleted from the product vision. The implementation requires owner credential login, RFC 6238 TOTP, secure session handling, deny-by-default protection for all protected APIs, action-scoped single-use approval, audit logging, and end-to-end tests.
+- Advanced operational analytics and alerting.
 
 ## Safety boundary
 
-This document is a development assessment and acceptance contract. It does not authorize production changes, secret changes, destructive migrations, staging deployment, or PR merge. Keep all implementation on `riri-6.0-development`.
+This document records source and CI evidence; it does not authorize staging deployment, production changes, secret/permission changes, migration application, destructive actions, or PR merge. Continue implementation only on `riri-6.0-development`. Obtain separate explicit owner approval before any restricted operation.
