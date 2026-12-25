@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { persistTaskResult } from "../src/agents/task-result-store.js";
 
-function mockDb(changes = [1, 1, 1]) {
+function mockDb(changes = [1, 1, 1, 0]) {
   const calls = [];
   return {
     calls,
@@ -34,7 +34,9 @@ test("persists task, workflow and audit record using existing columns and state 
   assert.equal(saved.ok, true);
   assert.equal(saved.state, "succeeded");
   assert.equal(mock.calls.length, 1);
-  assert.equal(mock.calls[0].length, 3);
+  assert.equal(mock.calls[0].length, 4);
+  assert.match(mock.calls[0][3].sql, /UPDATE orchestrator_plan_tasks/);
+  assert.equal(saved.planTaskUpdated, false);
   assert.match(mock.calls[0][0].sql, /project_id=\?7/);
   assert.equal(mock.calls[0][0].values[6], "project-a");
   assert.match(mock.calls[0][1].sql, /project_id=\?5/);
