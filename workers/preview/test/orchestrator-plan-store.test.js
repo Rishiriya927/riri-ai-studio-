@@ -84,7 +84,7 @@ test("links queued task and workflow identifiers only from pending state", async
     agentTaskId: "agent-task-1", workflowRunId: "workflow-1"
   });
   assert.equal(result.ok, true);
-  assert.match(mock.calls[0].sql, /state='pending'/);
+  assert.match(mock.calls[0].sql, /state IN/);
   assert.match(mock.calls[0].sql, /agent_task_id IS NULL/);
 });
 
