@@ -1,10 +1,9 @@
-import { getOwnerSession } from "../auth/owner-session.js";
+import { authorizeOwnerRequest } from "../auth/permissions.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import { enqueueAgentTask } from "./task-queue.js";
 import { enqueueReadyPlanTasks } from "./orchestrator-queue.js";
 
 const MAX_BODY_BYTES = 36 * 1024;
-const SESSION_COOKIE = "__Host-riri6_session";
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -21,9 +20,7 @@ function allowedOrigin(request, env) {
 }
 
 async function ownerFromRequest(request, env) {
-  const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
-  if (!session || session.owner_id !== env.OWNER_ID || session.mfa_verified !== 1) return null;
-  return session.owner_id;
+  return authorizeOwnerRequest(request, env);
 }
 
 async function authorizeProject(env, ownerId, projectId) {
@@ -49,13 +46,9 @@ export async function handleOrchestratorApi(request, env) {
   if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
   if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
 
-  let ownerId;
-  try {
-    ownerId = await ownerFromRequest(request, env);
-  } catch {
-    return json({ ok: false, error: "authentication_unavailable" }, 503);
-  }
-  if (!ownerId) return json({ ok: false, error: "authentication_required" }, 401);
+  const authorization = await ownerFromRequest(request, env);
+  if (!authorization.allowed) return json({ ok: false, error: authorization.reason }, authorization.status);
+  const ownerId = authorization.principal.id;
 
   const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
   if (!body || typeof body !== "object" || Array.isArray(body)) {
