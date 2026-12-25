@@ -3,6 +3,12 @@
 const RUNTIME_AGENT_IDS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 const TERMINAL_FAILURES = new Set(["failed", "blocked", "partial", "cancelled"]);
 
+function isVerifiedCompletion(result) {
+  if (result?.status === "completed") return true;
+  return result?.status === "succeeded" && result?.result?.status === "completed" &&
+    Array.isArray(result.result.evidence) && result.result.evidence.length > 0;
+}
+
 export function resolveNextOrchestratorWave({ plan, results = [] } = {}) {
   if (!plan || !Array.isArray(plan.tasks) || plan.tasks.length < 1 || plan.tasks.length > 12 ||
       !Array.isArray(results) || results.length > 12) {
@@ -21,7 +27,8 @@ export function resolveNextOrchestratorWave({ plan, results = [] } = {}) {
   const byId = new Map();
   for (const result of results) {
     if (!result || typeof result.taskId !== "string" || !taskIds.has(result.taskId) ||
-        !["completed", "failed", "blocked", "partial", "cancelled"].includes(result.status) ||
+        !["completed", "succeeded", "failed", "blocked", "partial", "cancelled"].includes(result.status) ||
+        (result.status === "succeeded" && !isVerifiedCompletion(result)) ||
         byId.has(result.taskId)) {
       return { ok: false, error: "invalid_orchestrator_task_result" };
     }
@@ -53,7 +60,7 @@ export function resolveNextOrchestratorWave({ plan, results = [] } = {}) {
       blocked.push({ taskId: task.taskId, reason: "dependency_not_completed", dependencyTaskId: failedDependency });
       continue;
     }
-    if (dependencies.every(id => byId.get(id)?.status === "completed")) {
+    if (dependencies.every(id => isVerifiedCompletion(byId.get(id)))) {
       ready.push(task);
     } else {
       pending.push({ taskId: task.taskId, dependsOn: dependencies });
