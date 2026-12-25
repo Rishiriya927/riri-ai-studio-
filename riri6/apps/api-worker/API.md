@@ -4,13 +4,15 @@ All protected API routes require a server-validated, MFA-verified owner session 
 
 ## Authentication routes
 
+- `POST /api/auth/bootstrap/first-owner` — staging-only, one-time first-owner creation. Requires owner-controlled `OWNER_BOOTSTRAP_TOKEN` secret, fixed `OWNER_BOOTSTRAP_OWNER_ID` binding, migrations through 0014, exact allowed Origin, and rate-limited source identity. Credential and token are sent only in a TLS JSON body. The credential is PBKDF2-SHA256 hashed and inserted with owner grants and audit in one D1 batch. The singleton claim prevents replay. Remove the bootstrap secret after use. This route does not enroll TOTP or issue a session.
+
 - `POST /api/auth/mfa/enroll/start` — begin owner-bound authenticator-app TOTP enrollment after server-side owner credential verification.
 - `POST /api/auth/mfa/enroll/complete` — verify the enrollment challenge and TOTP code, persist the encrypted TOTP secret, and complete enrollment.
 - `POST /api/auth/login/challenge` — verify the owner credential and begin a bounded, expiring MFA login challenge.
 - `POST /api/auth/login/complete` — verify the challenge and RFC 6238 code, then issue the server-side session and secure cookies.
 - `POST /api/auth/logout` — revoke the current server-side session and clear session/CSRF cookies.
 
-Owner authentication requires the `RIRI_DB` binding, exact `ALLOWED_ORIGIN`, and server-only `OWNER_TOTP_ENCRYPTION_KEY` secret (base64url-encoded 32-byte AES-256-GCM key). The first owner credential and permission grants are not seeded by migrations; a reviewed one-time bootstrap process is still required before staging login can be enabled.
+Owner authentication requires the `RIRI_DB` binding, exact `ALLOWED_ORIGIN`, and server-only `OWNER_TOTP_ENCRYPTION_KEY` secret (base64url-encoded 32-byte AES-256-GCM key). The first owner credential and permission grants are not seeded by migrations; use the staging-only one-time bootstrap route above after migration 0014 and owner-controlled configuration are separately approved.
 
 ## Routes
 
@@ -48,8 +50,9 @@ Apply `0001_initial.sql` followed by `0002_approval_compatibility.sql` to a fres
 
 ## Before any deployment
 
-- Set `OWNER_API_TOKEN` as a Worker secret.
 - Set `ALLOWED_ORIGIN` to the exact 6.0 dashboard origin.
+- Provision `OWNER_TOTP_ENCRYPTION_KEY` as a server-only Worker secret.
+- For first-owner setup only, provision `OWNER_BOOTSTRAP_TOKEN` as a 32-byte random base64url secret and `OWNER_BOOTSTRAP_OWNER_ID` as a fixed staging variable. Remove the bootstrap secret immediately after successful initialization.
 - Run TypeScript checks, migration tests, API integration tests and security review.
 - Use a new staging Worker name; never overwrite the RiRi 5.0 Worker.
 - Keep paid generation, external publishing, client outreach, financial actions and production deployment behind explicit owner approval.

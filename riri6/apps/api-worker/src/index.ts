@@ -5,7 +5,8 @@ import { D1OwnerSessionRepository } from "../../../packages/owner-auth/src/d1-se
 import { validateOwnerSession } from "../../../packages/owner-auth/src/session";
 import { readSessionCookie, validateBrowserRequest } from "../../../packages/owner-auth/src/cookies";
 import { D1OwnerPermissionGrantRepository } from "../../../packages/owner-auth/src/d1-owner-permission-grant-repository";
-import { D1OwnerCredentialVerifier } from "../../../packages/owner-auth/src/d1-owner-auth-repositories";
+import { D1OwnerCredentialVerifier, D1OwnerLoginRateLimiter } from "../../../packages/owner-auth/src/d1-owner-auth-repositories";
+import { bootstrapFirstOwner } from "../../../packages/owner-auth/src/first-owner-bootstrap";
 import { D1OwnerMfaChallengeRepository } from "../../../packages/owner-auth/src/d1-owner-auth-repositories";
 import { D1OwnerTotpSecretRepository } from "../../../packages/owner-auth/src/d1-owner-totp-secret-repository";
 import { D1TotpEnrollmentCounterRepository } from "../../../packages/owner-auth/src/d1-totp-counter-repository";
@@ -30,6 +31,10 @@ export interface Env {
   ALLOWED_ORIGIN?: string;
   /** Base64url-encoded 32-byte AES-256-GCM key; server-only Cloudflare secret. */
   OWNER_TOTP_ENCRYPTION_KEY?: string;
+  /** One-time staging bootstrap secret; remove after successful first-owner setup. */
+  OWNER_BOOTSTRAP_TOKEN?: string;
+  /** Fixed server-side owner identity for one-time staging bootstrap. */
+  OWNER_BOOTSTRAP_OWNER_ID?: string;
 }
 
 
@@ -266,6 +271,31 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true, service: "riri-6-api", environment: env.ENVIRONMENT ?? "development", mediaStorageConfigured: Boolean(env.RIRI_MEDIA) }, 200, origin);
+    }
+
+    if (url.pathname === "/api/auth/bootstrap/first-owner" && request.method === "POST") {
+      if (env.ENVIRONMENT !== "staging" || !env.OWNER_BOOTSTRAP_TOKEN ||
+          !env.OWNER_BOOTSTRAP_OWNER_ID || !env.RIRI_DB) return json({ ok: false, error: "Not found" }, 404);
+      if (!validateLoginOrigin(request, env)) return json({ ok: false, error: "Origin not allowed" }, 403);
+      if ((request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase() !== "application/json") {
+        return json({ ok: false, error: "Content-Type must be application/json" }, 415);
+      }
+      const sourceKey = ownerLoginSourceKey(request);
+      if (!sourceKey) return json({ ok: false, error: "Request source is unavailable" }, 400);
+      try {
+        if (!await new D1OwnerLoginRateLimiter(env.RIRI_DB).allow(sourceKey)) return json({ ok: false, error: "Bootstrap is unavailable" }, 429);
+        const body = await readJson(request);
+        const credential = typeof body?.credential === "string" ? body.credential : "";
+        const bootstrapToken = typeof body?.bootstrapToken === "string" ? body.bootstrapToken : "";
+        const created = await bootstrapFirstOwner(env.RIRI_DB, {
+          ownerId: env.OWNER_BOOTSTRAP_OWNER_ID, credential, bootstrapToken,
+          expectedBootstrapToken: env.OWNER_BOOTSTRAP_TOKEN,
+        });
+        if (!created) return json({ ok: false, error: "Bootstrap is unavailable or already completed" }, 409);
+        return json({ ok: true, ownerCreated: true, mfaEnrollmentRequired: true }, 201, origin);
+      } catch {
+        return json({ ok: false, error: "Bootstrap is unavailable" }, 503, origin);
+      }
     }
 
     if ((url.pathname === "/api/auth/mfa/enroll/start" || url.pathname === "/api/auth/mfa/enroll/complete") && request.method === "POST") {
