@@ -10,17 +10,31 @@ export async function consumeClaimedTaskBatch({ env, actorId, projectId, claimNe
 
   const claimTask = typeof claimNextTask === "function" ? claimNextTask :
     ({ actorId: claimantId, projectId: scopedProjectId }) => claimNextQueuedTask(env, { actorId: claimantId, projectId: scopedProjectId, nowMs: now().getTime() });
-  const processed = [];
+  const claims = [];
   for (let index = 0; index < batchSize; index++) {
     let claim;
     try { claim = await claimTask({ limit: 1, actorId, projectId }); }
-    catch { return { ok: false, status: 503, error: "task_claim_failed", processed }; }
+    catch { return { ok: false, status: 503, error: "task_claim_failed", processed: [] }; }
     if (claim == null || (claim.ok === true && claim.task == null)) break;
-    if (!claim || claim.ok !== true || !claim.task || claim.task.projectId !== projectId) return { ok: false, status: 503, error: "invalid_task_claim", processed };
-
-    const outcome = await executeClaimedAgentTask({ env, task: claim.task, actorId, executeAgent, now });
-    processed.push({ taskId: claim.task.taskId, ok: outcome.ok === true, status: outcome.status, state: outcome.state, error: outcome.error });
-    if (!outcome.ok) return { ok: false, status: outcome.status ?? 503, error: outcome.error ?? "task_execution_failed", processed };
+    if (!claim || claim.ok !== true || !claim.task || claim.task.projectId !== projectId) {
+      return { ok: false, status: 503, error: "invalid_task_claim", processed: [] };
+    }
+    claims.push(claim.task);
   }
+
+  // Claims are acquired sequentially (each claim is atomic and project-scoped);
+  // execution then runs concurrently within the validated bounded batch.
+  const processed = await Promise.all(claims.map(async task => {
+    const outcome = await executeClaimedAgentTask({ env, task, actorId, executeAgent, now });
+    return { taskId: task.taskId, ok: outcome.ok === true, status: outcome.status, state: outcome.state, error: outcome.error };
+  }));
+  const failed = processed.find(item => !item.ok);
+  if (failed) return {
+    ok: false,
+    status: failed.status ?? 503,
+    error: failed.error ?? "task_execution_failed",
+    processed,
+    processedCount: processed.length
+  };
   return { ok: true, status: 200, processed, processedCount: processed.length };
 }
