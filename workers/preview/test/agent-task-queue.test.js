@@ -40,8 +40,8 @@ test("does not enqueue when actor is missing", async () => {
 test("does not enqueue disabled agents", async () => {
   const db = fakeDb({ enabled: 0 });
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
-    agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "test", idempotencyKey: "k2"
-  });
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "test", idempotencyKey: "k2"
+  }, async () => true);
   assert.equal(result.error, "agent_not_enabled");
   assert.equal(db.calls.some(call => call.kind === "batch"), false);
 });
@@ -49,9 +49,9 @@ test("does not enqueue disabled agents", async () => {
 test("writes task, workflow and audit together for an enabled agent", async () => {
   const db = fakeDb({ enabled: 1 });
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
-    agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", input: { branch: "riri-6.0-development" },
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", input: { branch: "riri-6.0-development" },
     idempotencyKey: "k3"
-  });
+  }, async () => true);
   assert.equal(result.ok, true);
   assert.equal(result.status, 202);
   assert.equal(result.state, "queued");
@@ -73,7 +73,7 @@ test("returns existing task on idempotency collision", async () => {
   });
   db.batch = async () => { throw new Error("unique constraint"); };
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
-    agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "same-key"
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "same-key"
   });
   assert.equal(result.deduplicated, true);
   assert.equal(result.taskId, "task-existing");
@@ -112,8 +112,8 @@ test("propagates a queue write failure when no idempotent task exists", async ()
   db.batch = async () => { throw new Error("private database detail"); };
   await assert.rejects(
     enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
-      agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "k-db-failure"
-    }),
+      projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "k-db-failure"
+    }, async () => true),
     /private database detail/
   );
 });
