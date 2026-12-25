@@ -7,20 +7,24 @@ export async function claimNextQueuedTask(env, {
   actorId,
   projectId,
   nowMs = Date.now(),
-  leaseDurationMs = TASK_LEASE_POLICY.leaseDurationMs
+  leaseDurationMs = TASK_LEASE_POLICY.leaseDurationMs,
+  allowedAgentIds
 }) {
   if (!env?.RIRI6_DB || typeof env.RIRI6_DB.prepare !== "function") return { ok: false, status: 503, error: "task_queue_unavailable" };
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) return { ok: false, status: 400, error: "invalid_task_actor" };
   if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) return { ok: false, status: 400, error: "invalid_task_project" };
+
+  if (allowedAgentIds !== undefined && (!Array.isArray(allowedAgentIds) || allowedAgentIds.length < 1 || allowedAgentIds.length > 4 || allowedAgentIds.some(id => !["github-ops", "cloudflare-ops"].includes(id)))) return { ok: false, status: 400, error: "invalid_agent_allowlist" };
 
   let lease;
   try { lease = createTaskLease(nowMs, leaseDurationMs); }
   catch { return { ok: false, status: 400, error: "invalid_task_lease" }; }
 
   try {
+    const agentFilter = allowedAgentIds ? " AND agent_id IN (" + allowedAgentIds.map((_, index) => "?"+(index+6)).join(",") + ")" : "";
     const claimed = await env.RIRI6_DB.prepare(
-      "UPDATE agent_tasks SET status='running', attempt_count=attempt_count+1, claim_token=?1, lease_expires_at=?2, updated_at=?3 WHERE id=(SELECT id FROM agent_tasks WHERE status='queued' AND project_id=?4 AND attempt_count < ?5 ORDER BY created_at, id LIMIT 1) AND status='queued' AND project_id=?4 AND attempt_count < ?5 RETURNING id, project_id, agent_id, objective, status, attempt_count, claim_token, lease_expires_at"
-    ).bind(lease.claimToken, lease.leaseExpiresAt, new Date(nowMs).toISOString(), projectId, TASK_LEASE_POLICY.maxAttempts).first();
+      "UPDATE agent_tasks SET status='running', attempt_count=attempt_count+1, claim_token=?1, lease_expires_at=?2, updated_at=?3 WHERE id=(SELECT id FROM agent_tasks WHERE status='queued' AND project_id=?4 AND attempt_count < ?5" + agentFilter + " ORDER BY created_at, id LIMIT 1) AND status='queued' AND project_id=?4 AND attempt_count < ?5" + agentFilter + " RETURNING id, project_id, agent_id, objective, status, attempt_count, claim_token, lease_expires_at"
+    ).bind(lease.claimToken, lease.leaseExpiresAt, new Date(nowMs).toISOString(), projectId, TASK_LEASE_POLICY.maxAttempts, ...(allowedAgentIds ?? [])).first();
 
     if (!claimed) return { ok: true, task: null };
     if (!TASK_ID.test(claimed.id) || claimed.project_id !== projectId || claimed.status !== "running" || claimed.claim_token !== lease.claimToken) {
