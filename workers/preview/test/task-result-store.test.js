@@ -24,6 +24,8 @@ const args = {
   projectId: "project-a",
   agentId: "developer",
   actorId: "owner-1",
+  claimToken: "claim-token-1",
+  leaseExpiresAt: "2026-12-22T12:02:00.000Z",
   recordedAt: "2026-12-22T12:00:00.000Z",
   result: { status: "completed", summary: "Tests passed.", evidence: [{ kind: "test", reference: "ci-run-1" }] }
 };
@@ -37,8 +39,15 @@ test("persists task, workflow and audit record using existing columns and state 
   assert.equal(mock.calls[0].length, 4);
   assert.match(mock.calls[0][3].sql, /UPDATE orchestrator_plan_tasks/);
   assert.equal(saved.planTaskUpdated, false);
+  assert.match(mock.calls[0][0].sql, /claim_token=\?8/);
+  assert.equal(mock.calls[0][0].values[7], "claim-token-1");
+  assert.equal(mock.calls[0][0].values[8], "2026-12-22T12:02:00.000Z");
+  assert.match(mock.calls[0][0].sql, /lease_expires_at>\?4/);
   assert.match(mock.calls[0][0].sql, /project_id=\?7/);
   assert.equal(mock.calls[0][0].values[6], "project-a");
+  assert.match(mock.calls[0][1].sql, /claim_token=\?7/);
+  assert.match(mock.calls[0][1].sql, /lease_expires_at>\?3/);
+  assert.match(mock.calls[0][1].sql, /claim_token=NULL/);
   assert.match(mock.calls[0][1].sql, /project_id=\?5/);
   assert.equal(mock.calls[0][1].values[4], "project-a");
   assert.match(mock.calls[0][0].sql, /status='running'/);
@@ -75,4 +84,15 @@ test("fails closed when database binding is unavailable", async () => {
   const saved = await persistTaskResult({}, args);
   assert.equal(saved.ok, false);
   assert.equal(saved.status, 503);
+});
+
+test("rejects an expired or missing claim fence before any database write", async () => {
+  const mock = mockDb();
+  const expired = await persistTaskResult({ RIRI6_DB: mock.db }, { ...args, leaseExpiresAt: "2026-12-22T11:59:59.000Z" });
+  assert.equal(expired.ok, false);
+  assert.equal(expired.error, "task_claim_fence_invalid_or_expired");
+  const missing = await persistTaskResult({ RIRI6_DB: mock.db }, { ...args, claimToken: "" });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.error, "task_claim_fence_invalid_or_expired");
+  assert.equal(mock.calls.length, 0);
 });
