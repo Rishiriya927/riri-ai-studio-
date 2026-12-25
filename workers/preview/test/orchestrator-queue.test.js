@@ -79,3 +79,46 @@ test("stops safely on queue failure and reports already queued tasks", async () 
   assert.equal(result.queued.length, 1);
   assert.equal(result.error, "agent_not_enabled");
 });
+
+
+import { validateTaskRequest } from "../src/agents/task-contract.js";
+import { trustedOperationPolicyForAgent } from "../src/agents/operation-policy.js";
+
+test("queues the Boss Agent with a bounded nested read-only specialist plan", async () => {
+  const nestedPlan = {
+    summary: "Read-only specialist checks",
+    tasks: [{
+      taskId: "branch-check",
+      agentId: "github-ops",
+      operationId: "read_branch",
+      objective: "Inspect the approved RiRi development branch"
+    }]
+  };
+  const calls = [];
+  const result = await enqueueReadyPlanTasks({
+    projectId: "riri-6",
+    idempotencyKey: "boss-plan-key",
+    plan: {
+      summary: "Ask Boss to coordinate read-only checks",
+      tasks: [{
+        taskId: "boss",
+        agentId: "orchestrator",
+        operationId: "plan_work",
+        objective: "Coordinate approved specialist checks"
+      }]
+    },
+    inputByTaskId: { boss: { goal: "Verify RiRi 6.0", plan: nestedPlan } },
+    enqueueTask: async task => {
+      calls.push(task);
+      return { ok: true, taskId: "agent-task-boss", workflowId: "workflow-boss" };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.queued.length, 1);
+  assert.equal(result.queued[0].agentId, "orchestrator");
+  assert.equal(calls[0].actionType, "internal");
+  assert.equal(calls[0].requiresApproval, false);
+  assert.deepEqual(calls[0].input.plan, nestedPlan);
+  assert.equal(validateTaskRequest({ ...calls[0], idempotencyKey: "boss-contract-key" }).ok, true);
+  assert.equal(trustedOperationPolicyForAgent("orchestrator", "plan_work").actionType, "internal");
+});
