@@ -41,3 +41,11 @@ test("shared registry exposes exactly the three initial RiRi 6 agents", () => {
   assert.match(registry, /registry\.register\(githubDeveloperAgent\)/);
   assert.match(registry, /registry\.register\(cloudflareDevopsAgent\)/);
 });
+
+test("Master Director coordinates all three specialists through validated agent execution", () => {
+  assert.match(director, /async coordinateAgents\(task: AgentTask, now: string, attempt = 1\)/);
+  assert.match(director, /\["project-planner", "github-developer", "cloudflare-devops"\]/);
+  assert.match(director, /Promise\.all\(specialistIds\.map/);
+  assert.match(director, /runAgent\(agent, context\)/);
+  assert.match(director, /coordinated dispatch/);
+});
