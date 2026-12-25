@@ -3,7 +3,7 @@ import { createDevOpsTeamRuntime } from "./devops-team-runtime.js";
 import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 import { consumeClaimedTaskBatch } from "./task-queue-consumer.js";
 import { runOrchestratorPlan } from "./orchestrator-runtime.js";
-import { buildRiRiBossPlan } from "./boss-planner.js";
+import { buildRiRiBossPlanWithModel } from "./boss-model-planner.js";
 
 const BOSS_SPECIALIST_AGENT_IDS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 
@@ -51,7 +51,7 @@ export function createRiRiAgentAdapters(env, fetchImpl = fetch) {
     const projectId = task.context?.projectId;
     let plan = task.input?.plan;
     if (!plan) {
-      const generated = buildRiRiBossPlan(task.input?.goal);
+      const generated = await buildRiRiBossPlanWithModel({ goal: task.input?.goal, env, fetchImpl, signal: task.signal });
       if (!generated.ok) {
         return {
           status: "blocked",
