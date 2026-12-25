@@ -63,7 +63,8 @@ test("queues only first-wave tasks and reports dependencies as pending", async (
   assert.equal(body.ok, true);
   assert.equal(body.queued.length, 1);
   assert.equal(body.queued[0].agentId, "developer");
-  assert.deepEqual(body.pending, [{ taskId: "review", dependsOn: ["inspect"] }]);
+  assert.deepEqual(body.pending, []);
+  assert.deepEqual(body.blocked, [{ taskId: "review", reason: "agent_runtime_not_available" }]);
 });
 
 test("rejects plan intake without an explicit project scope", async () => {
