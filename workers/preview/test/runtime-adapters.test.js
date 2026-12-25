@@ -158,5 +158,5 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
   assert.equal(result.processedCount, 1);
   assert.equal(result.processed[0].ok, true);
   assert.equal(providerCalls.length, 1);
-  assert.match(providerCalls[0], /repos\\/Rishiriya927\\/riri-ai-studio-\\/branches\\/riri-6\\.0-development/);
+  assert.ok(providerCalls[0].includes("/repos/Rishiriya927/riri-ai-studio-/branches/riri-6.0-development"));
 });
