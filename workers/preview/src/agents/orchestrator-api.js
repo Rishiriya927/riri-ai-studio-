@@ -2,6 +2,7 @@ import { authorizeOwnerRequest } from "../auth/permissions.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import { enqueueAgentTask } from "./task-queue.js";
 import { enqueueReadyPlanTasks } from "./orchestrator-queue.js";
+import { persistOrchestratorPlan, linkOrchestratorPlanTask } from "./orchestrator-plan-store.js";
 
 const MAX_BODY_BYTES = 36 * 1024;
 
@@ -74,20 +75,53 @@ export async function handleOrchestratorApi(request, env) {
     }
   }
 
+  const checkedPlanKey = await scopedIdempotencyKey(ownerId, body.idempotencyKey);
+  const stored = await persistOrchestratorPlan(env, {
+    ownerId,
+    projectId: body.projectId,
+    idempotencyKey: checkedPlanKey,
+    plan: body.plan
+  });
+  if (!stored.ok) return json({ ok: false, error: stored.error }, stored.status);
+
   const result = await enqueueReadyPlanTasks({
     plan: body.plan,
-    projectId: body.projectId ?? null,
+    projectId: body.projectId,
     inputByTaskId: body.inputByTaskId ?? {},
-    idempotencyKey: await scopedIdempotencyKey(ownerId, body.idempotencyKey),
+    idempotencyKey: checkedPlanKey,
     enqueueTask: task => enqueueAgentTask(
       env,
       ownerId,
-      { ...task, projectId: body.projectId ?? null },
+      { ...task, projectId: body.projectId },
       (actorId, projectId) => authorizeProject(env, actorId, projectId)
     )
   });
+
+  // Queue IDs are linked after idempotent enqueue. If linking fails, the caller
+  // may safely retry the same plan key: queue idempotency returns the same IDs.
+  for (const queued of result.queued ?? []) {
+    const linked = await linkOrchestratorPlanTask(env, {
+      planId: stored.planId,
+      planTaskId: queued.taskId,
+      agentTaskId: queued.taskIdInQueue,
+      workflowRunId: queued.workflowId
+    });
+    if (!linked.ok) {
+      return json({
+        ok: false,
+        error: "orchestrator_plan_task_link_failed",
+        planId: stored.planId,
+        queued: result.queued,
+        pending: result.pending,
+        blocked: result.blocked
+      }, linked.status);
+    }
+  }
+
   return json({
     ok: result.ok,
+    planId: stored.planId,
+    planState: stored.state,
     summary: result.summary,
     queued: result.queued,
     pending: result.pending,
