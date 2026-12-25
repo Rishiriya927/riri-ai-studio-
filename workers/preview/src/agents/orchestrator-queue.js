@@ -23,6 +23,10 @@ export async function enqueueReadyPlanTasks({ plan, enqueueTask, projectId = nul
   const blocked = [];
   const pending = [];
   for (const task of checked.value.tasks) {
+    if (!QUEUE_RUNTIME_AGENT_IDS.has(task.agentId)) {
+      blocked.push({ taskId: task.taskId, reason: "agent_runtime_not_available" });
+      continue;
+    }
     if (task.requiresApproval) {
       blocked.push({ taskId: task.taskId, reason: "owner_approval_required" });
       continue;
