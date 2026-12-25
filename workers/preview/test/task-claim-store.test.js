@@ -131,7 +131,7 @@ test("allows the trusted read-only developer agent in the explicit queue allowli
   });
   assert.equal(result.ok, true);
   assert.equal(result.task.agentId, "developer");
-  assert.match(db.calls[0].sql, /agent_id IN \\(\\?6,\\?7,\\?8\\)/);
+  assert.ok(db.calls[0].sql.includes("agent_id IN (?6,?7,?8)"));
 });
 
 test("rejects an allowlist containing any non-approved agent before database access", async () => {
