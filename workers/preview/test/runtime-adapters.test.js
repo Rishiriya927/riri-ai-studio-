@@ -109,7 +109,7 @@ test("claimed task executor rejects missing trusted project scope", async () => 
   assert.equal(calls, 0);
 });
 
-import { consumeRiRiAgentTaskBatch } from "../src/agents/runtime-adapters.js";
+import { consumeRiRiAgentTaskBatch, runRiRiBossPlan } from "../src/agents/runtime-adapters.js";
 
 test("composes claimed-task consumer, GitHub developer adapter and durable result audit", async () => {
   const providerCalls = [];
@@ -203,4 +203,53 @@ test("composes claimed-task consumer, Cloudflare DevOps adapter and durable resu
   assert.equal(providerCalls.length, 1);
   assert.equal(providerCalls[0].method, "GET");
   assert.ok(providerCalls[0].url.includes("/accounts/" + "a".repeat(32) + "/workers/scripts"));
+});
+
+test("Boss Agent runs independent GitHub and Cloudflare checks in parallel for authenticated RiRi project", async () => {
+  const calls = [];
+  const result = await runRiRiBossPlan({
+    env: {
+      GITHUB_READ_TOKEN: "github-read-token-123",
+      CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
+    },
+    ownerId: "verified-owner-1",
+    projectId: "riri-6",
+    traceId: "boss-parallel-test",
+    plan: {
+      summary: "Parallel read-only infrastructure inspection",
+      tasks: [
+        { taskId: "github-check", agentId: "github-ops", operationId: "read_branch", objective: "Inspect RiRi branch" },
+        { taskId: "cloudflare-check", agentId: "cloudflare-ops", operationId: "read_worker_metadata", objective: "Inspect preview Worker" }
+      ]
+    },
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), method: options?.method ?? "GET" });
+      if (String(url).includes("api.github.com")) return response({ commit: { sha } });
+      return response({ success: true, result: [{ id: "riri6-api-preview" }] });
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, 2);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.method === "GET"));
+  assert.ok(calls.some(call => call.url.includes("/repos/Rishiriya927/riri-ai-studio-/branches/riri-6.0-development")));
+  assert.ok(calls.some(call => call.url.includes("/accounts/" + "a".repeat(32) + "/workers/scripts")));
+});
+
+test("Boss Agent rejects missing owner or non-RiRi project before provider access", async () => {
+  let calls = 0;
+  const args = {
+    env: { GITHUB_READ_TOKEN: "github-read-token-123" },
+    plan: {
+      summary: "Read-only inspection",
+      tasks: [{ taskId: "github-check", agentId: "github-ops", operationId: "read_branch", objective: "Inspect branch" }]
+    },
+    fetchImpl: async () => { calls++; return response({ commit: { sha } }); }
+  };
+  const missingOwner = await runRiRiBossPlan({ ...args, projectId: "riri-6" });
+  const wrongProject = await runRiRiBossPlan({ ...args, ownerId: "verified-owner-1", projectId: "banking-app" });
+  assert.equal(missingOwner.error, "verified_owner_context_required");
+  assert.equal(wrongProject.error, "project_runtime_not_registered");
+  assert.equal(calls, 0);
 });
