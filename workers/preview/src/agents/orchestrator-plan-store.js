@@ -73,3 +73,45 @@ export async function linkOrchestratorPlanTask(env, {
     return { ok: false, status: 503, error: "orchestrator_task_link_unavailable" };
   }
 }
+
+
+export async function readOrchestratorPlanState(env, { planId, ownerId, projectId }) {
+  if (!env?.RIRI6_DB || typeof env.RIRI6_DB.prepare !== "function") {
+    return { ok: false, status: 503, error: "orchestrator_plan_store_unavailable" };
+  }
+  if (typeof planId !== "string" || !planId.trim() ||
+      typeof ownerId !== "string" || !ownerId.trim() ||
+      typeof projectId !== "string" || !projectId.trim()) {
+    return { ok: false, status: 400, error: "invalid_orchestrator_plan_scope" };
+  }
+  try {
+    const plan = await env.RIRI6_DB.prepare(
+      "SELECT id, plan_json, status FROM orchestrator_plans WHERE id=?1 AND owner_id=?2 AND project_id=?3 LIMIT 1"
+    ).bind(planId, ownerId, projectId).first();
+    if (!plan) return { ok: false, status: 404, error: "orchestrator_plan_not_found" };
+    let definition;
+    try { definition = JSON.parse(plan.plan_json); } catch {
+      return { ok: false, status: 503, error: "orchestrator_plan_corrupt" };
+    }
+    const rows = await env.RIRI6_DB.prepare(
+      "SELECT plan_task_id, agent_id, operation_id, depends_on_json, agent_task_id, workflow_run_id, state, result_json FROM orchestrator_plan_tasks WHERE plan_id=?1 ORDER BY created_at, plan_task_id"
+    ).bind(planId).all();
+    if (!Array.isArray(rows?.results)) return { ok: false, status: 503, error: "orchestrator_plan_tasks_unavailable" };
+    const tasks = rows.results.map(row => {
+      let dependsOn = [];
+      let result = null;
+      try { dependsOn = JSON.parse(row.depends_on_json || "[]"); } catch { throw new Error("invalid_dependencies"); }
+      if (row.result_json) {
+        try { result = JSON.parse(row.result_json); } catch { throw new Error("invalid_task_result"); }
+      }
+      return {
+        taskId: row.plan_task_id, agentId: row.agent_id, operationId: row.operation_id,
+        dependsOn, agentTaskId: row.agent_task_id, workflowId: row.workflow_run_id,
+        state: row.state, result
+      };
+    });
+    return { ok: true, status: 200, plan: { ...definition, id: plan.id, state: plan.status }, tasks };
+  } catch {
+    return { ok: false, status: 503, error: "orchestrator_plan_state_unavailable" };
+  }
+}
