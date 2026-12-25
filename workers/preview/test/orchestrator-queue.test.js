@@ -26,9 +26,26 @@ test("queues only root tasks and defers dependent and high-impact tasks", async 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].agentId, "developer");
   assert.equal(calls[0].idempotencyKey, "plan-1:inspect");
-  assert.deepEqual(result.pending, [{ taskId: "review", dependsOn: ["inspect"] }]);
-  assert.equal(result.blocked[0].taskId, "publish");
-  assert.equal(result.blocked[0].reason, "owner_approval_required");
+  assert.deepEqual(result.pending, []);
+  assert.deepEqual(result.blocked, [
+    { taskId: "review", reason: "agent_runtime_not_available" },
+    { taskId: "publish", reason: "agent_runtime_not_available" }
+  ]);
+});
+
+test("does not enqueue specification-only agents that have no trusted queue adapter", async () => {
+  let calls = 0;
+  const result = await enqueueReadyPlanTasks({
+    plan: { summary: "Queue QA analysis", tasks: [
+      { taskId: "qa", agentId: "qa", operationId: "prepare_test_plan", objective: "Prepare QA analysis." }
+    ] },
+    projectId: "riri-6",
+    idempotencyKey: "unsupported-agent",
+    enqueueTask: async () => { calls++; return { ok: true }; }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(calls, 0);
+  assert.deepEqual(result.blocked, [{ taskId: "qa", reason: "agent_runtime_not_available" }]);
 });
 
 test("rejects plans without an explicit project scope", async () => {
@@ -49,7 +66,7 @@ test("stops safely on queue failure and reports already queued tasks", async () 
   const result = await enqueueReadyPlanTasks({
     plan: { summary: "Two roots", tasks: [
       { taskId: "a", agentId: "developer", operationId: "inspect_repository", objective: "A" },
-      { taskId: "b", agentId: "qa", operationId: "prepare_test_plan", objective: "B" }
+      { taskId: "b", agentId: "github-ops", operationId: "read_branch", objective: "B" }
     ] },
     projectId: "project-1",
     idempotencyKey: "plan-2",
