@@ -42,12 +42,14 @@ test("persists task, workflow and audit record using existing columns and state 
   assert.match(mock.calls[0][0].sql, /status='running'/);
   assert.match(mock.calls[0][0].sql, /result_json/);
   assert.match(mock.calls[0][1].sql, /workflow_runs/);
-  assert.match(mock.calls[0][2].sql, /INSERT INTO audit_logs/);
+  assert.match(mock.calls[0][2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
+  assert.equal(mock.calls[0][2].values[5], "project-a");
+  assert.equal(mock.calls[0][2].values[7], "workflow-1");
   assert.match(mock.calls[0][2].values[3], /"projectId":"project-a"/);
 });
 
-test("rejects stale state if either guarded update changes no row", async () => {
-  const mock = mockDb([0, 1, 1]);
+test("rejects stale state and conditional audit does not claim a persisted result", async () => {
+  const mock = mockDb([0, 1, 0]);
   const saved = await persistTaskResult({ RIRI6_DB: mock.db }, args);
   assert.equal(saved.ok, false);
   assert.equal(saved.status, 409);
