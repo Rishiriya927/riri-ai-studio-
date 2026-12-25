@@ -83,7 +83,7 @@ test("rejects invalid actor and lease settings", async () => {
   const db = fakeDb();
   const noActor = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "" });
   assert.equal(noActor.error, "invalid_task_actor");
-  const badLease = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1", leaseDurationMs: 2 });
+  const badLease = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1", projectId: "project-a", leaseDurationMs: 2 });
   assert.equal(badLease.error, "invalid_task_lease");
 });
 
