@@ -321,6 +321,6 @@ test("Boss Agent executes dependent Developer then GitHub tasks in order", async
   assert.ok(result.results.every(item => item.status === "completed"));
   assert.equal(calls.length, 2);
   assert.ok(calls.every(call => call.method === "GET"));
-  assert.match(calls[0].url, /commits/);
+  assert.match(calls[0].url, /branches\/riri-6\.0-development/);
   assert.match(calls[1].url, /branches\/riri-6\.0-development/);
 });
