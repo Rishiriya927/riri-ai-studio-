@@ -1,3 +1,4 @@
+import worker from "../src/index.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleOrchestratorApi } from "../src/agents/orchestrator-api.js";
@@ -269,4 +270,24 @@ test("does not reclaim a fresh unlinked running task before its lease expires", 
   assert.equal(response.status, 200);
   assert.equal(body.queued.length, 0);
   assert.equal(fixture.queueBatchCalls, 0);
+});
+
+
+test("Worker entry point routes orchestrator plan advance requests", async () => {
+  const request = new Request("https://worker.example.test/api/orchestrator/plans/plan-123/advance", {
+    method: "POST",
+    headers: {
+      Origin: "https://app.example.test",
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ projectId: "project-a" })
+  });
+  const response = await worker.fetch(request, {
+    RIRI6_APP_ORIGIN: "https://app.example.test"
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {
+    ok: false,
+    error: "service_unavailable"
+  });
 });
