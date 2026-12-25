@@ -89,7 +89,7 @@ export default {
       });
     }
 
-    const orchestratorAdvanceMatch = url.pathname.match(/^\\/api\\/orchestrator\\/plans\\/([a-zA-Z0-9-]{1,128})\\/advance$/);
+    const orchestratorAdvanceMatch = url.pathname.match(/^\/api\/orchestrator\/plans\/([a-zA-Z0-9-]{1,128})\/advance$/);
     if (orchestratorAdvanceMatch) {
       const response = await handleOrchestratorAdvanceApi(request, env, orchestratorAdvanceMatch[1]);
       const headers = new Headers(response.headers);
