@@ -825,6 +825,20 @@ test("first-owner bootstrap enforces exact origin, JSON content type and trusted
   assert.equal(db.ownerCredentials.length,0);
 });
 
+test("first-owner bootstrap rejects oversized streamed JSON bodies before creating credentials", async () => {
+  const { call, env, db } = setup();
+  const token = "A".repeat(43);
+  Object.assign(env, { ENVIRONMENT:"staging", OWNER_BOOTSTRAP_TOKEN:token, OWNER_BOOTSTRAP_OWNER_ID:"owner-primary" });
+  const headers = {"content-type":"application/json",origin:"https://hq.example.test","cf-connecting-ip":"203.0.113.9"};
+  const oversized = JSON.stringify({credential:"x".repeat(70 * 1024),bootstrapToken:token});
+  const response = await call("/api/auth/bootstrap/first-owner", {method:"POST",headers,body:oversized});
+  assert.equal(response.status,409);
+  assert.equal(db.ownerCredentials.length,0);
+  assert.equal(db.ownerBootstrapState.length,0);
+  assert.equal(db.ownerPermissionGrants.some(row=>row.owner_id==="owner-primary"),false);
+  assert.equal(db.auditLogs.some(row=>row.action==="owner.bootstrap.completed"),false);
+});
+
 test("first-owner bootstrap creates one owner once, never returns a session, and rejects replay", async () => {
   const { call, env, db } = setup();
   const token = "A".repeat(43);
