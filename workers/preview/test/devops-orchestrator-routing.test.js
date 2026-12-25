@@ -51,6 +51,7 @@ test("validates and routes a GitHub plus Cloudflare read-only plan through trust
   assert.equal(result.ok, true);
   assert.equal(result.results.length, 2);
   assert.ok(result.results.every(item => item.status === "completed"));
+  assert.ok(result.results.every(item => item.result.evidence.every(entry => entry.kind === "source")));
   assert.equal(calls.length, 2);
   assert.ok(calls.every(call => call.method === "GET"));
 });
@@ -69,7 +70,7 @@ test("blocks Banking App context before either provider is called", async () => 
   const result = await runOrchestratorPlan({ plan, adapters, context: { projectId: "banking-app" } });
   assert.equal(result.ok, true);
   assert.equal(result.results[0].status, "blocked");
-  assert.equal(result.results[0].blockedReason, "project_scope_mismatch");
+  assert.equal(result.results[0].result.blockedReason, "project_scope_mismatch");
   assert.equal(calls, 0);
 });
 
