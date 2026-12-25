@@ -75,6 +75,42 @@ test("rejects plan intake without an explicit project scope", async () => {
   assert.equal((await response.json()).error, "invalid_project_id");
 });
 
+test("does not queue a plan for a project outside the authenticated owner's scope", async () => {
+  let queueWrites = 0;
+  const env = envWithSession();
+  env.RIRI6_DB.prepare = sql => ({
+    bind() { return { first: async () => sql.includes("owner_sessions")
+      ? { owner_id: "owner-1", mfa_verified: 1 }
+      : sql.includes("project_owners") ? null : null }; }
+  });
+  env.RIRI6_DB.batch = async statements => {
+    queueWrites += statements.length;
+    return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+  };
+  const response = await handleOrchestratorApi(request({
+    cookie: "__Host-riri6_session=" + "A".repeat(43),
+    body: { plan, projectId: "banking-app", idempotencyKey: "cross-project-plan" }
+  }), env);
+  assert.equal(response.status, 404);
+  assert.equal((await response.json()).error, "project_not_found");
+  assert.equal(queueWrites, 0);
+});
+
+test("fails closed when owner project authorization storage is unavailable", async () => {
+  const env = envWithSession();
+  env.RIRI6_DB.prepare = sql => ({
+    bind() { return { first: async () => {
+      if (sql.includes("owner_sessions")) return { owner_id: "owner-1", mfa_verified: 1 };
+      throw new Error("database unavailable");
+    } }; }
+  });
+  const response = await handleOrchestratorApi(request({
+    cookie: "__Host-riri6_session=" + "A".repeat(43)
+  }), env);
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).error, "project_access_unavailable");
+});
+
 test("rejects unknown request fields", async () => {
   const response = await handleOrchestratorApi(request({
     cookie: "__Host-riri6_session=" + "A".repeat(43),
