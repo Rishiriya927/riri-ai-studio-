@@ -102,3 +102,28 @@ test("rejects a claim returned for a different project", async () => {
   const result = await claimNextQueuedTask({ RIRI6_DB: db }, { actorId: "owner-1", projectId: "project-a" });
   assert.equal(result.error, "invalid_task_claim_result");
 });
+
+test("restricts claims to the explicit read-only agent allowlist", async () => {
+  const db = fakeDb({ claimed: { ...claimed, agent_id: "github-ops" },
+    workflow: { id: "22222222-2222-4222-8222-222222222222", input_json: JSON.stringify({
+      __ririTaskPolicy: { operationId: "read_branch", actionType: "read_repository", requiresApproval: false }, input: {}
+    }) }
+  });
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, {
+    actorId: "owner-1", projectId: "project-a",
+    allowedAgentIds: ["github-ops", "cloudflare-ops"]
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.task.agentId, "github-ops");
+  assert.match(db.calls[0].sql, /agent_id IN \(\?6,\?7\)/);
+  assert.deepEqual(db.calls[0].args.slice(5), ["github-ops", "cloudflare-ops"]);
+});
+
+test("rejects an allowlist containing any non-approved agent before database access", async () => {
+  const db = fakeDb();
+  const result = await claimNextQueuedTask({ RIRI6_DB: db }, {
+    actorId: "owner-1", projectId: "project-a", allowedAgentIds: ["developer"]
+  });
+  assert.equal(result.error, "invalid_agent_allowlist");
+  assert.equal(db.calls.length, 0);
+});
