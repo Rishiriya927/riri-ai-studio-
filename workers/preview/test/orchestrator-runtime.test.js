@@ -34,20 +34,18 @@ test("runs a validated plan through trusted agent adapters in dependency order",
   assert.deepEqual(calls, ["qa", "security"]);
 });
 
-test("does not invoke tasks that require owner approval", async () => {
+test("does not invoke high-impact agents that require owner approval", async () => {
   let called = false;
   const result = await runOrchestratorPlan({
     plan: {
       summary: "Approval-gated operation",
       tasks: [{
         taskId: "publish",
-        agentId: "qa",
-        objective: "Publish externally",
-        actionType: "external_publish",
-        requiresApproval: true
+        agentId: "backend",
+        objective: "Publish externally"
       }]
     },
-    adapters: { qa: async () => { called = true; return completed("Should not run"); } }
+    adapters: { backend: async () => { called = true; return completed("Should not run"); } }
   });
 
   assert.equal(called, false);
