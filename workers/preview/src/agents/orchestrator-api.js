@@ -61,10 +61,10 @@ export async function handleOrchestratorApi(request, env) {
   if (typeof body.idempotencyKey !== "string" || !body.idempotencyKey.trim() || body.idempotencyKey.length > 128) {
     return json({ ok: false, error: "invalid_idempotency_key" }, 400);
   }
-  if (body.projectId !== undefined && body.projectId !== null) {
-    if (typeof body.projectId !== "string" || body.projectId.length > 128) {
-      return json({ ok: false, error: "invalid_project_id" }, 400);
-    }
+  if (typeof body.projectId !== "string" || !body.projectId.trim() || body.projectId.length > 128) {
+    return json({ ok: false, error: "invalid_project_id" }, 400);
+  }
+  {
     try {
       if (!(await authorizeProject(env, ownerId, body.projectId))) {
         return json({ ok: false, error: "project_not_found" }, 404);
