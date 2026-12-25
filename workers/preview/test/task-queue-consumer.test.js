@@ -34,6 +34,7 @@ function envWithStore() {
 test("consumes a bounded batch of atomically claimed tasks and persists each result", async () => {
   const claims = [task("1"), task("2"), null];
   let calls = 0;
+  const receivedProjects = [];
   const result = await consumeClaimedTaskBatch({
     env: envWithStore(), actorId: "owner-1", batchSize: 5,
     claimNextTask: async () => {
@@ -41,16 +42,20 @@ test("consumes a bounded batch of atomically claimed tasks and persists each res
       const next = claims.shift();
       return next ? { ok: true, task: next } : null;
     },
-    executeAgent: async taskInfo => ({
+    executeAgent: async taskInfo => {
+      receivedProjects.push(taskInfo.projectId);
+      return {
       status: "completed",
       summary: "Completed " + taskInfo.taskId,
       evidence: [{ kind: "test", reference: "test-" + taskInfo.taskId }]
-    }),
+    };
+    },
     now: () => new Date("2026-12-23T00:00:00.000Z")
   });
   assert.equal(result.ok, true);
   assert.equal(result.processedCount, 2);
   assert.equal(calls, 3);
+  assert.deepEqual(receivedProjects, ["project-a", "project-a"]);
 });
 
 test("stops after a claim adapter failure and preserves prior outcomes", async () => {
