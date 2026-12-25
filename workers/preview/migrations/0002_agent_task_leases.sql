@@ -1,7 +1,13 @@
--- RiRi 6.0 additive agent-task lease fields.
--- REVIEW ONLY: do not apply to staging/production until explicitly approved.
-ALTER TABLE agent_tasks ADD COLUMN claim_token TEXT;
-ALTER TABLE agent_tasks ADD COLUMN lease_expires_at TEXT;
-ALTER TABLE agent_tasks ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0);
-CREATE INDEX IF NOT EXISTS idx_agent_tasks_lease_recovery
-  ON agent_tasks(status, lease_expires_at, attempt_count);
+-- SUPERSEDED / NO-OP — do not add lease DDL here.
+--
+-- The canonical lease schema is introduced only by 0004_task_leases.sql.
+-- This numbered file is retained as a no-op so migration ordering remains
+-- stable for environments that discover migrations by filename.
+--
+-- Read-only staging verification on 2026-12-25 found that agent_tasks does
+-- not yet contain claim_token, lease_expires_at, or attempt_count, and that
+-- idx_agent_tasks_lease_recovery is absent. No migration-history table was
+-- present in the inspected schema. The canonical additive DDL therefore
+-- remains in 0004_task_leases.sql.
+--
+-- Do not apply any migration without separate owner approval.
