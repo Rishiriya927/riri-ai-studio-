@@ -27,7 +27,8 @@ function envWithSession({ mfaVerified = 1 } = {}) {
             first: async () => sql.includes("owner_sessions")
               ? { owner_id: "owner-1", mfa_verified: mfaVerified }
               : sql.includes("project_owners") ? { allowed: 1 }
-              : sql.includes("agent_registry") ? { id: "developer", enabled: 1 } : null
+              : sql.includes("agent_registry") ? { id: "developer", enabled: 1 } : null,
+            run: async () => ({ success: true, meta: { changes: 1 } })
           };
         }
       };
@@ -61,6 +62,8 @@ test("queues only first-wave tasks and reports dependencies as pending", async (
   const body = await response.json();
   assert.equal(response.status, 202);
   assert.equal(body.ok, true);
+  assert.equal(typeof body.planId, "string");
+  assert.equal(body.planState, "queued");
   assert.equal(body.queued.length, 1);
   assert.equal(body.queued[0].agentId, "developer");
   assert.deepEqual(body.pending, []);
