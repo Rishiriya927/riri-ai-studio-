@@ -1,5 +1,5 @@
 import { createTaskLease, TASK_LEASE_POLICY } from "./task-lease.js";
-import { trustedOperationPolicyForAgent, trustedReadOnlyOperationPoliciesForAgent } from "./operation-policy.js";
+import { trustedOperationPolicyForAgent, trustedQueueOperationPoliciesForAgent } from "./operation-policy.js";
 
 const TASK_ID = /^[0-9a-f-]{36}$/i;
 
@@ -14,7 +14,7 @@ export async function claimNextQueuedTask(env, {
   if (typeof actorId !== "string" || !actorId.trim() || actorId.length > 128) return { ok: false, status: 400, error: "invalid_task_actor" };
   if (typeof projectId !== "string" || !projectId.trim() || projectId.length > 128) return { ok: false, status: 400, error: "invalid_task_project" };
 
-  if (allowedAgentIds !== undefined && (!Array.isArray(allowedAgentIds) || allowedAgentIds.length < 1 || allowedAgentIds.length > 4 || allowedAgentIds.some(id => !["developer", "github-ops", "cloudflare-ops"].includes(id)))) return { ok: false, status: 400, error: "invalid_agent_allowlist" };
+  if (allowedAgentIds !== undefined && (!Array.isArray(allowedAgentIds) || allowedAgentIds.length < 1 || allowedAgentIds.length > 4 || allowedAgentIds.some(id => !["orchestrator", "developer", "github-ops", "cloudflare-ops"].includes(id)))) return { ok: false, status: 400, error: "invalid_agent_allowlist" };
 
   let lease;
   try { lease = createTaskLease(nowMs, leaseDurationMs); }
@@ -23,9 +23,9 @@ export async function claimNextQueuedTask(env, {
   try {
     const actorFilter = " AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.target_type='agent_task' AND a.target_id=agent_tasks.id AND a.actor_id=?6 AND a.action='agent_task_queued')";
     const agentFilter = allowedAgentIds ? " AND agent_id IN (" + allowedAgentIds.map((_, index) => "?"+(index+7)).join(",") + ")" : "";
-    const policyAgentIds = allowedAgentIds ?? ["developer", "github-ops", "cloudflare-ops"];
+    const policyAgentIds = allowedAgentIds ?? ["orchestrator", "developer", "github-ops", "cloudflare-ops"];
     const policyClauses = policyAgentIds.flatMap(agentId =>
-      trustedReadOnlyOperationPoliciesForAgent(agentId).map(policy =>
+      trustedQueueOperationPoliciesForAgent(agentId).map(policy =>
         "(agent_tasks.agent_id='" + policy.agentId + "' AND json_extract(w.input_json, '$.__ririTaskPolicy.operationId')='" + policy.operationId + "' AND json_extract(w.input_json, '$.__ririTaskPolicy.actionType')='" + policy.actionType + "')"
       )
     );
