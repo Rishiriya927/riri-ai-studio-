@@ -160,3 +160,47 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
   assert.equal(providerCalls.length, 1);
   assert.ok(providerCalls[0].includes("/repos/Rishiriya927/riri-ai-studio-/branches/riri-6.0-development"));
 });
+
+test("composes claimed-task consumer, Cloudflare DevOps adapter and durable result audit", async () => {
+  const providerCalls = [];
+  const env = {
+    CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
+    CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
+    RIRI6_DB: {
+      prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
+      async batch(statements) {
+        assert.equal(statements.length, 3);
+        assert.match(statements[0].sql, /UPDATE workflow_runs/);
+        assert.match(statements[1].sql, /UPDATE agent_tasks.*project_id/s);
+        assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
+        assert.equal(statements[2].args[1], "verified-owner-1");
+        assert.equal(statements[2].args[5], "riri-6");
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+    }
+  };
+  const claims = [{
+    ok: true,
+    task: {
+      taskId: "task-cf-123", workflowId: "workflow-cf-123", projectId: "riri-6",
+      agentId: "cloudflare-ops", operationId: "read_worker_metadata",
+      actionType: "read_repository", requiresApproval: false,
+      objective: "Inspect preview Worker metadata", status: "running", input: {}
+    }
+  }, null];
+  const result = await consumeRiRiAgentTaskBatch({
+    env, actorId: "verified-owner-1", projectId: "riri-6", batchSize: 2,
+    claimNextTask: async () => claims.shift(),
+    now: () => new Date("2026-12-25T00:00:00.000Z"),
+    fetchImpl: async (url, options) => {
+      providerCalls.push({ url: String(url), method: options?.method ?? "GET" });
+      return response({ success: true, result: [{ id: "riri6-api-preview" }] });
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.processedCount, 1);
+  assert.equal(result.processed[0].ok, true);
+  assert.equal(providerCalls.length, 1);
+  assert.equal(providerCalls[0].method, "GET");
+  assert.ok(providerCalls[0].url.includes("/accounts/" + "a".repeat(32) + "/workers/scripts"));
+});
