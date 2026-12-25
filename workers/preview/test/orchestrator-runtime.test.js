@@ -1,3 +1,4 @@
+// Regression: approval is derived from trusted agent policy, never plan metadata.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runOrchestratorPlan } from "../src/agents/orchestrator-runtime.js";
