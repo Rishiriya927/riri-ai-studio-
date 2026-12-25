@@ -87,6 +87,7 @@ import { runOrchestratorPlan } from "./orchestrator-runtime.js";
 export function consumeRiRiAgentTaskBatch({
   env,
   actorId,
+  projectId,
   batchSize = 5,
   now = () => new Date(),
   claimNextTask,
@@ -96,6 +97,7 @@ export function consumeRiRiAgentTaskBatch({
   return consumeClaimedTaskBatch({
     env,
     actorId,
+    projectId,
     batchSize,
     now,
     claimNextTask,
