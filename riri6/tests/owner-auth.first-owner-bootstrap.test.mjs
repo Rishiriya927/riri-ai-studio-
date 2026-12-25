@@ -1,0 +1,20 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import ts from "typescript";
+import { readFileSync } from "node:fs";
+const src = new URL("../packages/owner-auth/src/", import.meta.url);
+const readTs = name => readFileSync(new URL(name, src), "utf8");
+const transpile = source => ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const totpUrl="data:text/javascript;base64,"+Buffer.from(transpile(readTs("totp.ts"))).toString("base64");
+const credentialSource=transpile(readTs("d1-owner-auth-repositories.ts").replace('from "./totp"','from "'+totpUrl+'"'));
+const credentialUrl="data:text/javascript;base64,"+Buffer.from(credentialSource).toString("base64");
+const permissionsUrl="data:text/javascript;base64,"+Buffer.from(transpile(readTs("permissions.ts"))).toString("base64");
+const source=readTs("first-owner-bootstrap.ts").replace('from "./d1-owner-auth-repositories"','from "'+credentialUrl+'"').replace('from "./permissions"','from "'+permissionsUrl+'"');
+const {bootstrapFirstOwner}=await import("data:text/javascript;base64,"+Buffer.from(transpile(source)).toString("base64"));
+const TOKEN="A".repeat(43);
+function fakeDb({changes=1,success=true}={}){const calls=[];return{calls,async batch(statements){calls.push(...statements.map(x=>x.call));return statements.map(()=>({success,meta:{changes}}));},prepare(sql){const call={sql,values:[]};const stmt={call,bind(...values){call.values=values;return stmt;}};return stmt;}};}
+test("rejects mismatched token and invalid owner id without writes",async()=>{const db=fakeDb();assert.equal(await bootstrapFirstOwner(db,{ownerId:"owner-1",credential:"a-strong-owner-password",bootstrapToken:"wrong",expectedBootstrapToken:TOKEN,now:100}),false);assert.equal(await bootstrapFirstOwner(db,{ownerId:"../bad",credential:"a-strong-owner-password",bootstrapToken:TOKEN,expectedBootstrapToken:TOKEN,now:100}),false);assert.equal(db.calls.length,0);});
+test("atomically batches singleton claim, salted credential hash, 13 owner grants and audit",async()=>{const db=fakeDb();assert.equal(await bootstrapFirstOwner(db,{ownerId:"owner-primary",credential:"a-strong-owner-password-123",bootstrapToken:TOKEN,expectedBootstrapToken:TOKEN,now:100}),true);assert.equal(db.calls.length,16);assert.match(db.calls[0].sql,/NOT EXISTS \(SELECT 1 FROM owner_bootstrap_state\)/);assert.match(db.calls[0].sql,/NOT EXISTS \(SELECT 1 FROM owner_credentials\)/);assert.match(db.calls[1].values[1],/^pbkdf2-sha256\$310000\$/);const grants=db.calls.filter(x=>x.sql.includes("INSERT INTO owner_permission_grants"));assert.equal(grants.length,13);assert.equal(grants.some(x=>x.values[1]==="tasks:execute:assigned"),false);const audit=db.calls.at(-1);assert.match(audit.sql,/owner\.bootstrap\.completed/);assert.equal(audit.values[3].includes("a-strong-owner-password-123"),false);assert.equal(audit.values[3].includes(TOKEN),false);});
+test("replay returns false when singleton claim or credential insert changes no row",async()=>{const db=fakeDb({changes:0});assert.equal(await bootstrapFirstOwner(db,{ownerId:"owner-primary",credential:"a-strong-owner-password-123",bootstrapToken:TOKEN,expectedBootstrapToken:TOKEN,now:100}),false);});
+test("D1 batch failure fails closed",async()=>{const db=fakeDb({success:false});await assert.rejects(()=>bootstrapFirstOwner(db,{ownerId:"owner-primary",credential:"a-strong-owner-password-123",bootstrapToken:TOKEN,expectedBootstrapToken:TOKEN,now:100}),/First-owner bootstrap transaction failed/);});
+test("rejects short credentials and noncanonical tokens",async()=>{const db=fakeDb();assert.equal(await bootstrapFirstOwner(db,{ownerId:"owner-primary",credential:"short",bootstrapToken:TOKEN,expectedBootstrapToken:TOKEN,now:100}),false);assert.equal(await bootstrapFirstOwner(db,{ownerId:"owner-primary",credential:"a-strong-owner-password",bootstrapToken:"x".repeat(42),expectedBootstrapToken:"x".repeat(42),now:100}),false);assert.equal(db.calls.length,0);});

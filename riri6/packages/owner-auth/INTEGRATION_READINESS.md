@@ -2,77 +2,34 @@
 
 ## Current implementation status
 
-The API Worker no longer accepts the legacy `OWNER_API_TOKEN` bearer-token
-authentication bypass. Protected API requests use a server-validated owner
-session cookie, exact configured browser-origin and CSRF checks, an MFA-verified
-session, persisted D1 permission grants, and deny-by-default route/method
-authorization.
+The API Worker integrates server-side owner credential verification, RFC 6238 TOTP enrollment and login verification, encrypted TOTP secret storage, MFA-verified session issuance, session validation/revocation, exact-origin and CSRF checks, and deny-by-default permission enforcement.
 
-The Worker includes owner credential challenge and completion routes, RFC 6238
-TOTP enrollment and verification dependencies, encrypted TOTP secret handling,
-session issuance and revocation, and audit events attributed to the verified
-owner ID. These are code-level integrations; runtime readiness still depends
-on the isolated environment bindings, database schema, owner credentials, and
-staging end-to-end verification.
+## First-owner bootstrap implementation
 
-## Approval execution boundary
+A staging-only first-owner bootstrap route is implemented at `POST /api/auth/bootstrap/first-owner`.
 
-The approval-policy package provides an atomic D1 single-use approval
-consumption primitive and an `executeApprovedAction` wrapper. It binds the
-approval ID, action kind, target, canonical request fingerprint, expiry,
-consumption state, budget, currency, and verified executor identity. The
-authorization audit is part of the same D1 batch as the conditional consume;
-the protected executor is not called unless both statements succeed. Execution
-success or failure is recorded under the verified owner ID.
+- It is disabled unless `ENVIRONMENT=staging` and owner-controlled `OWNER_BOOTSTRAP_TOKEN` and `OWNER_BOOTSTRAP_OWNER_ID` bindings are present.
+- It requires exact configured Origin/Referer validation, JSON content type, Cloudflare source identity, and the persistent login rate limiter.
+- Owner ID is read only from server configuration, never from the request body.
+- The bootstrap token must be canonical base64url for 32 random bytes and is compared in constant time.
+- The initial credential is stored only as a salted PBKDF2-SHA256 hash (310,000 iterations).
+- A singleton claim, credential, 13 owner permissions, and audit event are written in one D1 batch and bound by a random attempt ID.
+- The audit event contains neither bootstrap token nor plaintext credential.
+- Successful bootstrap does not enroll TOTP, issue a session, or call an external provider. TOTP enrollment and MFA login remain separate mandatory steps.
+- Remove the bootstrap secret immediately after successful use.
 
-The API Worker now has a concrete protected ElevenLabs speech path:
+Migration `0014_owner_bootstrap_state.sql` adds the singleton claim table. It is code only and has not been applied to any database.
 
-- `POST /api/audio-generation/approvals` loads the saved project voice,
-  constructs the exact speech request server-side, calculates a configured
-  conservative estimate, and atomically persists the pending approval and
-  request audit.
-- The existing MFA-protected approval decision route records the decision.
-- `POST /api/audio-generation/execute` accepts only the approval ID, loads
-  the authoritative D1 record, requires the same verified owner who approved
-  it, rechecks the voice, expiry, budget, currency, cost estimate, and canonical
-  fingerprint, then consumes the approval immediately before calling ElevenLabs.
-- Generated MP3 output is written to private R2 storage and registered as a
-  private media asset. Authorization and execution outcomes are audited.
-- There is no provider fallback. The legacy
-  `POST /api/audio-generation/approvals/consume` endpoint remains disabled;
-  client-supplied approval metadata is never trusted.
+## Remaining staging acceptance gates
 
-The provider path requires the server-side `ELEVENLABS_API_KEY` secret and
-owner-configured `ELEVENLABS_COST_PER_1000_CHARS_MINOR` plus
-`ELEVENLABS_BILLING_CURRENCY` settings. The configured rate is an estimate,
-not a provider-issued quote; it must be set conservatively for the actual
-ElevenLabs account and billing currency. No live provider request is made by CI.
+1. Review and approve the bootstrap mechanism and exact owner identity.
+2. Separately approve migrations 0001–0014 on the dedicated RiRi 6.0 staging D1 only.
+3. Set `OWNER_BOOTSTRAP_OWNER_ID` and provision a 32-byte random base64url `OWNER_BOOTSTRAP_TOKEN` directly in isolated staging. Never paste secret values into chat.
+4. Provision `OWNER_TOTP_ENCRYPTION_KEY` directly as a server-only secret.
+5. After separate deployment approval, call the bootstrap route once over TLS, verify the audit record, then remove the bootstrap token secret.
+6. Enroll authenticator-app TOTP and verify login/session, permission allow/deny, CSRF/origin rejection, logout/revocation, and audit attribution.
+7. Verify protected approval execution in isolated staging. Provider use/spending requires separate approval.
 
-## Remaining verification before Step 6 can be marked complete
+## Safety boundary
 
-1. Pass the latest branch CI checks, including typecheck, validation, all unit
-   and Worker integration tests, and the staging Worker build dry-run.
-2. Complete the positive and negative runtime checks for login credentials,
-   TOTP enrollment and verification, encrypted secret storage, challenge
-   expiry, attempt limits, replay prevention, session issuance, cookie
-   attributes, expiry, revocation, Origin/Referer, CSRF, and revoked sessions.
-3. Verify deny-by-default permissions on every protected route and method,
-   including privilege-escalation attempts.
-4. Verify the new approved ElevenLabs execution path in an isolated staging
-   environment using the actual configured secret and cost settings. Confirm
-   one-time execution, replay denial, mismatch/expiry/budget rejection,
-   verified-owner binding, private media persistence, and audit outcomes.
-5. Migration `0013_approval_execution_gate.sql` must be applied only to the
-   dedicated RiRi 6.0 staging database after separate explicit owner approval.
-   It has not been applied by this development work.
-6. Do not declare runtime Step 6 complete until staging verification succeeds.
-   Keep provider calls unavailable where required configuration or schema is
-   missing.
-
-## Operational boundaries
-
-- Migrations may be added as code and tested, but must not be applied to any
-  database without separate explicit approval.
-- No deployment, production writes, secrets or permission changes, spending,
-  destructive actions, or merge are authorized by this development work.
-- RiRi 5.0 resources remain isolated from RiRi 6.0 development.
+No migration application, secret or permission changes, staging deployment, production writes, merge, destructive action, or provider spending is authorized by this code change. RiRi 5.0 remains untouched.
