@@ -5,7 +5,7 @@ workers_dev = true
 preview_urls = false
 
 [vars]
-RIRI6_APP_ORIGIN = "https://rishiriya927.github.io"
+RIRI6_APP_ORIGIN = "https://riri6-staging.pages.dev"
 
 [[d1_databases]]
 binding = "RIRI6_DB"
