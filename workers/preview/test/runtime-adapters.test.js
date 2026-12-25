@@ -18,6 +18,7 @@ test("registers the GitHub Developer Agent under the trusted developer ID", asyn
   });
   const result = await executeAgentAdapter({
     adapters,
+    context: { projectId: "riri-6" },
     task: {
       projectId: "riri-6",
       agentId: "developer",
@@ -42,6 +43,7 @@ test("fails closed when the authenticated project context is outside RiRi 6", as
   });
   const result = await executeAgentAdapter({
     adapters,
+    context: { projectId: "banking-app" },
     task: {
       projectId: "banking-app",
       agentId: "developer",
