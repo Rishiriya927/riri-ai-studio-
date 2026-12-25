@@ -143,9 +143,9 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
       objective: "Inspect the current RiRi branch",
       status: "running",
       claimToken: "claim-token-fixture",
-      leaseExpiresAt: "2026-12-25T00:02:00.000Z",
+      leaseExpiresAt: "2027-01-01T00:02:00.000Z",
       claimToken: "claim-token-runtime",
-      leaseExpiresAt: "2026-12-25T00:02:00.000Z",
+      leaseExpiresAt: "2027-01-01T00:02:00.000Z",
       input: { objective: "Inspect the current RiRi branch", files: [] }
     }
   }, null];
@@ -189,7 +189,7 @@ test("composes claimed-task consumer, Cloudflare DevOps adapter and durable resu
       taskId: "task-cf-123", workflowId: "workflow-cf-123", projectId: "riri-6",
       agentId: "cloudflare-ops", operationId: "read_worker_metadata",
       actionType: "read_repository", requiresApproval: false,
-      objective: "Inspect preview Worker metadata", status: "running", claimToken: "claim-token-runtime", leaseExpiresAt: "2026-12-25T00:02:00.000Z", input: {}
+      objective: "Inspect preview Worker metadata", status: "running", claimToken: "claim-token-runtime", leaseExpiresAt: "2027-01-01T00:02:00.000Z", input: {}
     }
   }, null];
   const result = await consumeRiRiAgentTaskBatch({
@@ -266,7 +266,7 @@ test("queue consumer admits the read-only Developer Agent and persists its resul
         actionType: "read_repository", requiresApproval: false,
         objective: "Inspect the approved development branch", status: "running",
       claimToken: "claim-token-fixture",
-      leaseExpiresAt: "2026-12-25T00:02:00.000Z",
+      leaseExpiresAt: "2027-01-01T00:02:00.000Z",
         input: { objective: "Inspect current branch", files: [] }
       } };
     },
