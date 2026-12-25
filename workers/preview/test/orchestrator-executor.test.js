@@ -46,7 +46,8 @@ test("blocks high-impact agents even when the untrusted plan claims approval is 
     executeTask: async () => { called = true; return done("published"); }
   });
   assert.equal(called, false);
-  assert.equal(result.results[0].reason, "owner_approval_required");
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "task_operation_policy_mismatch");
 });
 
 test("rejects invalid plans and unconfigured executors", async () => {
