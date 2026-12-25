@@ -66,7 +66,7 @@ test("fails closed for unknown agent IDs", async () => {
     task: { ...task, agentId: "unregistered-agent", operationId: "nope" },
     actorId: "owner-1", executeAgent: async () => { invoked = true; }
   });
-  assert.equal(result.error, "owner_approval_required");
+  assert.equal(result.error, "task_operation_policy_mismatch");
   assert.equal(invoked, false);
 });
 

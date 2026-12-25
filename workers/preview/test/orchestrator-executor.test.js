@@ -56,7 +56,7 @@ test("rejects invalid plans and unconfigured executors", async () => {
 });
 
 test("rejects adapter completion without evidence and catches executor failures", async () => {
-  const plan = { tasks: [{ taskId: "x", agentId: "qa", objective: "Review" }] };
+  const plan = { tasks: [{ taskId: "x", agentId: "qa", operationId: "prepare_test_plan", objective: "Review" }] };
   const invalid = await executeOrchestratorPlan({
     plan, executeTask: async () => ({ status: "completed", summary: "Done", evidence: [] })
   });
