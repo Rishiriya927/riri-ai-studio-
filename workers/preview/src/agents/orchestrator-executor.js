@@ -28,6 +28,7 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
   const states = new Map(plan.tasks.map(task => [task.taskId, { status: "pending" }]));
   let remaining = plan.tasks.length;
   while (remaining > 0) {
+    const ready = [];
     let progressed = false;
     for (const task of plan.tasks) {
       if (states.get(task.taskId).status !== "pending") continue;
@@ -46,21 +47,30 @@ export async function executeOrchestratorPlan({ plan, executeTask }) {
         progressed = true;
         continue;
       }
-      try {
-        const raw = await executeTask(Object.freeze({
-          taskId: task.taskId,
-          agentId: task.agentId,
-          operationId: policy.operationId,
-          objective: task.objective,
-          actionType: policy.actionType
-        }));
-        const checked = validateAgentResult(raw);
-        if (!checked.ok) states.set(task.taskId, { status: "failed", error: "invalid_agent_result" });
-        else states.set(task.taskId, { status: checked.value.status, result: checked.value });
-      } catch {
-        states.set(task.taskId, { status: "failed", error: "task_executor_failed" });
+      ready.push({ task, policy });
+    }
+    if (ready.length > 0) {
+      const outcomes = await Promise.all(ready.map(async ({ task, policy }) => {
+        try {
+          const raw = await executeTask(Object.freeze({
+            taskId: task.taskId,
+            agentId: task.agentId,
+            operationId: policy.operationId,
+            objective: task.objective,
+            actionType: policy.actionType
+          }));
+          const checked = validateAgentResult(raw);
+          return checked.ok
+            ? { taskId: task.taskId, state: { status: checked.value.status, result: checked.value } }
+            : { taskId: task.taskId, state: { status: "failed", error: "invalid_agent_result" } };
+        } catch {
+          return { taskId: task.taskId, state: { status: "failed", error: "task_executor_failed" } };
+        }
+      }));
+      for (const outcome of outcomes) {
+        states.set(outcome.taskId, outcome.state);
+        remaining--;
       }
-      remaining--;
       progressed = true;
     }
     if (!progressed) return { ok: false, error: "plan_dependency_cycle_or_unresolved_dependency" };
