@@ -1,0 +1,52 @@
+name: RiRi 6.0 Preview Worker Validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: riri6-preview-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-preview-worker:
+    if: github.ref == 'refs/heads/riri-6.0-development'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/preview
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: riri-6.0-development
+
+      - name: Verify branch and staging-only configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF}" = "refs/heads/riri-6.0-development"
+          test "${GITHUB_REPOSITORY}" = "Rishiriya927/riri-ai-studio-"
+          grep -Fq 'name = "riri6-api-preview"' wrangler.toml
+          grep -Fq 'database_name = "riri6-staging-business-db"' wrangler.toml
+          grep -Fq 'database_id = "a562212b-0b2e-4dea-94df-1f6f6133007d"' wrangler.toml
+          if grep -Eiq 'database_name[[:space:]]*=[[:space:]]*"[^"]*production|database_id[[:space:]]*=[[:space:]]*"[^"]*production' wrangler.toml; then
+            echo "Production database configuration is forbidden in this validation workflow."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run preview Worker tests
+        run: npm test
+
+      - name: Build and validate Worker bundle without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --outdir .wrangler/deploy --config wrangler.toml
+
+      - name: Report deployment boundary
+        run: echo "Validation only. No Worker version was deployed and no traffic was changed."
