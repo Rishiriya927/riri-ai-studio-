@@ -58,8 +58,9 @@ test("consumes a bounded batch of atomically claimed tasks and persists each res
   assert.deepEqual(receivedProjects, ["project-a", "project-a"]);
 });
 
-test("stops after a claim adapter failure and preserves prior outcomes", async () => {
+test("stops claiming on a claim adapter failure before starting any execution", async () => {
   let calls = 0;
+  let executions = 0;
   const result = await consumeClaimedTaskBatch({
     env: envWithStore(), actorId: "owner-1", projectId: "project-a",
     claimNextTask: async () => {
@@ -67,13 +68,17 @@ test("stops after a claim adapter failure and preserves prior outcomes", async (
       if (calls === 1) return { ok: true, task: task("1") };
       throw new Error("database details");
     },
-    executeAgent: async taskInfo => ({
-      status: "completed", summary: "Done.",
-      evidence: [{ kind: "test", reference: "test-1" }]
-    })
+    executeAgent: async taskInfo => {
+      executions++;
+      return {
+        status: "completed", summary: "Done.",
+        evidence: [{ kind: "test", reference: "test-1" }]
+      };
+    }
   });
   assert.equal(result.error, "task_claim_failed");
-  assert.equal(result.processed.length, 1);
+  assert.equal(result.processed.length, 0);
+  assert.equal(executions, 0);
   assert.equal(JSON.stringify(result).includes("database details"), false);
 });
 
@@ -118,4 +123,30 @@ test("requires project scope and rejects claims belonging to another project", a
     executeAgent: async () => { throw new Error("must_not_execute"); }
   });
   assert.equal(cross.error, "invalid_task_claim");
+});
+
+test("executes a bounded set of atomically claimed tasks concurrently", async () => {
+  const claims = [task("parallel-1"), task("parallel-2"), task("parallel-3"), null];
+  let active = 0;
+  let maxActive = 0;
+  const result = await consumeClaimedTaskBatch({
+    env: envWithStore(), actorId: "owner-1", projectId: "project-a", batchSize: 3,
+    claimNextTask: async () => {
+      const next = claims.shift();
+      return next ? { ok: true, task: next } : null;
+    },
+    executeAgent: async taskInfo => {
+      active++;
+      maxActive = Math.max(maxActive, active);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      active--;
+      return {
+        status: "completed", summary: "Done " + taskInfo.taskId,
+        evidence: [{ kind: "test", reference: "test-" + taskInfo.taskId }]
+      };
+    }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.processedCount, 3);
+  assert.equal(maxActive, 3);
 });
