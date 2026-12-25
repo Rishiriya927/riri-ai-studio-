@@ -120,7 +120,7 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
         return { bind(...args) { return { sql, args }; } };
       },
       async batch(statements) {
-        assert.equal(statements.length, 3);
+        assert.equal(statements.length, 4);
         assert.match(statements[0].sql, /UPDATE workflow_runs/);
         assert.match(statements[1].sql, /UPDATE agent_tasks.*project_id/s);
         assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
@@ -169,7 +169,7 @@ test("composes claimed-task consumer, Cloudflare DevOps adapter and durable resu
     RIRI6_DB: {
       prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
       async batch(statements) {
-        assert.equal(statements.length, 3);
+        assert.equal(statements.length, 4);
         assert.match(statements[0].sql, /UPDATE workflow_runs/);
         assert.match(statements[1].sql, /UPDATE agent_tasks.*project_id/s);
         assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
@@ -245,7 +245,7 @@ test("queue consumer admits the read-only Developer Agent and persists its resul
     RIRI6_DB: {
       prepare(sql) { return { bind(...args) { return { sql, args }; } }; },
       async batch(statements) {
-        assert.equal(statements.length, 3);
+        assert.equal(statements.length, 4);
         assert.match(statements[2].sql, /INSERT INTO audit_logs.*SELECT.*WHERE EXISTS/s);
         return statements.map(() => ({ success: true, meta: { changes: 1 } }));
       }
