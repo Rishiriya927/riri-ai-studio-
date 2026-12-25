@@ -110,3 +110,50 @@ test("accepts an identical task link on safe retry", async () => {
   assert.equal(result.ok, true);
   assert.equal(result.deduplicated, true);
 });
+
+
+test("reads durable plan and task results only within owner and project scope", async () => {
+  const mock = mockDb();
+  const originalPrepare = mock.db.prepare.bind(mock.db);
+  mock.db.prepare = sql => {
+    const prepared = originalPrepare(sql);
+    const bound = prepared.bind;
+    prepared.bind = (...values) => {
+      const statement = bound(...values);
+      return {
+        ...statement,
+        async first() {
+          return { id: "plan-1", plan_json: JSON.stringify(plan), status: "running" };
+        },
+        async all() {
+          return { results: [{
+            plan_task_id: "developer-check", agent_id: "developer", operation_id: "inspect_repository",
+            depends_on_json: "[]", agent_task_id: "task-1", workflow_run_id: "workflow-1",
+            state: "succeeded", result_json: JSON.stringify({ status: "completed", evidence: [{ kind: "test", reference: "ci-1" }] })
+          }] };
+        }
+      };
+    };
+    return prepared;
+  };
+  const { readOrchestratorPlanState } = await import("../src/agents/orchestrator-plan-store.js");
+  const result = await readOrchestratorPlanState({ RIRI6_DB: mock.db }, {
+    planId: "plan-1", ownerId: "owner-1", projectId: "riri-6"
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.plan.id, "plan-1");
+  assert.equal(result.tasks[0].state, "succeeded");
+  assert.equal(result.tasks[0].result.status, "completed");
+  assert.match(mock.calls[0].sql, /owner_id=\?2 AND project_id=\?3/);
+});
+
+test("rejects invalid plan scope before database access", async () => {
+  const mock = mockDb();
+  const { readOrchestratorPlanState } = await import("../src/agents/orchestrator-plan-store.js");
+  const result = await readOrchestratorPlanState({ RIRI6_DB: mock.db }, {
+    planId: "plan-1", ownerId: "", projectId: "riri-6"
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 400);
+  assert.equal(mock.calls.length, 0);
+});
