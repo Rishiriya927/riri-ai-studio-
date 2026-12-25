@@ -85,7 +85,7 @@ export const AGENTS = Object.freeze([
     capabilities: ["documentation_research", "provider_comparison", "integration_planning", "cost_estimation"],
     permissionScope: "research_only",
     requiresApprovalFor: ["account_connection", "provider_spending", "external_publish"]
-  }
+  },
   {
     id: "github-ops",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
