@@ -54,5 +54,7 @@ test("scheduled handler wires the separately opted-in read-only queue worker", a
   await Promise.all(waits);
   assert.ok(dbCalls.some(call => call.sql.includes("FROM project_owners")));
   assert.ok(dbCalls.some(call => call.sql.startsWith("UPDATE agent_tasks")));
-  assert.ok(dbCalls.find(call => call.sql.startsWith("UPDATE agent_tasks")).sql.includes("json_extract"));
+  const claim = dbCalls.find(call => call.sql.startsWith("UPDATE agent_tasks"));
+  assert.ok(claim.sql.includes("json_extract"));
+  assert.equal(claim.args[5], "owner-1");
 });
