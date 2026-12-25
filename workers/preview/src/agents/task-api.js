@@ -1,11 +1,10 @@
-import { getOwnerSession } from "../auth/owner-session.js";
+import { authorizeOwnerRequest } from "../auth/permissions.js";
 import { validateTaskRequest } from "./task-contract.js";
 import { enqueueAgentTask } from "./task-queue.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import { validateTaskAuditRecord } from "./task-audit-read.js";
 
 const MAX_BODY_BYTES = 36 * 1024;
-const SESSION_COOKIE = "__Host-riri6_session";
 const TASK_ID_PATTERN = /^[0-9a-f-]{36}$/i;
 
 function allowedOrigin(request, env) {
@@ -26,9 +25,7 @@ function json(body, status = 200, extraHeaders = {}) {
 
 
 async function ownerFromRequest(request, env) {
-  const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
-  if (!session || session.owner_id !== env.OWNER_ID || session.mfa_verified !== 1) return null;
-  return session.owner_id;
+  return authorizeOwnerRequest(request, env);
 }
 
 async function authorizeProject(env, ownerId, projectId) {
@@ -131,15 +128,15 @@ async function readTaskAudit(request, env, ownerId, taskId) {
 // This module does not execute agents or expose the internal dispatcher.
 export async function handleAgentTaskApi(request, env) {
   if (!env?.RIRI6_DB || !env?.OWNER_ID || !env?.RIRI6_APP_ORIGIN) return json({ ok: false, error: "service_unavailable" }, 503);
-  let ownerId;
-  try {
-    ownerId = await ownerFromRequest(request, env);
-  } catch {
-    return json({ ok: false, error: "authentication_unavailable" }, 503);
-  }
-  if (!ownerId) return json({ ok: false, error: "authentication_required" }, 401);
-
   const url = new URL(request.url);
+  const knownRoute = (url.pathname === "/api/agents/tasks" && request.method === "POST") ||
+    (request.method === "GET" && /^\\/api\\/agents\\/tasks\\/[^/]+(?:\\/audit)?$/.test(url.pathname));
+  if (!knownRoute) return json({ ok: false, error: "method_not_allowed" }, 405, {
+    Allow: url.pathname === "/api/agents/tasks" ? "POST" : "GET"
+  });
+  const authorization = await ownerFromRequest(request, env);
+  if (!authorization.allowed) return json({ ok: false, error: authorization.reason }, authorization.status);
+  const ownerId = authorization.principal.id;
   if (url.pathname === "/api/agents/tasks" && request.method === "POST") {
     if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
     return submitTask(request, env, ownerId);
