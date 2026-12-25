@@ -165,9 +165,9 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
   });
   if (!stored.ok) return json({ ok: false, error: stored.error }, stored.status);
 
-  const results = stored.tasks.filter(task => task.result).map(task => ({
+  const results = stored.tasks.filter(task => task.result && ["succeeded", "failed", "cancelled", "running"].includes(task.state)).map(task => ({
     taskId: task.taskId,
-    status: task.state,
+    status: task.state === "running" ? task.result.status : task.state,
     result: task.result.result
   }));
   const wave = resolveNextOrchestratorWave({ plan: stored.plan, results });
@@ -179,7 +179,15 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
     }, 200);
   }
 
-  const readyIds = new Set(wave.ready.map(task => task.taskId));
+  const taskStateById = new Map(stored.tasks.map(task => [task.taskId, task.state]));
+  // Already queued/running tasks are in-flight, not eligible for another enqueue.
+  const readyIds = new Set(wave.ready
+    .filter(task => taskStateById.get(task.taskId) === "pending")
+    .map(task => task.taskId));
+  if (readyIds.size === 0) {
+    return json({ ok: true, planId, queued: [], pending: wave.pending, blocked: wave.blocked,
+      message: "Tasks are already queued or running; no duplicate work was created." }, 200);
+  }
   const readyPlan = {
     summary: stored.plan.summary,
     tasks: stored.plan.tasks.filter(task => readyIds.has(task.taskId)).map(task => ({
