@@ -36,7 +36,15 @@ export function createDevOpsTeamRuntime(env, fetchImpl = fetch) {
         evidence: result.evidence.slice(0, 30).map(item => ({ reference: String(item.reference).slice(0, 500) }))
       };
     } catch {
-      return { status: "failed", summary: "Read-only provider operation failed.", evidence: [] };
+      if (signal?.aborted) {
+        return {
+          status: "failed",
+          summary: "Read-only provider operation exceeded its execution limit.",
+          evidence: [],
+          blockedReason: "provider_timeout"
+        };
+      }
+      return { status: "failed", summary: "Read-only provider operation failed.", evidence: [], blockedReason: "provider_failed" };
     }
   };
 }
