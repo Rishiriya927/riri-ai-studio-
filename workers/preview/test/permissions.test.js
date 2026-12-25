@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { authorizeOwnerRequest, permissionForRoute } from "../src/auth/permissions.js";
+
+const token = "A".repeat(43);
+const request = (path, method = "POST", cookie = token) => new Request("https://preview.example" + path, {
+  method,
+  headers: cookie ? { Cookie: "__Host-riri6_session=" + cookie } : {}
+});
+
+function env({ session = { owner_id: "owner-1", mfa_verified: 1 }, ownerId = "owner-1", fail = false } = {}) {
+  return {
+    OWNER_ID: ownerId,
+    RIRI6_DB: {
+      prepare(sql) {
+        return {
+          bind() { return this; },
+          async first() {
+            if (fail) throw new Error("db failure");
+            return sql.includes("owner_sessions") ? session : null;
+          }
+        };
+      }
+    }
+  };
+}
+
+test("route permission registry explicitly maps protected capabilities", () => {
+  assert.equal(permissionForRoute("POST", "/api/agents/tasks"), "agent_tasks:create");
+  assert.equal(permissionForRoute("GET", "/api/agents/tasks/123"), "agent_tasks:read");
+  assert.equal(permissionForRoute("GET", "/api/agents/tasks/123/audit"), "agent_tasks:audit:read");
+  assert.equal(permissionForRoute("POST", "/api/orchestrator/plans"), "orchestrator:plans:create");
+  assert.equal(permissionForRoute("DELETE", "/api/agents/tasks/123"), null);
+  assert.equal(permissionForRoute("GET", "/api/admin/secrets"), null);
+});
+
+test("verified owner receives only the registered route permission", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks"), env());
+  assert.equal(result.allowed, true);
+  assert.equal(result.principal.type, "owner");
+  assert.equal(result.principal.id, "owner-1");
+  assert.equal(result.permission, "agent_tasks:create");
+});
+
+test("missing session, owner mismatch and MFA-unverified session are denied", async () => {
+  assert.deepEqual(
+    await authorizeOwnerRequest(request("/api/agents/tasks", "POST", ""), env()),
+    { allowed: false, status: 401, reason: "authentication_required" }
+  );
+  assert.equal((await authorizeOwnerRequest(request("/api/agents/tasks"), env({ ownerId: "another-owner" }))).allowed, false);
+  assert.equal((await authorizeOwnerRequest(request("/api/agents/tasks"), env({
+    session: { owner_id: "owner-1", mfa_verified: 0 }
+  }))).status, 401);
+});
+
+test("unknown route and method are deny-by-default", async () => {
+  assert.equal((await authorizeOwnerRequest(request("/api/admin/keys"), env())).status, 403);
+  assert.equal((await authorizeOwnerRequest(request("/api/agents/tasks", "DELETE"), env())).status, 403);
+});
+
+test("permission policy can explicitly restrict a principal capability", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks"), env(), { permissions: ["agent_tasks:read"] });
+  assert.deepEqual(result, { allowed: false, status: 403, reason: "permission_denied" });
+});
+
+test("authorization storage failure fails closed", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks"), env({ fail: true }));
+  assert.deepEqual(result, { allowed: false, status: 503, reason: "authentication_unavailable" });
+});
