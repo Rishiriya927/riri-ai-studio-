@@ -9,9 +9,18 @@ export function resolveNextOrchestratorWave({ plan, results = [] } = {}) {
     return { ok: false, error: "invalid_orchestrator_wave_input" };
   }
 
+  const taskIds = new Set();
+  for (const task of plan.tasks) {
+    if (!task || typeof task.taskId !== "string" || !task.taskId.trim() ||
+        taskIds.has(task.taskId) || !Array.isArray(task.dependsOn ?? [])) {
+      return { ok: false, error: "invalid_orchestrator_plan_task" };
+    }
+    taskIds.add(task.taskId);
+  }
+
   const byId = new Map();
   for (const result of results) {
-    if (!result || typeof result.taskId !== "string" ||
+    if (!result || typeof result.taskId !== "string" || !taskIds.has(result.taskId) ||
         !["completed", "failed", "blocked", "partial", "cancelled"].includes(result.status) ||
         byId.has(result.taskId)) {
       return { ok: false, error: "invalid_orchestrator_task_result" };
@@ -19,13 +28,16 @@ export function resolveNextOrchestratorWave({ plan, results = [] } = {}) {
     byId.set(result.taskId, result);
   }
 
+  for (const task of plan.tasks) {
+    if ((task.dependsOn ?? []).some(id => typeof id !== "string" || !taskIds.has(id) || id === task.taskId)) {
+      return { ok: false, error: "invalid_orchestrator_dependency" };
+    }
+  }
+
   const ready = [];
   const pending = [];
   const blocked = [];
   for (const task of plan.tasks) {
-    if (!task || typeof task.taskId !== "string" || !Array.isArray(task.dependsOn ?? [])) {
-      return { ok: false, error: "invalid_orchestrator_plan_task" };
-    }
     if (byId.has(task.taskId)) continue;
     if (!RUNTIME_AGENT_IDS.has(task.agentId)) {
       blocked.push({ taskId: task.taskId, reason: "agent_runtime_not_available" });
