@@ -60,7 +60,7 @@ async function setup(now = 1_700_000_000_000) {
   const encryptedSecret = await encryptTotpSecret(ownerId, secret, key);
   const encodedKey = btoa(String.fromCharCode(...rawKey)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/g, "");
   const db = fakeDb({ ownerId, encryptedSecret });
-  const env = { RIRI6_DB: db, TOTP_ENCRYPTION_KEY: encodedKey };
+  const env = { RIRI6_DB: db, OWNER_TOTP_ENCRYPTION_KEY: encodedKey };
   return { env, db, ownerId, secret, now };
 }
 
@@ -88,7 +88,7 @@ test("expired challenge and owner mismatch are rejected", async () => {
 
 test("missing encryption key and disabled MFA credential fail closed", async () => {
   const ctx = await setup(), challenge = await createMfaChallenge(ctx.env, ctx.ownerId, ctx.now);
-  delete ctx.env.TOTP_ENCRYPTION_KEY;
+  delete ctx.env.OWNER_TOTP_ENCRYPTION_KEY;
   assert.equal(await verifyMfaChallenge(ctx.env, ctx.ownerId, challenge.challengeId, "123456", ctx.now), false);
   const disabled = await setup();
   disabled.db.credential.mfa_enabled = 0;
