@@ -53,6 +53,9 @@ class MemoryD1 {
   audioVoiceSelections = [];
   ownerSessions = [{ id: "test-session", owner_id: "test-owner", token_digest: "a0fab1377f49a759b57f63318262ebe89fabfc990e8e93ceac2984561482b9d4", created_at: 1, expires_at: 4102444800000, revoked_at: null, mfa_verified: 1 }];
   ownerPermissionGrants = ["owner:read","owner:write","approval:decide","audit:read","media:read","media:write","clients:read","clients:write","channels:read","channels:write","tasks:read","tasks:submit","provider:use"].map(permission => ({owner_id:"test-owner",permission,granted:1,granted_by:"test-owner",created_at:1,updated_at:1}));
+  ownerAuthAttemptLimits = [];
+  ownerBootstrapState = [];
+  ownerCredentials = [];
 
   prepare(sql) {
     const db = this;
@@ -60,6 +63,16 @@ class MemoryD1 {
     const statement = {
       bind(...args) { values = args; return statement; },
       async first() {
+        if (sql.includes("INSERT INTO owner_auth_attempt_limits")) {
+          const now = Date.now();
+          const row = db.ownerAuthAttemptLimits.find(item => item.source_key_hash === values[0]);
+          if (!row) {
+            db.ownerAuthAttemptLimits.push({source_key_hash:values[0],window_started_at:now,attempts:1,updated_at:now});
+            return {attempts:1,window_started_at:now};
+          }
+          row.attempts += 1; row.updated_at = now;
+          return {attempts:row.attempts,window_started_at:row.window_started_at};
+        }
         if (sql.includes("FROM owner_sessions WHERE token_digest = ?")) return db.ownerSessions.find(row => row.token_digest === values[0]) ?? null;
         if (sql.includes("COUNT(*) AS total FROM projects")) return { total: db.projects.length };
         if (sql.includes("COUNT(*) AS total FROM agent_tasks")) return { total: db.tasks.length };
@@ -99,7 +112,27 @@ class MemoryD1 {
         return { results: [] };
       },
       async run() {
-        if (sql.includes("INSERT INTO projects")) {
+        if (sql.includes("INSERT INTO owner_bootstrap_state")) {
+          const exists = db.ownerBootstrapState.length > 0 || db.ownerCredentials.length > 0;
+          if (!exists) db.ownerBootstrapState.push({singleton_id:1,owner_id:values[0],attempt_id:values[1],completed_at:values[2]});
+          return {meta:{changes:exists?0:1}};
+        } else if (sql.includes("INSERT INTO owner_credentials")) {
+          const claim = db.ownerBootstrapState.find(row=>row.singleton_id===1&&row.attempt_id===values[4]);
+          const exists = db.ownerCredentials.some(row=>row.owner_id===values[0]);
+          if (claim && !exists) db.ownerCredentials.push({owner_id:values[0],credential_hash:values[1],enabled:1,created_at:values[2],updated_at:values[3]});
+          return {meta:{changes:claim&&!exists?1:0}};
+        } else if (sql.includes("INSERT INTO owner_permission_grants")) {
+          const claim = db.ownerBootstrapState.find(row=>row.singleton_id===1&&row.attempt_id===values[5]);
+          const credential = db.ownerCredentials.find(row=>row.owner_id===values[6]&&row.enabled===1);
+          const exists = db.ownerPermissionGrants.some(row=>row.owner_id===values[0]&&row.permission===values[1]);
+          if (claim && credential && !exists) db.ownerPermissionGrants.push({owner_id:values[0],permission:values[1],granted:1,granted_by:values[2],created_at:values[3],updated_at:values[4]});
+          return {meta:{changes:claim&&credential&&!exists?1:0}};
+        } else if (sql.includes("INSERT INTO audit_logs") && sql.includes("'owner.bootstrap.completed'")) {
+          const claim = db.ownerBootstrapState.find(row=>row.singleton_id===1&&row.attempt_id===values[5]);
+          const credential = db.ownerCredentials.find(row=>row.owner_id===values[6]&&row.enabled===1);
+          if (claim && credential) db.auditLogs.push({id:values[0],actor_id:values[1],action:"owner.bootstrap.completed",target_type:"owner",target_id:values[2],detail_json:values[3],created_at:values[4]});
+          return {meta:{changes:claim&&credential?1:0}};
+        } else if (sql.includes("INSERT INTO projects")) {
           db.projects.push({ id: values[0], name: values[1], description: values[2], status: "planning" });
         } else if (sql.includes("INSERT INTO agent_tasks")) {
           db.tasks.push({ id: values[0], project_id: values[1], agent_id: values[2], objective: values[3], status: "queued" });
@@ -170,6 +203,9 @@ class MemoryD1 {
   async batch(statements) {
     const approvalsBefore = JSON.parse(JSON.stringify(this.approvals));
     const auditBefore = JSON.parse(JSON.stringify(this.auditLogs));
+    const bootstrapBefore = JSON.parse(JSON.stringify(this.ownerBootstrapState));
+    const credentialsBefore = JSON.parse(JSON.stringify(this.ownerCredentials));
+    const grantsBefore = JSON.parse(JSON.stringify(this.ownerPermissionGrants));
     const changesBefore = this.lastChanges;
     const results=[];
     try {
@@ -179,6 +215,9 @@ class MemoryD1 {
       // Model D1 batch rollback for the integration tests.
       this.approvals = approvalsBefore;
       this.auditLogs = auditBefore;
+      this.ownerBootstrapState = bootstrapBefore;
+      this.ownerCredentials = credentialsBefore;
+      this.ownerPermissionGrants = grantsBefore;
       this.lastChanges = changesBefore;
       throw error;
     }
@@ -748,6 +787,67 @@ test("API keeps approval listing separate from approval decision permission", as
 });
 
 
+
+test("first-owner bootstrap is unavailable outside staging and without owner-controlled bindings", async () => {
+  const { call, env, db } = setup();
+  Object.assign(env, { OWNER_BOOTSTRAP_TOKEN:"A".repeat(43), OWNER_BOOTSTRAP_OWNER_ID:"owner-primary" });
+  const outsideStaging = await call("/api/auth/bootstrap/first-owner", {
+    method:"POST", headers:{"content-type":"application/json",origin:"https://hq.example.test","cf-connecting-ip":"203.0.113.9"},
+    body:JSON.stringify({credential:"strong-owner-credential",bootstrapToken:"A".repeat(43)})
+  });
+  assert.equal(outsideStaging.status,404);
+  env.ENVIRONMENT = "staging";
+  delete env.OWNER_BOOTSTRAP_TOKEN;
+  const missingSecret = await call("/api/auth/bootstrap/first-owner", {
+    method:"POST", headers:{"content-type":"application/json",origin:"https://hq.example.test","cf-connecting-ip":"203.0.113.9"},
+    body:JSON.stringify({credential:"strong-owner-credential",bootstrapToken:"A".repeat(43)})
+  });
+  assert.equal(missingSecret.status,404);
+  assert.equal(db.ownerCredentials.length,0);
+});
+
+test("first-owner bootstrap enforces exact origin, JSON content type and trusted edge source", async () => {
+  const { call, env, db } = setup();
+  Object.assign(env, { ENVIRONMENT:"staging", OWNER_BOOTSTRAP_TOKEN:"A".repeat(43), OWNER_BOOTSTRAP_OWNER_ID:"owner-primary" });
+  const body = JSON.stringify({credential:"strong-owner-credential",bootstrapToken:"A".repeat(43)});
+  const blockedOrigin = await call("/api/auth/bootstrap/first-owner", {
+    method:"POST", headers:{"content-type":"application/json",origin:"https://evil.example","cf-connecting-ip":"203.0.113.9"}, body
+  });
+  assert.equal(blockedOrigin.status,403);
+  const noSource = await call("/api/auth/bootstrap/first-owner", {
+    method:"POST", headers:{"content-type":"application/json",origin:"https://hq.example.test"}, body
+  });
+  assert.equal(noSource.status,400);
+  const wrongContentType = await call("/api/auth/bootstrap/first-owner", {
+    method:"POST", headers:{"content-type":"text/plain",origin:"https://hq.example.test","cf-connecting-ip":"203.0.113.9"}, body
+  });
+  assert.equal(wrongContentType.status,415);
+  assert.equal(db.ownerCredentials.length,0);
+});
+
+test("first-owner bootstrap creates one owner once, never returns a session, and rejects replay", async () => {
+  const { call, env, db } = setup();
+  const token = "A".repeat(43);
+  Object.assign(env, { ENVIRONMENT:"staging", OWNER_BOOTSTRAP_TOKEN:token, OWNER_BOOTSTRAP_OWNER_ID:"owner-primary" });
+  const headers = {"content-type":"application/json",origin:"https://hq.example.test","cf-connecting-ip":"203.0.113.9"};
+  const body = JSON.stringify({credential:"a-strong-owner-credential-123",bootstrapToken:token});
+  const first = await call("/api/auth/bootstrap/first-owner", {method:"POST",headers,body});
+  assert.equal(first.status,201);
+  assert.deepEqual(await first.json(),{ok:true,ownerCreated:true,mfaEnrollmentRequired:true});
+  assert.equal(first.headers.get("set-cookie"),null);
+  assert.equal(db.ownerCredentials.length,1);
+  assert.match(db.ownerCredentials[0].credential_hash,/^pbkdf2-sha256\$310000\$/);
+  assert.equal(db.ownerPermissionGrants.filter(row=>row.owner_id==="owner-primary"&&row.granted===1).length,13);
+  assert.equal(db.ownerBootstrapState.length,1);
+  assert.equal(db.auditLogs.filter(row=>row.action==="owner.bootstrap.completed").length,1);
+  assert.equal(db.auditLogs[0].detail_json.includes("a-strong-owner-credential-123"),false);
+  assert.equal(db.auditLogs[0].detail_json.includes(token),false);
+  const replay = await call("/api/auth/bootstrap/first-owner", {method:"POST",headers,body});
+  assert.equal(replay.status,409);
+  assert.equal(db.ownerCredentials.length,1);
+  assert.equal(db.ownerPermissionGrants.filter(row=>row.owner_id==="owner-primary"&&row.granted===1).length,13);
+  assert.equal(db.auditLogs.filter(row=>row.action==="owner.bootstrap.completed").length,1);
+});
 
 test("owner login challenge endpoint enforces exact configured origin", async () => {
   const { call } = setup();
