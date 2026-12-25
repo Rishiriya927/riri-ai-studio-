@@ -20,7 +20,7 @@ export const cloudflareDevopsAgent: Agent = {
       agentId: "cloudflare-devops",
       status: "succeeded",
       outputType: "json",
-      output: { projectId: context.task.projectId, mode: "plan-only", checks, prohibitedWithoutApproval: ["deployment", "database writes or migrations", "secrets or permissions changes", "resource deletion"] },
+      output: { projectId: context.task.projectId, mode: liveEvidence ? "live-read-only" : "plan-only", checks, liveEvidence, prohibitedWithoutApproval: ["deployment", "database writes or migrations", "secrets or permissions changes", "resource deletion"] },
       estimatedCostMinor: 0,
       currency: context.task.currency ?? "INR",
       requiresApproval: false,
