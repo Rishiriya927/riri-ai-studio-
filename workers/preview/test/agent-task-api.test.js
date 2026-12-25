@@ -8,7 +8,7 @@ function makeDb() {
   const tasks = [];
   const workflows = [];
   const audits = [];
-  const projectOwners = new Set();
+  const projectOwners = new Set(["project-a:ri6-owner"]);
   const db = {
     sessions, tasks, workflows, audits, projectOwners,
     prepare(sql) {
