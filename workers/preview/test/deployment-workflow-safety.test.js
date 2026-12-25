@@ -10,7 +10,7 @@ const workflow = await readFile(
 test("preview validation is manual and restricted to the development branch", () => {
   assert.match(workflow, /workflow_dispatch:/);
   assert.match(workflow, /push:/);
-  assert.match(workflow, /- riri-6\\.0-development/);
+  assert.match(workflow, /- riri-6\.0-development/);
   assert.match(workflow, /if: github\.ref == 'refs\/heads\/riri-6\.0-development'/);
   assert.match(workflow, /ref: riri-6\.0-development/);
   assert.match(workflow, /GITHUB_REPOSITORY.*Rishiriya927\/riri-ai-studio-/);
