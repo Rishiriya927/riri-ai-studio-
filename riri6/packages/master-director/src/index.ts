@@ -1,5 +1,5 @@
-import type { AgentTask } from "../../shared-types/src/index";
-import { AgentRegistry } from "../../agent-core/src/index";
+import type { AgentContext, AgentResult, AgentTask } from "../../shared-types/src/index";
+import { AgentRegistry, runAgent } from "../../agent-core/src/index";
 
 export interface AgentSelection {
   agentId: string;
@@ -18,11 +18,23 @@ export class MasterDirector {
         score: agent.capabilities.reduce((score, capability) =>
           score + (objective.includes(capability.toLowerCase()) ? 1 : 0), 0),
       }))
-      .sort((a, b) => b.score - a.score);
+      .sort((a, b) => b.score - a.score || a.agent.id.localeCompare(b.agent.id));
 
     if (!ranked.length || ranked[0].score === 0) {
       throw new Error("No registered agent matches this task. Register a capable agent first.");
     }
     return { agentId: ranked[0].agent.id, reason: "Selected by capability keyword match." };
+  }
+
+  async dispatchTask(task: AgentTask, now: string, attempt = 1): Promise<AgentResult> {
+    if (!task.id.trim() || !task.objective.trim() || !task.projectId?.trim()) {
+      throw new Error("Task id, objective and projectId are required for isolated agent dispatch.");
+    }
+    if (!Number.isInteger(attempt) || attempt < 1) {
+      throw new Error("Attempt must be a positive integer.");
+    }
+    const selection = this.selectAgent(task);
+    const context: AgentContext = { task, now, attempt };
+    return runAgent(this.registry.get(selection.agentId), context);
   }
 }
