@@ -81,7 +81,7 @@ function makeDb() {
 async function setup({ mfaVerified = true } = {}) {
   const db = makeDb();
   const env = { RIRI6_DB: db, OWNER_ID: "ri6-owner", RIRI6_APP_ORIGIN: "https://rishiriya927.github.io" };
-  const session = await createOwnerSession(env, env.OWNER_ID);
+  const session = await createOwnerSession(env, env.OWNER_ID, { mfaVerified: true });
   db.sessions[0].mfa_verified = mfaVerified ? 1 : 0;
   const cookie = session.cookie.split(";")[0];
   return { env, db, cookie };
