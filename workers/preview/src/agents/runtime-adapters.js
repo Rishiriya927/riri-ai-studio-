@@ -88,9 +88,10 @@ export function consumeRiRiAgentTaskBatch({
   actorId,
   batchSize = 5,
   now = () => new Date(),
-  claimNextTask
+  claimNextTask,
+  fetchImpl = fetch
 }) {
-  const executeAgent = createRiRiTaskExecutor(env);
+  const executeAgent = createRiRiTaskExecutor(env, fetchImpl);
   return consumeClaimedTaskBatch({
     env,
     actorId,
