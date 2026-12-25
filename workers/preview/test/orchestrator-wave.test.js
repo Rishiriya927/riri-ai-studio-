@@ -79,3 +79,22 @@ test("rejects result identities and dependencies outside the plan", () => {
   });
   assert.deepEqual(missingDependency, { ok: false, error: "invalid_orchestrator_dependency" });
 });
+
+
+test("releases dependencies from persisted succeeded results only with evidence", () => {
+  const persisted = resolveNextOrchestratorWave({
+    plan,
+    results: [{
+      taskId: "dev",
+      status: "succeeded",
+      result: { status: "completed", evidence: [{ kind: "test", reference: "ci-run-1" }] }
+    }]
+  });
+  assert.deepEqual(persisted.ready.map(task => task.taskId), ["github"]);
+
+  const unverified = resolveNextOrchestratorWave({
+    plan,
+    results: [{ taskId: "dev", status: "succeeded" }]
+  });
+  assert.deepEqual(unverified, { ok: false, error: "invalid_orchestrator_task_result" });
+});
