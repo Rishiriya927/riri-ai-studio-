@@ -192,3 +192,24 @@ test("execution helper does not call the protected executor when atomic audit fa
   }), /audit unavailable/);
   assert.equal(executed, false);
 });
+
+test("does not allow a budgeted approval to be consumed without amount and currency", async () => {
+  const db = fakeDb();
+  const result = await policy.consumeApprovalForExecution(db, request);
+  assert.equal(result.consumed, true);
+  const sql = db.calls[0].sql;
+  assert.match(sql, /budget_limit_minor IS NULL/);
+  assert.match(sql, /budget_currency IS NULL/);
+  assert.match(sql, /budget_currency = \\?9/);
+  assert.equal(db.calls[0].values[7], null);
+  assert.equal(db.calls[0].values[8], null);
+});
+
+test("validates the protected executor before consuming an approval", async () => {
+  const db = fakeDb();
+  await assert.rejects(
+    () => policy.executeApprovedAction(db, request, null),
+    /protected_executor_required/
+  );
+  assert.equal(db.calls.length, 0);
+});
