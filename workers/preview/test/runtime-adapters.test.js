@@ -108,3 +108,46 @@ test("claimed task executor rejects missing trusted project scope", async () => 
   assert.equal(result.blockedReason, "invalid_task_scope");
   assert.equal(calls, 0);
 });
+
+import { consumeRiRiAgentTaskBatch } from "../src/agents/runtime-adapters.js";
+
+test("composes claimed-task consumer, GitHub developer adapter and durable result audit", async () => {
+  const providerCalls = [];
+  const env = {
+    GITHUB_READ_TOKEN: "github-read-token-123",
+    RIRI6_DB: {
+      prepare(sql) {
+        return { bind(...args) { return { sql, args }; } };
+      },
+      async batch(statements) {
+        assert.equal(statements.length, 3);
+        return statements.map(() => ({ success: true, meta: { changes: 1 } }));
+      }
+    }
+  };
+  const claims = [{
+    ok: true,
+    task: {
+      taskId: "task-123",
+      workflowId: "workflow-123",
+      projectId: "riri-6",
+      agentId: "developer",
+      operationId: "inspect_repository",
+      actionType: "read_repository",
+      requiresApproval: false,
+      objective: "Inspect the current RiRi branch",
+      status: "running",
+      input: { objective: "Inspect the current RiRi branch", files: [] }
+    }
+  }, null];
+  const result = await consumeRiRiAgentTaskBatch({
+    env,
+    actorId: "verified-owner-1",
+    batchSize: 2,
+    claimNextTask: async () => claims.shift(),
+    now: () => new Date("2026-12-25T00:00:00.000Z")
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.processedCount, 1);
+  assert.equal(result.processed[0].ok, true);
+});
