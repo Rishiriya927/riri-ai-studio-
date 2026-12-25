@@ -127,7 +127,7 @@ test("rejects unknown request fields", async () => {
 
 import { handleOrchestratorAdvanceApi } from "../src/agents/orchestrator-api.js";
 
-function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evidence = true, projectAllowed = true } = {}) {
+function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evidence = true, projectAllowed = true, claimChanges = 1 } = {}) {
   const planDefinition = {
     summary: "Advance verified tasks",
     tasks: [
@@ -143,6 +143,7 @@ function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evide
     }
   };
   const statements = [];
+  let queueBatchCalls = 0;
   const db = {
     prepare(sql) {
       return {
@@ -165,16 +166,23 @@ function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evide
                 { plan_task_id: "review", agent_id: "github-ops", operation_id: "read_branch", depends_on_json: JSON.stringify(["inspect"]), agent_task_id: null, workflow_run_id: null, state: "pending", result_json: null }
               ]
             }),
-            run: async () => ({ success: true, meta: { changes: 1 } })
+            run: async () => ({
+              success: true,
+              meta: { changes: sql.includes("UPDATE orchestrator_plan_tasks SET state='running'") ? claimChanges : 1 }
+            })
           };
         }
       };
     },
-    batch: async entries => entries.map(() => ({ success: true, meta: { changes: 1 } }))
+    batch: async entries => {
+      queueBatchCalls += 1;
+      return entries.map(() => ({ success: true, meta: { changes: 1 } }));
+    }
   };
   return {
     env: { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test" },
-    statements
+    statements,
+    get queueBatchCalls() { return queueBatchCalls; }
   };
 }
 
@@ -228,4 +236,13 @@ test("rejects untrusted origin before any database access", async () => {
   );
   assert.equal(response.status, 403);
   assert.equal(statements.length, 0);
+});
+
+
+test("does not enqueue when a concurrent request already won the task claim", async () => {
+  const fixture = advanceEnv({ claimChanges: 0 });
+  const response = await handleOrchestratorAdvanceApi(advanceRequest(), fixture.env, "plan-1");
+  assert.equal(response.status, 409);
+  assert.equal((await response.json()).error, "orchestrator_task_claim_conflict");
+  assert.equal(fixture.queueBatchCalls, 0);
 });
