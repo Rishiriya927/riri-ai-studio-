@@ -47,3 +47,4 @@ jobs:
           npx wrangler deploy --config apps/api-worker/wrangler.jsonc --env staging
 
 # Staging deployment retry after CLOUDFLARE_API_TOKEN repository secret was added.
+# Explicit staging-only dispatch fallback: push commits marked [deploy-staging].
