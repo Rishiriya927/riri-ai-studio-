@@ -143,6 +143,7 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
   const result = await consumeRiRiAgentTaskBatch({
     env,
     actorId: "verified-owner-1",
+    projectId: "riri-6",
     batchSize: 2,
     claimNextTask: async () => claims.shift(),
     now: () => new Date("2026-12-25T00:00:00.000Z"),
