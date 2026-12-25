@@ -117,3 +117,37 @@ export function publicAgentCatalog() {
     id, name, version, status, description, capabilities, permissionScope, requiresApprovalFor
   }));
 }
+
+
+/**
+ * Reports operational readiness without exposing provider credentials.
+ * "configured" means required bindings are present, not that a live call succeeded.
+ */
+export function publicAgentRuntimeStatus(env = {}) {
+  const githubConfigured = typeof env.GITHUB_READ_TOKEN === "string" && env.GITHUB_READ_TOKEN.length > 10;
+  const cloudflareConfigured =
+    typeof env.CLOUDFLARE_READ_TOKEN === "string" && env.CLOUDFLARE_READ_TOKEN.length > 10 &&
+    typeof env.CLOUDFLARE_ACCOUNT_ID === "string" && /^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID);
+  const ownerContextConfigured =
+    typeof env.OWNER_ID === "string" && env.OWNER_ID.length > 0 &&
+    typeof env.RIRI6_APP_ORIGIN === "string" && env.RIRI6_APP_ORIGIN.length > 0 &&
+    Boolean(env.RIRI6_DB);
+  const executionEnabled = env.AGENT_READONLY_EXECUTION_ENABLED === "true" && ownerContextConfigured;
+  const scheduledChecksEnabled = env.DEVOPS_AUTONOMY_ENABLED === "true";
+  return {
+    execution: {
+      enabled: executionEnabled,
+      state: executionEnabled ? "enabled" : "disabled",
+      ownerContextConfigured
+    },
+    scheduledChecks: {
+      enabled: scheduledChecksEnabled,
+      state: scheduledChecksEnabled ? "enabled" : "disabled"
+    },
+    providers: {
+      github: { configured: githubConfigured, state: githubConfigured ? "configured" : "configuration_missing" },
+      cloudflare: { configured: cloudflareConfigured, state: cloudflareConfigured ? "configured" : "configuration_missing" }
+    },
+    note: "Configuration readiness does not prove a live provider check has succeeded."
+  };
+}
