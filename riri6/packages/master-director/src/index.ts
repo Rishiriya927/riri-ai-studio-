@@ -50,7 +50,7 @@ export class MasterDirector {
       throw new Error("Attempt must be a positive integer.");
     }
     const specialistIds = ["project-planner", "github-developer", "cloudflare-devops"];
-    const context: AgentContext = { task, now, attempt };
+    const context: AgentContext = { task, now, attempt, providers: this.providers };
     return Promise.all(specialistIds.map(async (agentId) => {
       const agent = this.registry.get(agentId);
       return runAgent(agent, context);
