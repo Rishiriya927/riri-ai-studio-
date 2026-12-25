@@ -35,8 +35,10 @@ test("persists task, workflow and audit record using existing columns and state 
   assert.equal(saved.state, "succeeded");
   assert.equal(mock.calls.length, 1);
   assert.equal(mock.calls[0].length, 3);
-  assert.match(mock.calls[0][0].sql, /project_id=\?6/);
-  assert.equal(mock.calls[0][0].values[5], "project-a");
+  assert.match(mock.calls[0][0].sql, /project_id=\?7/);
+  assert.equal(mock.calls[0][0].values[6], "project-a");
+  assert.match(mock.calls[0][1].sql, /project_id=\?5/);
+  assert.equal(mock.calls[0][1].values[4], "project-a");
   assert.match(mock.calls[0][0].sql, /status='running'/);
   assert.match(mock.calls[0][0].sql, /result_json/);
   assert.match(mock.calls[0][1].sql, /workflow_runs/);
