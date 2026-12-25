@@ -41,8 +41,8 @@ export async function persistTaskResult(env, { taskId, workflowId, projectId, ag
     if (!Array.isArray(writes) || writes.length !== 3 || writes.some(item => item?.success === false)) {
       return { ok: false, status: 503, error: "result_store_write_failed" };
     }
-    const taskChanges = changedRows(writes[0]);
-    const workflowChanges = changedRows(writes[1]);
+    const workflowChanges = changedRows(writes[0]);
+    const taskChanges = changedRows(writes[1]);
     const auditChanges = changedRows(writes[2]);
     if (taskChanges !== 1 || workflowChanges !== 1 || auditChanges !== 1) {
       return { ok: false, status: 409, error: "task_state_conflict", taskChanges, workflowChanges, auditChanges };
