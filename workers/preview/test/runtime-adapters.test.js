@@ -353,3 +353,27 @@ test("claimed provider execution rejects an invalid timeout configuration", () =
     /invalid provider timeout/
   );
 });
+
+
+test("Cloudflare provider execution receives and honors the bounded abort signal", async () => {
+  let capturedSignal;
+  const execute = createRiRiTaskExecutor(
+    {
+      CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
+    },
+    async (_url, options) => new Promise((_resolve, reject) => {
+      capturedSignal = options.signal;
+      options.signal.addEventListener("abort", () => reject(new Error("request aborted")), { once: true });
+    }),
+    { timeoutMs: 5 }
+  );
+  const result = await execute({
+    taskId: "task-cloudflare-timeout", projectId: "riri-6", agentId: "cloudflare-ops",
+    operationId: "read_worker_metadata", objective: "Read preview Worker metadata", input: {}
+  });
+  assert.equal(result.status, "failed");
+  assert.equal(result.blockedReason, "provider_timeout");
+  assert.equal(capturedSignal.aborted, true);
+  assert.equal(JSON.stringify(result).includes("cloudflare-read-token-123"), false);
+});
