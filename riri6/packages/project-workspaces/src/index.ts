@@ -35,12 +35,13 @@ export class ProjectWorkspaceRegistry {
     if (repository && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository)) {
       throw new Error("Repository must use owner/name format.");
     }
+    const platforms: ProjectPlatform[] = [...new Set<ProjectPlatform>(input.platforms ?? ["other"])];
     const workspace: ProjectWorkspace = Object.freeze({
       projectId,
       name,
       ...(repository ? { repository } : {}),
       ...(developmentBranch ? { developmentBranch } : {}),
-      platforms: [...new Set(input.platforms ?? ["other"])],
+      platforms,
       createdAt: now,
       isolationKey: `project:${projectId}`,
     });
