@@ -2,7 +2,8 @@ import { authorizeOwnerRequest } from "../auth/permissions.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import { enqueueAgentTask } from "./task-queue.js";
 import { enqueueReadyPlanTasks } from "./orchestrator-queue.js";
-import { persistOrchestratorPlan, linkOrchestratorPlanTask } from "./orchestrator-plan-store.js";
+import { persistOrchestratorPlan, linkOrchestratorPlanTask, readOrchestratorPlanState } from "./orchestrator-plan-store.js";
+import { resolveNextOrchestratorWave } from "./orchestrator-wave.js";
 
 const MAX_BODY_BYTES = 36 * 1024;
 
@@ -128,5 +129,87 @@ export async function handleOrchestratorApi(request, env) {
     blocked: result.blocked,
     error: result.error,
     details: result.details
+  }, result.status);
+}
+
+
+// Authenticated, owner/project-scoped dependency advancement.
+// Queue idempotency keys are deterministic per plan task so concurrent retries
+// converge on the same agent task instead of creating duplicate work.
+export async function handleOrchestratorAdvanceApi(request, env, planId) {
+  if (!env?.RIRI6_DB || !env?.OWNER_ID || !env?.RIRI6_APP_ORIGIN) {
+    return json({ ok: false, error: "service_unavailable" }, 503);
+  }
+  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+  if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
+  const authorization = await ownerFromRequest(request, env);
+  if (!authorization.allowed) return json({ ok: false, error: authorization.reason }, authorization.status);
+  const ownerId = authorization.principal.id;
+  const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => !["projectId", "inputByTaskId"].includes(key)) ||
+      typeof body.projectId !== "string" || !body.projectId.trim() ||
+      (body.inputByTaskId !== undefined && (!body.inputByTaskId || typeof body.inputByTaskId !== "object" || Array.isArray(body.inputByTaskId)))) {
+    return json({ ok: false, error: "invalid_orchestrator_advance_request" }, 400);
+  }
+  try {
+    if (!(await authorizeProject(env, ownerId, body.projectId))) {
+      return json({ ok: false, error: "project_not_found" }, 404);
+    }
+  } catch {
+    return json({ ok: false, error: "project_access_unavailable" }, 503);
+  }
+
+  const stored = await readOrchestratorPlanState(env, {
+    planId, ownerId, projectId: body.projectId
+  });
+  if (!stored.ok) return json({ ok: false, error: stored.error }, stored.status);
+
+  const results = stored.tasks.filter(task => task.result).map(task => ({
+    taskId: task.taskId,
+    status: task.state,
+    result: task.result.result
+  }));
+  const wave = resolveNextOrchestratorWave({ plan: stored.plan, results });
+  if (!wave.ok) return json({ ok: false, error: wave.error }, 409);
+  if (!wave.ready.length) {
+    return json({
+      ok: true, planId, queued: [], pending: wave.pending, blocked: wave.blocked,
+      message: "No dependency-ready tasks are available."
+    }, 200);
+  }
+
+  const readyIds = new Set(wave.ready.map(task => task.taskId));
+  const readyPlan = {
+    summary: stored.plan.summary,
+    tasks: stored.plan.tasks.filter(task => readyIds.has(task.taskId)).map(task => ({
+      ...task, dependsOn: []
+    }))
+  };
+  const result = await enqueueReadyPlanTasks({
+    plan: readyPlan,
+    projectId: body.projectId,
+    inputByTaskId: body.inputByTaskId ?? {},
+    idempotencyKey: "plan-" + planId,
+    enqueueTask: task => enqueueAgentTask(
+      env, ownerId, task,
+      (actorId, projectId) => authorizeProject(env, actorId, projectId)
+    )
+  });
+  for (const queued of result.queued ?? []) {
+    const linked = await linkOrchestratorPlanTask(env, {
+      planId,
+      planTaskId: queued.taskId,
+      agentTaskId: queued.taskIdInQueue,
+      workflowRunId: queued.workflowId
+    });
+    if (!linked.ok) return json({
+      ok: false, error: "orchestrator_plan_task_link_failed", planId,
+      queued: result.queued, pending: wave.pending, blocked: wave.blocked
+    }, linked.status);
+  }
+  return json({
+    ok: result.ok, planId, queued: result.queued,
+    pending: wave.pending, blocked: wave.blocked, error: result.error
   }, result.status);
 }
