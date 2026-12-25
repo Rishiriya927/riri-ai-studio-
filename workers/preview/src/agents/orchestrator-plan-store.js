@@ -57,7 +57,7 @@ export async function linkOrchestratorPlanTask(env, {
   }
   try {
     const result = await env.RIRI6_DB.prepare(
-      "UPDATE orchestrator_plan_tasks SET agent_task_id=?1, workflow_run_id=?2, state='queued', updated_at=?3 WHERE plan_id=?4 AND plan_task_id=?5 AND state='pending' AND agent_task_id IS NULL AND workflow_run_id IS NULL"
+      "UPDATE orchestrator_plan_tasks SET agent_task_id=?1, workflow_run_id=?2, state='queued', updated_at=?3 WHERE plan_id=?4 AND plan_task_id=?5 AND state IN ('pending','running') AND agent_task_id IS NULL AND workflow_run_id IS NULL"
     ).bind(agentTaskId, workflowRunId, linkedAt, planId, planTaskId).run();
     if ((result?.meta?.changes ?? 0) !== 1) {
       const existing = await env.RIRI6_DB.prepare(
@@ -86,7 +86,7 @@ export async function readOrchestratorPlanState(env, { planId, ownerId, projectI
   }
   try {
     const plan = await env.RIRI6_DB.prepare(
-      "SELECT id, plan_json, status FROM orchestrator_plans WHERE id=?1 AND owner_id=?2 AND project_id=?3 LIMIT 1"
+      "SELECT id, plan_json, status, idempotency_key FROM orchestrator_plans WHERE id=?1 AND owner_id=?2 AND project_id=?3 LIMIT 1"
     ).bind(planId, ownerId, projectId).first();
     if (!plan) return { ok: false, status: 404, error: "orchestrator_plan_not_found" };
     let definition;
@@ -110,7 +110,7 @@ export async function readOrchestratorPlanState(env, { planId, ownerId, projectI
         state: row.state, result
       };
     });
-    return { ok: true, status: 200, plan: { ...definition, id: plan.id, state: plan.status }, tasks };
+    return { ok: true, status: 200, plan: { ...definition, id: plan.id, state: plan.status, idempotencyKey: plan.idempotency_key }, tasks };
   } catch {
     return { ok: false, status: 503, error: "orchestrator_plan_state_unavailable" };
   }
