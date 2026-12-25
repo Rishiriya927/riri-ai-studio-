@@ -115,7 +115,7 @@ test("restricts claims to the explicit read-only agent allowlist", async () => {
   });
   assert.equal(result.ok, true);
   assert.equal(result.task.agentId, "github-ops");
-  assert.match(db.calls[0].sql, /agent_id IN \(\?6,\?7\)/);
+  assert.match(db.calls[0].sql, /agent_id IN \(\?7,\?8\)/);
   assert.deepEqual(db.calls[0].args.slice(6), ["github-ops", "cloudflare-ops"]);
 });
 
