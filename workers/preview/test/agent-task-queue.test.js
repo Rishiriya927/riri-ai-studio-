@@ -140,3 +140,14 @@ test("always authorizes the project before querying agent registry", async () =>
   assert.equal(batch.statements[0].values[1], "project-a");
   assert.equal(batch.statements[1].values[1], "project-a");
 });
+
+
+test("rejects queue writes without a stable idempotency key", async () => {
+  const db = fakeDb({ enabled: 1 });
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan",
+    actionType: "read_repository", requiresApproval: false, objective: "Run a test"
+  }, async () => true);
+  assert.deepEqual(result, { ok: false, status: 400, error: "invalid_task" });
+  assert.equal(db.calls.length, 0);
+});
