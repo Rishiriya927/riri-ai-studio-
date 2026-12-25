@@ -117,8 +117,11 @@ export async function runRiRiBossPlan({
   timeoutMs = 10_000,
   fetchImpl = fetch
 }) {
-  if (typeof projectId !== "string" || !projectId.trim()) {
-    return { ok: false, status: 400, error: "trusted_project_scope_required" };
+  if (typeof ownerId !== "string" || !ownerId.trim() || ownerId.length > 128) {
+    return { ok: false, status: 401, error: "verified_owner_context_required" };
+  }
+  if (projectId !== "riri-6") {
+    return { ok: false, status: 403, error: "project_runtime_not_registered" };
   }
   const adapters = createRiRiAgentAdapters(env, fetchImpl);
   return runOrchestratorPlan({
