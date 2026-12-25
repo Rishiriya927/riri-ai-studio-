@@ -66,7 +66,16 @@ test("queues only first-wave tasks and reports dependencies as pending", async (
   assert.deepEqual(body.pending, [{ taskId: "review", dependsOn: ["inspect"] }]);
 });
 
-test("rejects plan intake without an explicit project scope", async () => {\n  const response = await handleOrchestratorApi(request({\n    cookie: "__Host-riri6_session=" + "A".repeat(43),\n    body: { plan, idempotencyKey: "unscoped-plan" }\n  }), envWithSession());\n  assert.equal(response.status, 400);\n  assert.equal((await response.json()).error, "invalid_project_id");\n});\n\ntest("rejects unknown request fields", async () => {
+test("rejects plan intake without an explicit project scope", async () => {
+  const response = await handleOrchestratorApi(request({
+    cookie: "__Host-riri6_session=" + "A".repeat(43),
+    body: { plan, idempotencyKey: "unscoped-plan" }
+  }), envWithSession());
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, "invalid_project_id");
+});
+
+test("rejects unknown request fields", async () => {
   const response = await handleOrchestratorApi(request({
     cookie: "__Host-riri6_session=" + "A".repeat(43),
     body: { plan, idempotencyKey: "plan-test-1", adapters: {} }
