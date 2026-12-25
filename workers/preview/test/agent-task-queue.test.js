@@ -117,3 +117,26 @@ test("propagates a queue write failure when no idempotent task exists", async ()
     /private database detail/
   );
 });
+
+test("rejects unscoped tasks before database access", async () => {
+  const db = fakeDb({ enabled: 1 });
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository",
+    requiresApproval: false, objective: "Unscoped task", idempotencyKey: "no-project"
+  }, async () => true);
+  assert.equal(result.error, "invalid_task");
+  assert.equal(db.calls.length, 0);
+});
+
+test("always authorizes the project before querying agent registry", async () => {
+  const db = fakeDb({ enabled: 1 });
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository",
+    requiresApproval: false, objective: "Scoped task", projectId: "project-a", idempotencyKey: "project-ok"
+  }, async (_actor, projectId) => projectId === "project-a");
+  assert.equal(result.ok, true);
+  assert.equal(db.calls.some(call => call.sql?.includes("FROM agent_registry")), true);
+  const batch = db.calls.find(call => call.kind === "batch");
+  assert.equal(batch.statements[0].values[1], "project-a");
+  assert.equal(batch.statements[1].values[1], "project-a");
+});
