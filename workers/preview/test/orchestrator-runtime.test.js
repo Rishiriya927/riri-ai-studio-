@@ -25,6 +25,7 @@ test("runs a validated plan through trusted agent adapters in dependency order",
     },
     context: {
       ownerId: "owner:test",
+      projectId: "project-a",
       traceId: "trace-1",
       inputByTaskId: { second: { objective: "Check security boundaries" } }
     }
@@ -61,7 +62,8 @@ test("returns a safe failed task result when an adapter is not configured", asyn
       summary: "Missing adapter",
       tasks: [{ taskId: "missing", agentId: "qa", operationId: "prepare_test_plan", objective: "Review" }]
     },
-    adapters: {}
+    adapters: {},
+    context: { projectId: "project-a" }
   });
 
   assert.equal(result.ok, true);
