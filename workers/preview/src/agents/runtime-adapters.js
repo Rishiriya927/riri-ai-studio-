@@ -44,3 +44,37 @@ export function createRiRiAgentAdapters(env, fetchImpl = fetch) {
     "cloudflare-ops": runDevOps("cloudflare-ops")
   };
 }
+
+// Queue executor bridge: task.projectId is populated only by the trusted claim
+// store. Convert it into adapter context explicitly; never read it from input.
+export function createRiRiTaskExecutor(env, fetchImpl = fetch) {
+  const adapters = createRiRiAgentAdapters(env, fetchImpl);
+  return async task => {
+    if (!task || typeof task !== "object" ||
+        typeof task.projectId !== "string" || !task.projectId.trim() ||
+        typeof task.agentId !== "string" || typeof task.operationId !== "string") {
+      return {
+        status: "blocked",
+        summary: "Task is missing its trusted project or operation scope.",
+        evidence: [],
+        blockedReason: "invalid_task_scope"
+      };
+    }
+    const adapter = adapters[task.agentId];
+    if (typeof adapter !== "function") {
+      return {
+        status: "failed",
+        summary: "No trusted runtime adapter is configured for this agent.",
+        evidence: [],
+        blockedReason: "adapter_not_configured"
+      };
+    }
+    return adapter({
+      agentId: task.agentId,
+      operationId: task.operationId,
+      objective: task.objective,
+      input: task.input ?? {},
+      context: { projectId: task.projectId }
+    });
+  };
+}
