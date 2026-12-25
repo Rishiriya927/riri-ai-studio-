@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { AGENTS } from "../src/agents/registry.js";
 import { trustedOperationPolicyForAgent } from "../src/agents/operation-policy.js";
 import { validateOrchestratorPlan } from "../src/agents/orchestrator-plan.js";
-import { createRiRiAgentAdapters } from "../src/agents/runtime-adapters.js";
+import { createRiRiAgentAdapters, runRiRiBossPlan } from "../src/agents/runtime-adapters.js";
 import { runOrchestratorPlan } from "../src/agents/orchestrator-runtime.js";
 
 const sha = "a".repeat(40);
@@ -84,4 +84,66 @@ test("rejects deployment and merge attempts at trusted plan validation", () => {
   });
   assert.equal(github.ok, false);
   assert.equal(cloudflare.ok, false);
+});
+
+
+test("Boss Agent composes both specialist adapters under trusted RiRi project scope", async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url: String(url), method: options?.method ?? "GET" });
+    if (String(url).includes("/branches/")) return json({ commit: { sha } });
+    if (String(url).includes("/workers/scripts")) return json({ success: true, result: [{ id: "riri6-api-preview" }] });
+    throw new Error("unexpected_provider_request");
+  };
+  const result = await runRiRiBossPlan({
+    env: {
+      GITHUB_READ_TOKEN: "github-read-token-123",
+      CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
+    },
+    ownerId: "verified-owner-1",
+    projectId: "riri-6",
+    plan: {
+      summary: "Boss Agent coordinates safe infrastructure checks",
+      tasks: [
+        { taskId: "github", agentId: "github-ops", operationId: "read_branch", objective: "Check development branch" },
+        { taskId: "cloudflare", agentId: "cloudflare-ops", operationId: "read_worker_metadata", objective: "Check preview Worker" }
+      ]
+    },
+    fetchImpl
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.completed, 2);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => call.method === "GET"));
+});
+
+test("Boss Agent fails closed for Banking App until a separate project runtime is registered", async () => {
+  let calls = 0;
+  const result = await runRiRiBossPlan({
+    env: {
+      GITHUB_READ_TOKEN: "github-read-token-123",
+      CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
+      CLOUDFLARE_ACCOUNT_ID: "a".repeat(32)
+    },
+    projectId: "banking-app",
+    plan: {
+      summary: "Cross-project request",
+      tasks: [{ taskId: "github", agentId: "github-ops", operationId: "read_branch", objective: "Read branch" }]
+    },
+    fetchImpl: async () => { calls += 1; throw new Error("must_not_call"); }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.blocked, 1);
+  assert.equal(result.results[0].status, "blocked");
+  assert.equal(calls, 0);
+});
+
+test("Boss Agent rejects missing trusted project context before planning", async () => {
+  const result = await runRiRiBossPlan({
+    env: {},
+    plan: { summary: "Missing scope", tasks: [] }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "trusted_project_scope_required");
 });
