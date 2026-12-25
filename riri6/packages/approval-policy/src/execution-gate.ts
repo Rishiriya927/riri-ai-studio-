@@ -18,8 +18,8 @@ export interface ApprovalExecutionResult {
 /**
  * Atomically consumes one approved action immediately before its protected side effect.
  * The UPDATE predicate binds approval ID, action, target, canonical request fingerprint,
- * expiry, and (when supplied) amount/currency to the approval record. A second caller
- * cannot consume the same approval because consumed_at must still be NULL.
+ * expiry, and budget. Budgeted approvals cannot be consumed without an explicit amount
+ * and matching currency; unbudgeted approvals cannot be used to authorize a spend.
  *
  * The caller MUST invoke this directly before execution and MUST NOT execute when
  * consumed is false. This primitive does not itself perform the protected side effect.
@@ -56,12 +56,18 @@ export async function consumeApprovalForExecution(
          AND expires_at > ?7
          AND consumed_at IS NULL
          AND (
-           (?8 IS NULL AND ?9 IS NULL)
+           (
+             ?8 IS NULL AND ?9 IS NULL
+             AND budget_limit_minor IS NULL
+             AND budget_currency IS NULL
+           )
            OR
-           (?8 IS NOT NULL AND ?9 IS NOT NULL
+           (
+             ?8 IS NOT NULL AND ?9 IS NOT NULL
              AND budget_limit_minor IS NOT NULL
              AND budget_currency = ?9
-             AND ?8 <= budget_limit_minor)
+             AND ?8 <= budget_limit_minor
+           )
          )`
     ).bind(
       now, executorId, approvalId, actionKind, targetId, requestFingerprint,
@@ -105,7 +111,6 @@ export async function recordApprovalExecutionOutcome(
   ).run();
 }
 
-
 /**
  * Consume the approval immediately before invoking a protected server-side executor.
  * A caller must treat an unauthorized result as a hard stop. The executor callback
@@ -119,6 +124,10 @@ export async function executeApprovedAction<T>(
   | { authorized: false; reason: ApprovalExecutionResult["reason"] }
   | { authorized: true; value: T }
 > {
+  // Validate the callback before consuming the single-use approval. Otherwise a
+  // malformed caller could burn an approval without reaching the protected action.
+  if (typeof execute !== "function") throw new TypeError("protected_executor_required");
+
   const authorization = await consumeApprovalForExecution(db, request);
   if (!authorization.consumed) {
     return { authorized: false, reason: authorization.reason };
