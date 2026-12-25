@@ -152,10 +152,11 @@ test("composes claimed-task consumer, GitHub developer adapter and durable resul
     batchSize: 2,
     claimNextTask: async () => claims.shift(),
     now: () => new Date("2026-12-25T00:00:00.000Z"),
-    fetchImpl: async () => response({ commit: { sha } })
+    fetchImpl: async url => { providerCalls.push(String(url)); return response({ commit: { sha } }); }
   });
   assert.equal(result.ok, true);
   assert.equal(result.processedCount, 1);
   assert.equal(result.processed[0].ok, true);
-  assert.equal(providerCalls.length, 0);
+  assert.equal(providerCalls.length, 1);
+  assert.match(providerCalls[0], /repos\\/Rishiriya927\\/riri-ai-studio-\\/branches\\/riri-6\\.0-development/);
 });
