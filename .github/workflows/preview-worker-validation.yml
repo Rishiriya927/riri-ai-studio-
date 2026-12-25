@@ -1,6 +1,9 @@
 name: RiRi 6.0 Preview Worker Validation
 
 on:
+  push:
+    branches:
+      - riri-6.0-development
   workflow_dispatch:
 
 permissions:
