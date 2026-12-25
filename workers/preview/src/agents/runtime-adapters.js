@@ -3,6 +3,7 @@ import { createDevOpsTeamRuntime } from "./devops-team-runtime.js";
 import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 import { consumeClaimedTaskBatch } from "./task-queue-consumer.js";
 import { runOrchestratorPlan } from "./orchestrator-runtime.js";
+import { buildRiRiBossPlan } from "./boss-planner.js";
 
 const BOSS_SPECIALIST_AGENT_IDS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 
@@ -48,7 +49,19 @@ export function createRiRiAgentAdapters(env, fetchImpl = fetch) {
   const orchestrator = async task => {
     const ownerId = task.context?.ownerId;
     const projectId = task.context?.projectId;
-    const plan = task.input?.plan;
+    let plan = task.input?.plan;
+    if (!plan) {
+      const generated = buildRiRiBossPlan(task.input?.goal);
+      if (!generated.ok) {
+        return {
+          status: "blocked",
+          summary: "Boss Agent could not create a safe read-only plan for this goal.",
+          evidence: [],
+          blockedReason: generated.error
+        };
+      }
+      plan = generated.plan;
+    }
     const result = await runRiRiBossPlan({
       env, plan, ownerId, projectId,
       traceId: task.input?.traceId,
