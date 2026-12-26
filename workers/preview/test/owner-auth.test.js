@@ -82,11 +82,15 @@ async function makeEnv(options = {}) {
   const RIRI6_DB = fakeDb();
   const limiter = fakeLimiter(options);
   const OWNER_PASSWORD_HASH = await createPasswordHash(PASSWORD);
+  RIRI6_DB.credentials.set("ri6-owner", {
+    owner_id: "ri6-owner",
+    credential_hash: OWNER_PASSWORD_HASH,
+    enabled: 1
+  });
   return {
     env: {
       RIRI6_DB,
       OWNER_ID: "ri6-owner",
-      OWNER_PASSWORD_HASH,
       OWNER_RATE_LIMIT_KEY: "test-only-hmac-key-long-enough-for-tests",
       RIRI6_APP_ORIGIN: ORIGIN,
       OWNER_LOGIN_LIMITER: limiter.namespace
@@ -132,14 +136,8 @@ test("password-only login fails closed and never creates an owner session", asyn
   assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
 });
 
-test("bootstrapped D1 owner credential authenticates without OWNER_PASSWORD_HASH secret", async () => {
-  const { env, db } = await makeEnv();
-  db.credentials.set("ri6-owner", {
-    owner_id: "ri6-owner",
-    credential_hash: env.OWNER_PASSWORD_HASH,
-    enabled: 1
-  });
-  delete env.OWNER_PASSWORD_HASH;
+test("bootstrapped D1 owner credential is the only accepted credential source", async () => {
+  const { env } = await makeEnv();
   const response = await handleOwnerAuth(
     await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
     env
@@ -254,4 +252,20 @@ test("session endpoint fails closed when the session database lookup errors", as
     ok: false,
     error: "auth_temporarily_unavailable"
   });
+});
+
+test("owner login fails closed when the D1 credential lookup errors even if a legacy hash is present", async () => {
+  const { env } = await makeEnv();
+  env.OWNER_PASSWORD_HASH = await createPasswordHash(PASSWORD);
+  env.RIRI6_DB = {
+    prepare() {
+      return { bind() { return this; }, async first() { throw new Error("D1 unavailable"); } };
+    }
+  };
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "auth_not_configured" });
 });
