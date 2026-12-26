@@ -91,7 +91,7 @@ test("end-to-end scheduled check uses real provider adapters and Boss report wit
         return new Response(JSON.stringify({ commit: { sha } }), { status: 200 });
       }
       if (parsed.pathname.endsWith("/commits/" + sha)) {
-        return new Response(JSON.stringify({ commit: { message: "E2E verified commit\\nDetails" } }), { status: 200 });
+        return new Response(JSON.stringify({ commit: { message: "E2E verified commit\nDetails" } }), { status: 200 });
       }
       if (parsed.pathname.endsWith("/actions/runs")) {
         return new Response(JSON.stringify({ workflow_runs: [{ name: "Preview tests", status: "completed", conclusion: "success" }] }), { status: 200 });
