@@ -23,6 +23,7 @@ new_sqlite_classes = ["OwnerLoginRateLimiter"]
 [ai]
 binding = "AI"
 
-# Scheduled checks are inert until DEVOPS_AUTONOMY_ENABLED is explicitly set to "true".
+# Runs the staging scheduler every five minutes. Agent execution remains
+# separately owner-enabled at runtime and fails closed without its gates.
 [triggers]
-crons = ["0 */6 * * *"]
+crons = ["*/5 * * * *"]
