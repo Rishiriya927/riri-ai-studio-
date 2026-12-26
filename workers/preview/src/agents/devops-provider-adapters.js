@@ -45,7 +45,7 @@ function githubAdapter(env, fetchImpl) {
       const sha = branchData.commit?.sha;
       if (typeof sha !== "string" || !/^[a-f0-9]{40}$/i.test(sha)) throw new Error("provider_invalid_response");
       const commit = await requestJson(fetchImpl, GITHUB_API + "/repos/" + REPOSITORY + "/commits/" + sha, headers, input.signal);
-      const message = boundedText(commit.commit?.message?.split("\\n")[0] || "Commit message unavailable.", 160);
+      const message = boundedText(commit.commit?.message?.split("\n")[0] || "Commit message unavailable.", 160);
       return { status: "completed", summary: "Latest development-branch commit " + sha.slice(0, 12) + ": " + message, evidence: evidence("github:commit:" + sha) };
     },
     async read_workflow_runs(input = {}) {
