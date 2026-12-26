@@ -133,7 +133,8 @@ export function publicAgentRuntimeStatus(env = {}) {
     typeof env.RIRI6_APP_ORIGIN === "string" && env.RIRI6_APP_ORIGIN.length > 0 &&
     Boolean(env.RIRI6_DB);
   const executionEnabled = env.AGENT_READONLY_EXECUTION_ENABLED === "true" && ownerContextConfigured;
-  const scheduledChecksEnabled = env.DEVOPS_AUTONOMY_ENABLED === "true";
+  const scheduledChecksEnabled = env.DEVOPS_READONLY_CHECKS_ENABLED === "true";
+  const taskLeaseRecoveryEnabled = env.DEVOPS_AUTONOMY_ENABLED === "true";
   return {
     execution: {
       enabled: executionEnabled,
@@ -143,6 +144,10 @@ export function publicAgentRuntimeStatus(env = {}) {
     scheduledChecks: {
       enabled: scheduledChecksEnabled,
       state: scheduledChecksEnabled ? "enabled" : "disabled"
+    },
+    taskLeaseRecovery: {
+      enabled: taskLeaseRecoveryEnabled,
+      state: taskLeaseRecoveryEnabled ? "enabled" : "disabled"
     },
     providers: {
       github: { configured: githubConfigured, state: githubConfigured ? "configured" : "configuration_missing" },
