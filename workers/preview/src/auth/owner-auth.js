@@ -97,8 +97,8 @@ async function rateLimit(env, ownerId, action) {
   return result;
 }
 
-// Handles only the owner auth endpoints. Configure OWNER_ID, OWNER_PASSWORD_HASH,
-// OWNER_RATE_LIMIT_KEY and RIRI6_APP_ORIGIN as preview-only secrets/vars before use.
+// Handles owner auth endpoints. Bootstrap credentials are read from D1; the legacy
+// OWNER_PASSWORD_HASH remains a preview-only compatibility fallback.
 export async function handleOwnerAuth(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -132,9 +132,11 @@ export async function handleOwnerAuth(request, env) {
   if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
 
   if (path === "/api/auth/login" && method === "POST") {
-    if (!env.OWNER_ID || !env.OWNER_PASSWORD_HASH || !env.OWNER_RATE_LIMIT_KEY || !env.RIRI6_APP_ORIGIN) {
+    if (!env.OWNER_ID || !env.OWNER_RATE_LIMIT_KEY || !env.RIRI6_APP_ORIGIN) {
       return json({ ok: false, error: "auth_not_configured" }, 503);
     }
+    const credentialHash = await ownerCredentialHash(env, env.OWNER_ID);
+    if (!credentialHash) return json({ ok: false, error: "auth_not_configured" }, 503);
     const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
     if (!body || typeof body.password !== "string" || body.password.length > 1024) {
       return json({ ok: false, error: "invalid_request" }, 400);
@@ -183,10 +185,12 @@ export async function handleOwnerAuth(request, env) {
   }
 
   if (path === "/api/auth/mfa/enroll" && method === "POST") {
-    if (!env.OWNER_ID || !env.OWNER_PASSWORD_HASH || !env.OWNER_RATE_LIMIT_KEY ||
+    if (!env.OWNER_ID || !env.OWNER_RATE_LIMIT_KEY ||
         typeof (env.OWNER_TOTP_ENCRYPTION_KEY ?? env.TOTP_ENCRYPTION_KEY) !== "string") {
       return json({ ok: false, error: "mfa_enrollment_not_configured" }, 503);
     }
+    const credentialHash = await ownerCredentialHash(env, env.OWNER_ID);
+    if (!credentialHash) return json({ ok: false, error: "mfa_enrollment_not_configured" }, 503);
     const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
     if (!body || typeof body.password !== "string" || body.password.length > 1024) {
       return json({ ok: false, error: "invalid_request" }, 400);
