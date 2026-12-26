@@ -46,7 +46,7 @@ test("explicit runtime activation enables only the bounded read-only agent allow
   const enabledIds = statements.filter(statement => statement.values[7] === 1).map(statement => statement.values[0]);
   assert.deepEqual(enabledIds, ["orchestrator", "github-ops", "cloudflare-ops"]);
   for (const statement of statements.filter(item => item.values[7] === 0)) {
-    assert.ok(["backend", "database", "qa", "security", "research"].includes(statement.values[0]));
+    assert.ok(["developer", "backend", "database", "qa", "security", "research"].includes(statement.values[0]));
   }
 });
 
