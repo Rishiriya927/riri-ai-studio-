@@ -23,8 +23,28 @@ function json(body, status = 200, headers = {}) {
 }
 
 function allowedOrigin(request, env) {
+  const configured = typeof env?.RIRI6_APP_ORIGIN === "string" ? env.RIRI6_APP_ORIGIN : "";
+  let expected;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol !== "https:" || parsed.origin !== configured) return false;
+    expected = parsed.origin;
+  } catch {
+    return false;
+  }
+
   const origin = request.headers.get("Origin");
-  return typeof origin === "string" && origin === env.RIRI6_APP_ORIGIN;
+  const referer = request.headers.get("Referer");
+  if (!origin && !referer) return false;
+  if (origin && origin !== expected) return false;
+  if (referer) {
+    try {
+      if (new URL(referer).origin !== expected) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 
@@ -70,6 +90,10 @@ export async function handleOwnerAuth(request, env) {
     return json({ ok: false, error: "not_found" }, 404);
   }
   if (!env?.RIRI6_DB) return json({ ok: false, error: "auth_unavailable" }, 503);
+
+  // Apply the same exact Origin/Referer check to read-only session inspection;
+  // GET endpoints can still leak authentication state and must be CSRF-safe.
+  if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
 
   if (path === "/api/auth/session" && method === "GET") {
     try {
