@@ -16,6 +16,14 @@ import { beginOwnerLogin, completeOwnerLogin } from "../../../packages/owner-aut
 import { importTotpEncryptionKey } from "../../../packages/owner-auth/src/totp-secret-vault";
 import { sessionCookie, csrfCookie, clearSessionCookie, clearCsrfCookie, generateCsrfToken } from "../../../packages/owner-auth/src/cookies";
 import { isAuthorized, type Permission } from "../../../packages/owner-auth/src/permissions";
+import { createDefaultAgentRegistry } from "../../../packages/master-director/src/registry";
+
+const registeredAgents = createDefaultAgentRegistry().list();
+const agentDisplayNames: Record<string, string> = {
+  "project-planner": "Project Planner",
+  "github-developer": "GitHub Developer",
+  "cloudflare-devops": "Cloudflare DevOps",
+};
 
 export interface Env {
   RIRI_DB?: D1Database;
@@ -502,9 +510,13 @@ export default {
       }
 
       if (request.method === "GET" && url.pathname === "/api/agents") {
-        return json({ ok: true, agents: [
-          { id: "project-planner", name: "Project Planner", capabilities: ["project planning", "episode outline", "story planning"], status: "available", execution: "not_connected" }
-        ] }, 200, origin);
+        return json({ ok: true, agents: registeredAgents.map((agent) => ({
+          id: agent.id,
+          name: agentDisplayNames[agent.id] ?? agent.id,
+          capabilities: agent.capabilities,
+          status: "registered",
+          execution: "not_connected"
+        })) }, 200, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/owner/summary") {
@@ -1101,7 +1113,12 @@ export default {
         const objective = textField(body?.objective, 2000);
         const agentId = textField(body?.agentId, 100);
         const projectId = typeof body?.projectId === "string" && body.projectId.trim() ? body.projectId.trim() : null;
-        if (!objective || !agentId) return json({ ok: false, error: "Objective and agentId are required" }, 400, origin);
+        if (!objective || !agentId || !projectId) {
+          return json({ ok: false, error: "Objective, registered agentId and projectId are required" }, 400, origin);
+        }
+        if (!registeredAgents.some((agent) => agent.id === agentId)) {
+          return json({ ok: false, error: "Unknown agentId; choose an agent returned by GET /api/agents" }, 400, origin);
+        }
         if (projectId) {
           const project = await env.RIRI_DB!.prepare(
             "SELECT id FROM projects WHERE id = ?"
