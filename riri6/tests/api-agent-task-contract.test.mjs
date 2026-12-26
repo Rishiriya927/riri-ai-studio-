@@ -23,11 +23,10 @@ test("task submission requires a project scope and a registered agent", () => {
   assert.match(api, /projectId are required/);
 });
 
-test("API exposes an owner-authorized, project-scoped execution path for registered agents", () => {
-  assert.match(api, /runAgent\(agent,\s*\{/);
+test("API execution endpoint queues owner-authorized project-scoped work for the scheduled worker", () => {
   assert.match(api, /\/api\/tasks\\\/\[a-f0-9-\]\{36\}\\\/execute/);
-  assert.match(api, /Only queued tasks can be executed/);
+  assert.match(api, /task\.execution_requested/);
+  assert.match(api, /scheduled-d1-queue/);
   assert.match(api, /Task project scope is invalid/);
-  assert.match(api, /executionMode: "in-process-provider-free"/);
-  assert.match(api, /tasks:submit/);
+  assert.doesNotMatch(api, /executionMode: "in-process-provider-free"/);
 });
