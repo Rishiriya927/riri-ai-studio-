@@ -12,7 +12,7 @@ test("API agent catalogue is derived from the shared three-agent registry", () =
   assert.match(api, /registeredAgents\.map\(\(agent\)/);
   assert.match(api, /execution: "not_connected"/);
   for (const id of ["project-planner", "github-developer", "cloudflare-devops"]) {
-    assert.match(registry, new RegExp("registry\\.register\\(" + id.replace(/-/g, "\\-") ));
+    assert.match(registry, new RegExp("registry\\.register\\(" + ({ "project-planner": "projectPlannerAgent", "github-developer": "githubDeveloperAgent", "cloudflare-devops": "cloudflareDevopsAgent" }[id]) + "\\)" ));
   }
 });
 
