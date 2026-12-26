@@ -147,7 +147,8 @@ test("bootstrapped D1 owner credential authenticates without OWNER_PASSWORD_HASH
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { ok: false, error: "mfa_not_configured" });
 });
-\ntest("invalid password increments the shared lockout counter", async () => {
+
+test("invalid password increments the shared lockout counter", async () => {
   const { env, limiter } = await makeEnv();
   const response = await handleOwnerAuth(
     await request("/api/auth/login", { method: "POST", body: { password: "Wrong-Password-123!" } }),
