@@ -131,7 +131,10 @@ test("owner can explicitly sync specs without enabling agents and the action is 
   assert.equal(body.activationRequested, false);
   assert.deepEqual(body.enabledAgentIds, []);
   assert.equal(db.batchCalls, 1);
-  assert.equal(db.batchStatements.length, AGENTS.length + 1);
+  assert.equal(db.batchStatements.length, AGENTS.length + 3);
+  assert.match(db.batchStatements[0].sql, /INSERT INTO projects/);
+  assert.match(db.batchStatements[1].sql, /INSERT INTO project_owners/);
+  assert.equal(db.batchStatements[1].values[1], "owner-1");
   assert.match(db.batchStatements.at(-1).sql, /INSERT INTO audit_logs/);
   assert.equal(db.batchStatements.at(-1).values[1], "owner-1");
 });
@@ -145,7 +148,7 @@ test("activation request is explicit and limited to read-only runtime agents", a
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.deepEqual(body.enabledAgentIds, ["orchestrator", "github-ops", "cloudflare-ops"]);
-  const enabled = db.batchStatements.slice(0, AGENTS.length)
+  const enabled = db.batchStatements.slice(2, 2 + AGENTS.length)
     .filter(statement => statement.values[7] === 1)
     .map(statement => statement.values[0]);
   assert.deepEqual(enabled, body.enabledAgentIds);
