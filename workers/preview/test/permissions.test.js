@@ -35,6 +35,7 @@ test("route permission registry explicitly maps protected capabilities", () => {
   assert.equal(permissionForRoute("GET", "/api/agents/tasks/123"), "agent_tasks:read");
   assert.equal(permissionForRoute("GET", "/api/agents/tasks/123/audit"), "agent_tasks:audit:read");
   assert.equal(permissionForRoute("POST", "/api/orchestrator/plans"), "orchestrator:plans:create");
+  assert.equal(permissionForRoute("POST", "/api/agents/registry/sync"), "agent_registry:sync");
   assert.equal(permissionForRoute("DELETE", "/api/agents/tasks/123"), null);
   assert.equal(permissionForRoute("GET", "/api/admin/secrets"), null);
 });
