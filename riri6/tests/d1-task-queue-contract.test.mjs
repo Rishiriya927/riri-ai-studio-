@@ -36,3 +36,25 @@ test("queue enforces a small bounded lease and result size", () => {
   assert.match(source, /leaseMs > 15 \* 60_000/);
   assert.match(source, /256_000/);
 });
+
+test("scheduled API worker processes only bounded project-scoped queue batches", () => {
+  const api = readFileSync(fileURLToPath(new URL("../apps/api-worker/src/index.ts", import.meta.url)), "utf8");
+  const worker = readFileSync(fileURLToPath(new URL("../packages/task-queue/src/worker.ts", import.meta.url)), "utf8");
+  const config = readFileSync(fileURLToPath(new URL("../apps/api-worker/wrangler.jsonc", import.meta.url)), "utf8");
+  assert.match(api, /async scheduled\(/);
+  assert.match(api, /queue\.recoverExpired\(\)/);
+  assert.match(api, /runProjectQueueBatch\(/);
+  assert.match(api, /SELECT DISTINCT project_id FROM agent_tasks/);
+  assert.match(worker, /batchSize > 3/);
+  assert.match(config, /"crons": \["\*\/5 \* \* \* \*"\]/);
+});
+
+test("owner execution endpoint only schedules durable queue work, never executes inline", () => {
+  const api = readFileSync(fileURLToPath(new URL("../apps/api-worker/src/index.ts", import.meta.url)), "utf8");
+  const routeStart = api.indexOf('const taskExecutionMatch = url.pathname.match');
+  const routeEnd = api.indexOf('if (request.method === "GET" && url.pathname === "/api/tasks")', routeStart);
+  const route = api.slice(routeStart, routeEnd);
+  assert.match(route, /task\.execution_requested/);
+  assert.match(route, /scheduled-d1-queue/);
+  assert.doesNotMatch(route, /runAgent\(/);
+});
