@@ -67,21 +67,18 @@ async function limiterObject(env, ownerId) {
 }
 
 async function ownerCredentialHash(env, ownerId) {
-  // The one-time bootstrap stores the canonical credential in D1. Prefer that
-  // record so bootstrap and runtime authentication share one source of truth.
+  // The one-time owner bootstrap is the sole credential source. A missing row,
+  // malformed row, or D1 error must fail closed; environment-secret fallback
+  // would bypass the bootstrap state and weaken the owner approval boundary.
   try {
     const row = await env.RIRI6_DB.prepare(
       "SELECT owner_id, credential_hash FROM owner_credentials WHERE owner_id = ?1 AND enabled = 1 LIMIT 1"
     ).bind(ownerId).first();
-    if (row) {
-      if (row.owner_id !== ownerId || typeof row.credential_hash !== "string") return null;
-      return row.credential_hash;
-    }
+    if (!row || row.owner_id !== ownerId || typeof row.credential_hash !== "string") return null;
+    return row.credential_hash;
   } catch {
-    // Older preview schemas may not yet have the bootstrap table. The legacy
-    // preview-only hash remains a compatibility path until schema is upgraded.
+    return null;
   }
-  return typeof env.OWNER_PASSWORD_HASH === "string" ? env.OWNER_PASSWORD_HASH : null;
 }
 
 async function rateLimit(env, ownerId, action) {
@@ -97,8 +94,7 @@ async function rateLimit(env, ownerId, action) {
   return result;
 }
 
-// Handles owner auth endpoints. Bootstrap credentials are read from D1; the legacy
-// OWNER_PASSWORD_HASH remains a preview-only compatibility fallback.
+// Handles owner auth endpoints. The canonical owner credential is read only from D1.
 export async function handleOwnerAuth(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
