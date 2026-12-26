@@ -31,12 +31,32 @@ test("builds one idempotent disabled-by-default upsert per approved agent spec",
   const statements = buildAgentRegistryStatements(db);
   assert.equal(statements.length, AGENTS.length);
   for (const statement of statements) {
-    assert.match(statement.sql, /ON CONFLICT\(id\) DO UPDATE/);
-    assert.match(statement.sql, /VALUES \(\?1, \?2, \?3, \?4, \?5, \?6, \?7, 0\)/);
-    assert.doesNotMatch(statement.sql, /enabled=excluded\.enabled/);
-    assert.equal(statement.values.length, 7);
+    assert.match(statement.sql, /ON CONFLICT\\(id\\) DO UPDATE/);
+    assert.match(statement.sql, /VALUES \\(\\?1, \\?2, \\?3, \\?4, \\?5, \\?6, \\?7, \\?8\\)/);
+    assert.match(statement.sql, /enabled=CASE WHEN excluded\\.enabled=1 THEN 1 ELSE agent_registry\\.enabled END/);
+    assert.equal(statement.values.length, 8);
+    assert.equal(statement.values[7], 0);
   }
   assert.deepEqual(statements.map(item => item.values[0]), AGENTS.map(agent => agent.id));
+});
+
+test("explicit runtime activation enables only the bounded read-only agent allowlist", () => {
+  const db = fakeDb();
+  const statements = buildAgentRegistryStatements(db, AGENTS, { enableReadOnlyRuntimeAgents: true });
+  const enabledIds = statements.filter(statement => statement.values[7] === 1).map(statement => statement.values[0]);
+  assert.deepEqual(enabledIds, ["orchestrator", "developer", "github-ops", "cloudflare-ops"]);
+  for (const statement of statements.filter(item => item.values[7] === 0)) {
+    assert.ok(["backend", "database", "qa", "security", "research"].includes(statement.values[0]));
+  }
+});
+
+test("rejects non-boolean activation flags before preparing statements", () => {
+  const db = fakeDb();
+  assert.throws(
+    () => buildAgentRegistryStatements(db, AGENTS, { enableReadOnlyRuntimeAgents: "true" }),
+    /invalid_registry_activation_option/
+  );
+  assert.equal(db.prepared.length, 0);
 });
 
 test("serializes capabilities and schemas as JSON", () => {
@@ -57,6 +77,13 @@ test("sync uses a single D1 batch and reports the number of specs", async () => 
   const result = await syncAgentRegistry(db);
   assert.deepEqual(result, { synced: AGENTS.length });
   assert.equal(db.batches, 1);
+});
+
+test("sync forwards an explicit read-only activation choice", async () => {
+  const db = fakeDb();
+  await syncAgentRegistry(db, AGENTS, { enableReadOnlyRuntimeAgents: true });
+  const enabled = db.prepared.filter(statement => statement.values[7] === 1).map(statement => statement.values[0]);
+  assert.deepEqual(enabled, ["orchestrator", "developer", "github-ops", "cloudflare-ops"]);
 });
 
 test("empty sync performs no database batch", async () => {
