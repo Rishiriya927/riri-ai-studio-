@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const read = (path) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
+const api = read("../apps/api-worker/src/index.ts");
+const registry = read("../packages/master-director/src/registry.ts");
+
+test("API agent catalogue is derived from the shared three-agent registry", () => {
+  assert.match(api, /createDefaultAgentRegistry\(\)\.list\(\)/);
+  assert.match(api, /registeredAgents\.map\(\(agent\)/);
+  assert.match(api, /execution: "not_connected"/);
+  for (const id of ["project-planner", "github-developer", "cloudflare-devops"]) {
+    assert.match(registry, new RegExp("registry\\.register\\(" + id.replace(/-/g, "\\-") ));
+  }
+});
+
+test("task submission requires a project scope and a registered agent", () => {
+  assert.match(api, /!objective \|\| !agentId \|\| !projectId/);
+  assert.match(api, /registeredAgents\.some\(\(agent\) => agent\.id === agentId\)/);
+  assert.match(api, /Unknown agentId/);
+  assert.match(api, /projectId is required/);
+});
