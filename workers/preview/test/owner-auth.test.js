@@ -8,8 +8,10 @@ const PASSWORD = "Correct-Horse-Battery-42!";
 
 function fakeDb() {
   const rows = [];
+  const credentials = new Map();
   return {
     rows,
+    credentials,
     prepare(sql) {
       let values = [];
       return {
@@ -32,6 +34,9 @@ function fakeDb() {
         async first() {
           if (sql.includes("FROM owner_sessions")) {
             return rows.find(row => row.token_digest === values[0] && row.revoked_at === null && row.expires_at > values[1]) ?? null;
+          }
+          if (sql.includes("FROM owner_credentials")) {
+            return credentials.get(values[0]) ?? null;
           }
           return null;
         }
@@ -126,7 +131,23 @@ test("password-only login fails closed and never creates an owner session", asyn
   assert.equal(db.rows.length, 0);
   assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
 });
-test("invalid password increments the shared lockout counter", async () => {
+
+test("bootstrapped D1 owner credential authenticates without OWNER_PASSWORD_HASH secret", async () => {
+  const { env, db } = await makeEnv();
+  db.credentials.set("ri6-owner", {
+    owner_id: "ri6-owner",
+    credential_hash: env.OWNER_PASSWORD_HASH,
+    enabled: 1
+  });
+  delete env.OWNER_PASSWORD_HASH;
+  const response = await handleOwnerAuth(
+    await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
+    env
+  );
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, error: "mfa_not_configured" });
+});
+\ntest("invalid password increments the shared lockout counter", async () => {
   const { env, limiter } = await makeEnv();
   const response = await handleOwnerAuth(
     await request("/api/auth/login", { method: "POST", body: { password: "Wrong-Password-123!" } }),
