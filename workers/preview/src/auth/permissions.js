@@ -36,7 +36,8 @@ const ROUTE_PERMISSIONS = new Map([
   ["GET /api/agents/tasks/:taskId/audit", "agent_tasks:audit:read"],
   ["POST /api/orchestrator/plans", "orchestrator:plans:create"],
   ["POST /api/orchestrator/plans/:planId/advance", "orchestrator:plans:advance"],
-  ["POST /api/agents/execute", "agent_tasks:execute"]
+  ["POST /api/agents/execute", "agent_tasks:execute"],
+  ["POST /api/agents/registry/sync", "agent_registry:sync"]
 ]);
 
 function routePermission(method, pathname) {
@@ -44,6 +45,7 @@ function routePermission(method, pathname) {
   if (method === "POST" && pathname === "/api/orchestrator/plans") return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans");
   if (method === "POST" && pathname.startsWith("/api/orchestrator/plans/") && pathname.endsWith("/advance") && pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).length > 0 && !pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).includes("/")) return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans/:planId/advance");
   if (method === "POST" && pathname === "/api/agents/execute") return ROUTE_PERMISSIONS.get("POST /api/agents/execute");
+  if (method === "POST" && pathname === "/api/agents/registry/sync") return ROUTE_PERMISSIONS.get("POST /api/agents/registry/sync");
   if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+\/audit$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId/audit");
   }

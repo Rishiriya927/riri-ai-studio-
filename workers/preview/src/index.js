@@ -5,6 +5,7 @@ import { handleOwnerAuth } from "./auth/owner-auth.js";
 import { handleAgentTaskApi } from "./agents/task-api.js";
 import { handleOrchestratorApi, handleOrchestratorAdvanceApi } from "./agents/orchestrator-api.js";
 import { handleAgentExecutionApi } from "./agents/task-execution-api.js";
+import { handleAgentRegistrySyncApi } from "./agents/registry-sync-api.js";
 import { runScheduledDevOpsCheck } from "./agents/devops-scheduled-check.js";
 import { recoverExpiredAgentTasks } from "./agents/task-lease-recovery.js";
 import { runScheduledAgentTaskBatch } from "./agents/scheduled-task-worker.js";
@@ -83,6 +84,23 @@ export default {
           "Access-Control-Max-Age": "86400",
           "Vary": "Origin"
         }
+      });
+    }
+
+    if (url.pathname === "/api/agents/registry/sync") {
+      const registryResponse = await handleAgentRegistrySyncApi(request, env);
+      const headers = new Headers(registryResponse.headers);
+      if (origin && ALLOWED_ORIGINS.has(origin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+        headers.set("Access-Control-Allow-Headers", "Content-Type");
+        headers.set("Access-Control-Allow-Credentials", "true");
+        headers.append("Vary", "Origin");
+      }
+      return new Response(registryResponse.body, {
+        status: registryResponse.status,
+        statusText: registryResponse.statusText,
+        headers
       });
     }
 
