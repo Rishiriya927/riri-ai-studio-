@@ -65,7 +65,8 @@ test("public runtime status distinguishes disabled execution from provider confi
 test("public runtime status reports readiness booleans without exposing credentials", () => {
   const status = publicAgentRuntimeStatus({
     AGENT_READONLY_EXECUTION_ENABLED: "true",
-    DEVOPS_AUTONOMY_ENABLED: "true",
+    DEVOPS_READONLY_CHECKS_ENABLED: "true",
+    DEVOPS_AUTONOMY_ENABLED: "false",
     OWNER_ID: "owner-1",
     RIRI6_APP_ORIGIN: "https://riri6-staging.pages.dev",
     RIRI6_DB: {},
@@ -75,6 +76,7 @@ test("public runtime status reports readiness booleans without exposing credenti
   });
   assert.equal(status.execution.enabled, true);
   assert.equal(status.scheduledChecks.enabled, true);
+  assert.equal(status.taskLeaseRecovery.enabled, false);
   assert.equal(status.providers.github.configured, true);
   assert.equal(status.providers.cloudflare.configured, true);
   assert.equal(JSON.stringify(status).includes("read-token-value"), false);
