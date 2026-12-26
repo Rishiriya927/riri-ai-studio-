@@ -1,0 +1,33 @@
+name: RiRi 6.0 Preview Deployment Launcher
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_preview:
+        description: "Deploy the isolated RiRi 6.0 Preview Worker (tests and dry-run run first)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  dispatch-development-preview:
+    if: github.repository == 'Rishiriya927/riri-ai-studio-' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch the protected development-branch workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEPLOY_PREVIEW: ${{ inputs.deploy_preview }}
+        run: |
+          set -euo pipefail
+          gh workflow run preview-worker-deploy.yml \
+            --repo "$GH_REPO" \
+            --ref riri-6.0-development \
+            -f "deploy_preview=$DEPLOY_PREVIEW"
+          echo "Dispatched preview-worker-deploy.yml on riri-6.0-development."
+          echo "The development workflow performs its own tests and dry-run before any optional Preview deployment."
