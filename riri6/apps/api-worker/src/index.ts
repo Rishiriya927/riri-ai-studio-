@@ -1109,24 +1109,20 @@ export default {
       if (request.method === "POST" && taskExecutionMatch) {
         const taskId = taskExecutionMatch[1];
         const task = await env.RIRI_DB!.prepare(
-          "SELECT id, project_id, agent_id, objective, status FROM agent_tasks WHERE id = ?"
-        ).bind(taskId).first<{ id: string; project_id: string; agent_id: string; objective: string; status: string }>();
+          "SELECT id, project_id, status FROM agent_tasks WHERE id = ?"
+        ).bind(taskId).first<{ id: string; project_id: string; status: string }>();
         if (!task) return json({ ok: false, error: "Task not found" }, 404, origin);
-        if (task.status !== "queued") return json({ ok: false, error: "Only queued tasks can be executed by this endpoint" }, 409, origin);
+        if (task.status !== "queued") return json({ ok: false, error: "Only queued tasks can be scheduled" }, 409, origin);
         if (!task.project_id) return json({ ok: false, error: "Task has no project scope" }, 409, origin);
         const project = await env.RIRI_DB!.prepare(
           "SELECT id FROM projects WHERE id = ?"
         ).bind(task.project_id).first<{ id: string }>();
         if (!project) return json({ ok: false, error: "Task project scope is invalid" }, 409, origin);
-        const agent = createDefaultAgentRegistry().get(task.agent_id);
-        const result = await runAgent(agent, {
-          task: { id: task.id, projectId: task.project_id, objective: task.objective, requestedBy: principal.ownerId },
-          now: new Date().toISOString(),
-          attempt: 1,
-        });
-        // Execution is deliberately in-process and provider-free in this round.
-        // Durable claims, result persistence, retries and execution audit belong to Round 3.
-        return json({ ok: true, executionMode: "in-process-provider-free", result }, 200, origin);
+        await env.RIRI_DB!.prepare(
+          "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?, ?, ?, ?, ?, ?)"
+        ).bind(crypto.randomUUID(), principal.ownerId, "task.execution_requested", "agent_task", task.id,
+          JSON.stringify({ projectId: task.project_id, executionMode: "scheduled-d1-queue" })).run();
+        return json({ ok: true, status: "queued", executionMode: "scheduled-d1-queue", taskId: task.id }, 202, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/tasks") {
