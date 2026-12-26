@@ -10,10 +10,12 @@ function makeDb({ schemaComplete = true } = {}) {
     "output_schema_json", "permission_scope", "enabled", "created_at", "updated_at"
   ];
   const prepared = [];
+  const sessions = [];
   let batchCalls = 0;
   let batchStatements = [];
   return {
     prepared,
+    sessions,
     get batchCalls() { return batchCalls; },
     get batchStatements() { return batchStatements; },
     prepare(sql) {
@@ -21,6 +23,28 @@ function makeDb({ schemaComplete = true } = {}) {
         sql,
         values: [],
         bind(...values) { statement.values = values; return statement; },
+        async run() {
+          if (sql.includes("INSERT INTO owner_sessions")) {
+            sessions.push({
+              id: statement.values[0],
+              owner_id: statement.values[1],
+              token_digest: statement.values[2],
+              created_at: statement.values[3],
+              expires_at: statement.values[4],
+              revoked_at: null,
+              mfa_verified: 1
+            });
+            return { meta: { changes: 1 } };
+          }
+          return { meta: { changes: 0 } };
+        },
+        async first() {
+          if (sql.includes("FROM owner_sessions")) {
+            return sessions.find(row => row.token_digest === statement.values[0] &&
+              row.revoked_at === null && row.expires_at > statement.values[1] && row.mfa_verified === 1) ?? null;
+          }
+          return null;
+        },
         async all() {
           if (sql === "PRAGMA table_info(agent_registry)") {
             return { results: (schemaComplete ? columns : columns.filter(name => name !== "enabled")).map(name => ({ name })) };
