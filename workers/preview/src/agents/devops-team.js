@@ -132,8 +132,9 @@ export function getDevOpsConfigurationReadiness(env = {}) {
     cloudflareReadToken: typeof env.CLOUDFLARE_READ_TOKEN === "string" && env.CLOUDFLARE_READ_TOKEN.length > 10,
     cloudflareAccountId: typeof env.CLOUDFLARE_ACCOUNT_ID === "string" && /^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID),
     readOnlyCheckEnablement: env.DEVOPS_READONLY_CHECKS_ENABLED === "true",
-    ownerEnablement: env.DEVOPS_AUTONOMY_ENABLED === "true"
+    taskLeaseRecoveryEnabled: env.DEVOPS_AUTONOMY_ENABLED === "true"
   };
-  const missing = Object.entries(checks).filter(([, ready]) => !ready).map(([name]) => name);
+  const requiredForReadOnlyChecks = ["githubReadToken", "cloudflareReadToken", "cloudflareAccountId", "readOnlyCheckEnablement"];
+  const missing = requiredForReadOnlyChecks.filter(name => checks[name] !== true);
   return { ready: missing.length === 0, checks, missing };
 }
