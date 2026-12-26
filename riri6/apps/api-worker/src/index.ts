@@ -18,6 +18,8 @@ import { sessionCookie, csrfCookie, clearSessionCookie, clearCsrfCookie, generat
 import { isAuthorized, type Permission } from "../../../packages/owner-auth/src/permissions";
 import { createDefaultAgentRegistry } from "../../../packages/master-director/src/registry";
 import { runAgent } from "../../../packages/agent-core/src/index";
+import { D1TaskQueue } from "../../../packages/task-queue/src/d1-task-queue";
+import { runProjectQueueBatch } from "../../../packages/task-queue/src/worker";
 
 const registeredAgents = createDefaultAgentRegistry().list();
 const agentDisplayNames: Record<string, string> = {
@@ -1165,5 +1167,36 @@ export default {
     } catch {
       return json({ ok: false, error: "Internal server error" }, 500, origin);
     }
+  },
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (!env.RIRI_DB) return;
+    ctx.waitUntil((async () => {
+      const db = env.RIRI_DB as unknown as import("../../../packages/task-queue/src/d1-task-queue").D1QueueDatabase;
+      const queue = new D1TaskQueue(db);
+      await queue.recoverExpired();
+      const projects = await env.RIRI_DB!.prepare(
+        "SELECT DISTINCT project_id FROM agent_tasks WHERE status='queued' AND project_id IS NOT NULL ORDER BY project_id LIMIT 5"
+      ).all<{ project_id: string }>();
+      for (const row of projects.results ?? []) {
+        const projectId = row.project_id;
+        if (!projectId) continue;
+        await runProjectQueueBatch({
+          db,
+          projectId,
+          agentIds: ["project-planner", "github-developer", "cloudflare-devops"],
+          batchSize: 3,
+          execute: async task => {
+            const agent = createDefaultAgentRegistry().get(task.agent_id);
+            const result = await runAgent(agent, {
+              task: { id: task.id, projectId: task.project_id, objective: task.objective, requestedBy: "system:queue-worker" },
+              now: new Date().toISOString(),
+              attempt: task.attempt_count
+            });
+            if (result.status === "failed") throw new Error("agent_execution_failed");
+            return result;
+          }
+        });
+      }
+    })());
   },
 };
