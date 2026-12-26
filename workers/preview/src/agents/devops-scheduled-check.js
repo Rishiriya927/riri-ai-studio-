@@ -8,8 +8,8 @@ export async function runScheduledDevOpsCheck(env, {
   log = value => console.log(value)
 } = {}) {
   const configurationReadiness = getDevOpsConfigurationReadiness(env);
-  if (!configurationReadiness.checks.ownerEnablement) {
-    return { ok: true, state: "disabled", reason: "owner_enablement_required", configurationReadiness };
+  if (!configurationReadiness.checks.readOnlyCheckEnablement) {
+    return { ok: true, state: "disabled", reason: "read_only_check_enablement_required", configurationReadiness };
   }
   const planResult = createDevOpsCheckPlan({
     repository: "Rishiriya927/riri-ai-studio-",
