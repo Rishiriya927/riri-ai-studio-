@@ -80,9 +80,9 @@ function request({ cookie, body = { activateReadOnlyRuntimeAgents: false }, orig
   const headers = new Headers();
   if (origin) headers.set("Origin", origin);
   if (cookie) headers.set("Cookie", cookie);
-  if (body !== undefined) headers.set("Content-Type", "application/json");
+  if (body !== undefined && method !== "GET" && method !== "HEAD") headers.set("Content-Type", "application/json");
   return new Request("https://preview.example/api/agents/registry/sync", {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+    method, headers, body: method === "GET" || method === "HEAD" || body === undefined ? undefined : JSON.stringify(body)
   });
 }
 
