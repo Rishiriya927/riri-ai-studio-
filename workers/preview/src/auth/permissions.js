@@ -2,6 +2,33 @@ import { getOwnerSession } from "./owner-session.js";
 
 const SESSION_COOKIE = "__Host-riri6_session";
 
+// Cookie-authenticated API requests must prove the exact configured browser
+// origin. Accept Referer-only requests for browser GETs that omit Origin.
+function isTrustedBrowserRequest(request, env) {
+  const configured = typeof env?.RIRI6_APP_ORIGIN === "string" ? env.RIRI6_APP_ORIGIN.trim() : "";
+  let expectedOrigin;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol !== "https:" || parsed.origin !== configured) return false;
+    expectedOrigin = parsed.origin;
+  } catch {
+    return false;
+  }
+
+  const origin = request.headers.get("Origin");
+  const referer = request.headers.get("Referer");
+  if (!origin && !referer) return false;
+  if (origin && origin !== expectedOrigin) return false;
+  if (referer) {
+    try {
+      if (new URL(referer).origin !== expectedOrigin) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Explicit route-to-capability registry. Unlisted paths/methods are denied.
 const ROUTE_PERMISSIONS = new Map([
   ["POST /api/agents/tasks", "agent_tasks:create"],
@@ -17,10 +44,10 @@ function routePermission(method, pathname) {
   if (method === "POST" && pathname === "/api/orchestrator/plans") return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans");
   if (method === "POST" && pathname.startsWith("/api/orchestrator/plans/") && pathname.endsWith("/advance") && pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).length > 0 && !pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).includes("/")) return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans/:planId/advance");
   if (method === "POST" && pathname === "/api/agents/execute") return ROUTE_PERMISSIONS.get("POST /api/agents/execute");
-  if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+\/audit$/.test(pathname)) {
+  if (method === "GET" && /^\\/api\\/agents\\/tasks\\/[^/]+\\/audit$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId/audit");
   }
-  if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+$/.test(pathname)) {
+  if (method === "GET" && /^\\/api\\/agents\\/tasks\\/[^/]+$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId");
   }
   return null;
@@ -35,6 +62,9 @@ export async function authorizeOwnerRequest(request, env, options = {}) {
   if (!permission) return { allowed: false, status: 403, reason: "permission_denied" };
   if (!env?.RIRI6_DB || typeof env.OWNER_ID !== "string" || !env.OWNER_ID.trim()) {
     return { allowed: false, status: 503, reason: "authorization_unavailable" };
+  }
+  if (!isTrustedBrowserRequest(request, env)) {
+    return { allowed: false, status: 403, reason: "origin_not_allowed" };
   }
   let session;
   try {
