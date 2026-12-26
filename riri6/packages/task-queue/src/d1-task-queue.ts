@@ -43,7 +43,7 @@ export class D1TaskQueue {
     `).bind(claimToken, expires, now, now, projectId, ...agentIds, projectId);
     const result = await claim.first<ClaimedTask>();
     if (!result) return null;
-    if (result.project_id !== projectId || result.claim_token !== claimToken || result.status === "queued") throw new Error("Queue claim scope verification failed.");
+    if (result.project_id !== projectId || result.claim_token !== claimToken) throw new Error("Queue claim scope verification failed.");
     const audit = await this.db.prepare(
       "INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json) VALUES (?,?,?,?,?,?)"
     ).bind(crypto.randomUUID(), actorId, "task.claimed", "agent_task", result.id,
@@ -93,14 +93,23 @@ export class D1TaskQueue {
   async recoverExpired(nowMs = Date.now()): Promise<number> {
     if (!Number.isFinite(nowMs)) throw new Error("Invalid queue clock.");
     const now = iso(nowMs);
-    const result = await this.db.prepare(`
-      UPDATE agent_tasks SET
-        status=CASE WHEN attempt_count < max_attempts THEN 'queued' ELSE 'failed' END,
-        last_error='lease_expired', claim_token=NULL, lease_expires_at=NULL,
-        completed_at=CASE WHEN attempt_count >= max_attempts THEN ? ELSE NULL END,
-        updated_at=?
-      WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?
-    `).bind(now, now, now).run();
-    return result.meta?.changes ?? 0;
+    const results = await this.db.batch([
+      this.db.prepare(`
+        UPDATE agent_tasks SET
+          status=CASE WHEN attempt_count < max_attempts THEN 'queued' ELSE 'failed' END,
+          last_error='lease_expired', claim_token=NULL, lease_expires_at=NULL,
+          completed_at=CASE WHEN attempt_count >= max_attempts THEN ? ELSE NULL END,
+          updated_at=?
+        WHERE status='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<=?
+      `).bind(now, now, now),
+      this.db.prepare(`
+        INSERT INTO audit_logs (id,actor_id,action,target_type,target_id,detail_json)
+        SELECT lower(hex(randomblob(16))), 'system:queue-worker', 'task.lease_recovered',
+          'agent_task', id, json_object('projectId',project_id,'status',status,'attempt',attempt_count)
+        FROM agent_tasks WHERE last_error='lease_expired' AND updated_at=?
+      `).bind(now)
+    ]);
+    if (!results[0]?.success || !results[1]?.success) throw new Error("Lease recovery audit failed.");
+    return results[0].meta?.changes ?? 0;
   }
 }
