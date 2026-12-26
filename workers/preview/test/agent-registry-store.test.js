@@ -31,9 +31,9 @@ test("builds one idempotent disabled-by-default upsert per approved agent spec",
   const statements = buildAgentRegistryStatements(db);
   assert.equal(statements.length, AGENTS.length);
   for (const statement of statements) {
-    assert.match(statement.sql, /ON CONFLICT\\(id\\) DO UPDATE/);
-    assert.match(statement.sql, /VALUES \\(\\?1, \\?2, \\?3, \\?4, \\?5, \\?6, \\?7, \\?8\\)/);
-    assert.match(statement.sql, /enabled=CASE WHEN excluded\\.enabled=1 THEN 1 ELSE agent_registry\\.enabled END/);
+    assert.ok(statement.sql.includes("ON CONFLICT(id) DO UPDATE"));
+    assert.ok(statement.sql.includes("VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)"));
+    assert.ok(statement.sql.includes("enabled=CASE WHEN excluded.enabled=1 THEN 1 ELSE agent_registry.enabled END"));
     assert.equal(statement.values.length, 8);
     assert.equal(statement.values[7], 0);
   }
