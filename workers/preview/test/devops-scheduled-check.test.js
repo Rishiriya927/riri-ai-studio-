@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { runScheduledDevOpsCheck } from "../src/agents/devops-scheduled-check.js";
 import { createDevOpsProviderAdapters } from "../src/agents/devops-provider-adapters.js";
 
-test("scheduled checks remain disabled until explicitly enabled by owner", async () => {
+test("scheduled read-only checks remain disabled until explicitly enabled by owner", async () => {
   const result = await runScheduledDevOpsCheck({});
   assert.equal(result.state, "disabled");
 });
@@ -23,7 +23,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
     }
   };
   const result = await runScheduledDevOpsCheck({
-    DEVOPS_AUTONOMY_ENABLED: "true",
+    DEVOPS_READONLY_CHECKS_ENABLED: "true",
     GITHUB_READ_TOKEN: "test-github-read-token",
     CLOUDFLARE_READ_TOKEN: "test-cloudflare-read-token",
     CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef"
@@ -38,7 +38,7 @@ test("chief orchestrator aggregates both provider agents into a bounded report",
 });
 
 test("scheduled checks report missing provider credentials as partial, not success", async () => {
-  const result = await runScheduledDevOpsCheck({ DEVOPS_AUTONOMY_ENABLED: "true" }, {
+  const result = await runScheduledDevOpsCheck({ DEVOPS_READONLY_CHECKS_ENABLED: "true" }, {
     adapters: { "github-ops": {}, "cloudflare-ops": {} },
     now: () => new Date("2026-12-22T12:00:00.000Z"),
     log: () => {}
@@ -111,7 +111,7 @@ test("end-to-end scheduled check uses real provider adapters and Boss report wit
     return new Response(JSON.stringify({ error: "unexpected_provider_request" }), { status: 404 });
   };
   const env = {
-    DEVOPS_AUTONOMY_ENABLED: "true",
+    DEVOPS_READONLY_CHECKS_ENABLED: "true",
     GITHUB_READ_TOKEN: "test-github-read-token",
     CLOUDFLARE_READ_TOKEN: "test-cloudflare-read-token",
     CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef"
