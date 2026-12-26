@@ -1,6 +1,12 @@
 name: RiRi 6.0 Preview Worker Deployment
 
 on:
+  push:
+    branches:
+      - riri-6.0-development
+    paths:
+      - ".github/workflows/preview-worker-deploy.yml"
+      - "workers/preview/**"
   workflow_dispatch:
     inputs:
       deploy_preview:
