@@ -5,7 +5,7 @@ import { assertAgentRegistrySchema } from "./registry-schema-check.js";
 import { buildAgentRegistryStatements } from "./registry-store.js";
 
 const MAX_BODY_BYTES = 1024;
-const READ_ONLY_RUNTIME_AGENT_IDS = ["orchestrator", "developer", "github-ops", "cloudflare-ops"];
+const READ_ONLY_RUNTIME_AGENT_IDS = ["orchestrator", "github-ops", "cloudflare-ops"];
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
