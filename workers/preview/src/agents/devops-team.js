@@ -131,6 +131,7 @@ export function getDevOpsConfigurationReadiness(env = {}) {
     githubReadToken: typeof env.GITHUB_READ_TOKEN === "string" && env.GITHUB_READ_TOKEN.length > 10,
     cloudflareReadToken: typeof env.CLOUDFLARE_READ_TOKEN === "string" && env.CLOUDFLARE_READ_TOKEN.length > 10,
     cloudflareAccountId: typeof env.CLOUDFLARE_ACCOUNT_ID === "string" && /^[a-f0-9]{32}$/i.test(env.CLOUDFLARE_ACCOUNT_ID),
+    readOnlyCheckEnablement: env.DEVOPS_READONLY_CHECKS_ENABLED === "true",
     ownerEnablement: env.DEVOPS_AUTONOMY_ENABLED === "true"
   };
   const missing = Object.entries(checks).filter(([, ready]) => !ready).map(([name]) => name);
