@@ -86,7 +86,7 @@ test("BankSaathi agent provider calls are pinned to its own repository and proje
     currency: "INR",
   }, "2026-12-26T00:00:00.000Z");
 
-  assert.equal(result.status, "succeeded");
+  assert.equal(result.status, "blocked", "Cloudflare remains fail-closed until BankSaathi resources are registered");
   assert.ok(calls.length > 0);
   for (const call of calls) {
     assert.equal(call.input.projectId, BANKSAATHI_PROJECT_ID);
