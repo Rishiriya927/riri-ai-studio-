@@ -144,7 +144,7 @@ test("activation request is explicit and limited to read-only runtime agents", a
   }), env);
   assert.equal(response.status, 200);
   const body = await response.json();
-  assert.deepEqual(body.enabledAgentIds, ["orchestrator", "developer", "github-ops", "cloudflare-ops"]);
+  assert.deepEqual(body.enabledAgentIds, ["orchestrator", "github-ops", "cloudflare-ops"]);
   const enabled = db.batchStatements.slice(0, AGENTS.length)
     .filter(statement => statement.values[7] === 1)
     .map(statement => statement.values[0]);
