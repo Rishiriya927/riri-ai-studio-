@@ -120,10 +120,12 @@ test("GitHub commit adapter inspects only the current development branch head", 
     calls.push({ url: String(url), method: options.method });
     return String(url).includes("/branches/")
       ? new Response(JSON.stringify({ commit: { sha } }), { status: 200 })
-      : new Response(JSON.stringify({ commit: { message: "Latest safe commit\\nDetails" } }), { status: 200 });
+      : new Response(JSON.stringify({ commit: { message: "Latest safe commit\nDetails" } }), { status: 200 });
   });
   const result = await adapters["github-ops"].read_commit();
   assert.match(result.summary, new RegExp(sha.slice(0, 12)));
+  assert.match(result.summary, /Latest safe commit/);
+  assert.doesNotMatch(result.summary, /Details/);
   assert.equal(calls.length, 2);
   assert.equal(calls.every(call => call.method === "GET"), true);
   assert.equal(calls.every(call => call.url.includes("riri-6.0-development") || call.url.includes(sha)), true);
