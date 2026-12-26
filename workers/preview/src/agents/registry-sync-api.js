@@ -45,9 +45,19 @@ export async function handleAgentRegistrySyncApi(request, env) {
 
   try {
     await assertAgentRegistrySchema(env.RIRI6_DB);
-    const statements = buildAgentRegistryStatements(env.RIRI6_DB, AGENTS, {
-      enableReadOnlyRuntimeAgents: body.activateReadOnlyRuntimeAgents
-    });
+    // Establish the canonical RiRi 6.0 project and verified owner mapping
+    // before the registry is made available to project-scoped task APIs.
+    const statements = [
+      env.RIRI6_DB.prepare(
+        "INSERT INTO projects (id, name, description, status) VALUES ('riri-6', 'RiRi 6.0', 'RiRi AI Autonomous Business OS 6.0', 'active') ON CONFLICT(id) DO NOTHING"
+      ),
+      env.RIRI6_DB.prepare(
+        "INSERT INTO project_owners (id, project_id, owner_id, role) VALUES (?1, 'riri-6', ?2, 'owner') ON CONFLICT(project_id, owner_id) DO NOTHING"
+      ).bind(crypto.randomUUID(), authorization.principal.id),
+      ...buildAgentRegistryStatements(env.RIRI6_DB, AGENTS, {
+        enableReadOnlyRuntimeAgents: body.activateReadOnlyRuntimeAgents
+      })
+    ];
     const enabledAgentIds = body.activateReadOnlyRuntimeAgents ? READ_ONLY_RUNTIME_AGENT_IDS : [];
     statements.push(env.RIRI6_DB.prepare(
       "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json) VALUES (?1, ?2, 'agent_registry_synced', 'agent_registry', ?3, ?4)"
