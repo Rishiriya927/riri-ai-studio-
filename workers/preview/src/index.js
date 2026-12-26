@@ -38,9 +38,14 @@ function json(data, status = 200, origin = "") {
 
 export default {
   async scheduled(controller, env, ctx) {
-    const checks = [runScheduledDevOpsCheck(env)];
-    // Lease recovery is owner-gated by the same explicit autonomy flag and is
-    // never exposed through a public HTTP route.
+    const checks = [];
+    // Read-only DevOps monitoring has its own explicit opt-in and never
+    // enables database task recovery or queue execution.
+    if (env?.DEVOPS_READONLY_CHECKS_ENABLED === "true") {
+      checks.push(runScheduledDevOpsCheck(env));
+    }
+    // Lease recovery is a separate, write-capable background operation and
+    // remains disabled unless the owner explicitly enables full autonomy.
     if (env?.DEVOPS_AUTONOMY_ENABLED === "true" && env?.RIRI6_DB) {
       checks.push(recoverExpiredAgentTasks(env).catch(() => {
         console.log(JSON.stringify({ event: "riri_task_lease_recovery_failed" }));
