@@ -635,16 +635,26 @@ test("Movie Editor timeline API rejects invalid track timing and missing project
   assert.equal(invalid.status,400);
 });
 
-test("task queue validates input and persists a valid task", async () => {
-  const { call, auth } = setup();
+test("task queue validates input and persists a valid scoped task", async () => {
+  const { call, auth, db } = setup();
   const invalid = await call("/api/tasks", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
     body: JSON.stringify({ agentId: "planner", objective: " " })
   });
   assert.equal(invalid.status, 400);
+  await call("/api/projects", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Agent task test project" })
+  });
+  const projectId = db.projects[0].id;
+  const unknownAgent = await call("/api/tasks", {
+    method: "POST", headers: { ...auth, "content-type": "application/json" },
+    body: JSON.stringify({ agentId: "not-registered", objective: "Prepare episode outline", projectId })
+  });
+  assert.equal(unknownAgent.status, 400);
   const queued = await call("/api/tasks", {
     method: "POST", headers: { ...auth, "content-type": "application/json" },
-    body: JSON.stringify({ agentId: "project-planner", objective: "Prepare episode outline" })
+    body: JSON.stringify({ agentId: "project-planner", objective: "Prepare episode outline", projectId })
   });
   assert.equal(queued.status, 201);
   assert.equal((await queued.json()).task.status, "queued");
