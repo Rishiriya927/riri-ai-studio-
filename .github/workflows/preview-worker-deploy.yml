@@ -1,0 +1,78 @@
+name: RiRi 6.0 Preview Worker Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy_preview:
+        description: "Deploy to the isolated riri6-api-preview Worker after tests and dry-run pass"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: riri6-preview-deployment
+  cancel-in-progress: false
+
+jobs:
+  preview-deploy:
+    if: github.ref == 'refs/heads/riri-6.0-development' && github.repository == 'Rishiriya927/riri-ai-studio-'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workers/preview
+    steps:
+      - name: Checkout authorized development branch
+        uses: actions/checkout@v4
+        with:
+          ref: riri-6.0-development
+
+      - name: Verify exact Preview-only target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${GITHUB_REF}" = "refs/heads/riri-6.0-development"
+          test "${GITHUB_REPOSITORY}" = "Rishiriya927/riri-ai-studio-"
+          grep -Fq 'name = "riri6-api-preview"' wrangler.toml
+          grep -Fq 'database_name = "riri6-staging-business-db"' wrangler.toml
+          grep -Fq 'database_id = "a562212b-0b2e-4dea-94df-1f6f6133007d"' wrangler.toml
+          grep -Fq 'tag = "v1-owner-login-limiter"' wrangler.toml
+          if grep -Eiq 'database_name[[:space:]]*=[[:space:]]*"[^"]*production|database_id[[:space:]]*=[[:space:]]*"[^"]*production' wrangler.toml; then
+            echo "Production database target is forbidden."
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run Preview Worker tests
+        run: npm test
+
+      - name: Validate deployment bundle without changing Cloudflare
+        run: npx --yes wrangler@4 deploy --dry-run --outdir .wrangler/deploy --config wrangler.toml
+
+      - name: Require deployment credentials only when deployment is selected
+        if: inputs.deploy_preview
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "${CLOUDFLARE_API_TOKEN}" || { echo "Missing GitHub Actions secret CLOUDFLARE_API_TOKEN."; exit 1; }
+          test -n "${CLOUDFLARE_ACCOUNT_ID}" || { echo "Missing GitHub Actions variable CLOUDFLARE_ACCOUNT_ID."; exit 1; }
+
+      - name: Deploy isolated Preview Worker and apply its declared DO migration
+        if: inputs.deploy_preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy --config wrangler.toml
+
+      - name: Confirm validation-only run
+        if: ${{ !inputs.deploy_preview }}
+        run: echo "Tests and dry-run passed. No Cloudflare deployment or migration was applied."
