@@ -77,3 +77,34 @@ test("returns unavailable when read-only Cloudflare credentials are absent", asy
   });
   assert.equal(result.status, "unavailable");
 });
+
+
+test("blocks every other project, including BankSaathi and RiRi 5.0, before provider access", async () => {
+  const blockedProjectIds = [
+    "banking-app",
+    "bank-saathi",
+    "banksaathi",
+    "BankSaathi",
+    "riri-5",
+    "riri-5-production"
+  ];
+  let calls = 0;
+  const execute = createDevOpsTeamRuntime(ENV, async () => {
+    calls += 1;
+    throw new Error("cross-project provider access must never happen");
+  });
+
+  for (const projectId of blockedProjectIds) {
+    const result = await execute({
+      context: { projectId },
+      assignment: {
+        agentId: "cloudflare-ops",
+        action: "read_worker_metadata",
+        objective: "Inspect project Worker metadata"
+      }
+    });
+    assert.equal(result.status, "blocked", projectId);
+    assert.equal(result.blockedReason, "project_scope_mismatch", projectId);
+  }
+  assert.equal(calls, 0);
+});
