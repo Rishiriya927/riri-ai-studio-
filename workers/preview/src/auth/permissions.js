@@ -44,10 +44,10 @@ function routePermission(method, pathname) {
   if (method === "POST" && pathname === "/api/orchestrator/plans") return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans");
   if (method === "POST" && pathname.startsWith("/api/orchestrator/plans/") && pathname.endsWith("/advance") && pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).length > 0 && !pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).includes("/")) return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans/:planId/advance");
   if (method === "POST" && pathname === "/api/agents/execute") return ROUTE_PERMISSIONS.get("POST /api/agents/execute");
-  if (method === "GET" && /^\\/api\\/agents\\/tasks\\/[^/]+\\/audit$/.test(pathname)) {
+  if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+\/audit$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId/audit");
   }
-  if (method === "GET" && /^\\/api\\/agents\\/tasks\\/[^/]+$/.test(pathname)) {
+  if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId");
   }
   return null;
