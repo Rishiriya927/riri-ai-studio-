@@ -22,6 +22,7 @@
   "env": {
     "staging": {
       "name": "riri-ai-business-os-6-staging",
+      "triggers": { "crons": ["*/5 * * * *"] },
       "vars": {
         "ENVIRONMENT": "staging",
         "ALLOWED_ORIGIN": "https://riri6-staging.pages.dev",
