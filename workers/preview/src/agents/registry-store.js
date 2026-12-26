@@ -2,7 +2,6 @@ import { AGENTS } from "./registry.js";
 
 const READ_ONLY_RUNTIME_AGENT_IDS = new Set([
   "orchestrator",
-  "developer",
   "github-ops",
   "cloudflare-ops"
 ]);
