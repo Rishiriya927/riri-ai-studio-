@@ -1,4 +1,5 @@
 import { verifyPassword } from "./password.js";
+import { bootstrapFirstOwner } from "./first-owner-bootstrap.js";
 import { createMfaChallenge, verifyMfaChallenge } from "./mfa-challenge.js";
 import { startTotpEnrollment, confirmTotpEnrollment } from "./mfa-enrollment.js";
 import { readBoundedJsonRequest } from "../http/body.js";
@@ -100,7 +101,7 @@ export async function handleOwnerAuth(request, env) {
   const path = url.pathname;
   const method = request.method;
 
-  if (!["/api/auth/login", "/api/auth/mfa/enroll", "/api/auth/mfa/enroll/verify", "/api/auth/mfa/verify", "/api/auth/session", "/api/auth/logout"].includes(path)) {
+  if (!["/api/auth/bootstrap", "/api/auth/login", "/api/auth/mfa/enroll", "/api/auth/mfa/enroll/verify", "/api/auth/mfa/verify", "/api/auth/session", "/api/auth/logout"].includes(path)) {
     return json({ ok: false, error: "not_found" }, 404);
   }
   if (!env?.RIRI6_DB) return json({ ok: false, error: "auth_unavailable" }, 503);
@@ -126,6 +127,25 @@ export async function handleOwnerAuth(request, env) {
   }
 
   if (!allowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403);
+
+  if (path === "/api/auth/bootstrap" && method === "POST") {
+    if (env.OWNER_BOOTSTRAP_ENABLED !== "true" || typeof env.OWNER_BOOTSTRAP_TOKEN !== "string") {
+      return json({ ok: false, error: "bootstrap_unavailable" }, 404);
+    }
+    const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!body || typeof body.bootstrapToken !== "string" || typeof body.password !== "string" ||
+        Object.keys(body).some(key => key !== "bootstrapToken" && key !== "password")) {
+      return json({ ok: false, error: "invalid_request" }, 400);
+    }
+    try {
+      const completed = await bootstrapFirstOwner(env, body);
+      return completed
+        ? json({ ok: true, bootstrapCompleted: true, nextStep: "enroll_mfa" }, 201)
+        : json({ ok: false, error: "bootstrap_rejected_or_already_completed" }, 409);
+    } catch {
+      return json({ ok: false, error: "bootstrap_temporarily_unavailable" }, 503);
+    }
+  }
 
   if (path === "/api/auth/login" && method === "POST") {
     if (!env.OWNER_ID || !env.OWNER_RATE_LIMIT_KEY || !env.RIRI6_APP_ORIGIN) {
