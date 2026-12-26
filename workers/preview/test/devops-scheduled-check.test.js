@@ -67,7 +67,7 @@ test("successful adapter responses cannot hide missing live provider configurati
       read_d1_metadata: completed("d1")
     }
   };
-  const result = await runScheduledDevOpsCheck({ DEVOPS_AUTONOMY_ENABLED: "true" }, {
+  const result = await runScheduledDevOpsCheck({ DEVOPS_READONLY_CHECKS_ENABLED: "true" }, {
     adapters,
     now: () => new Date("2026-12-22T12:00:00.000Z"),
     log: () => {}
