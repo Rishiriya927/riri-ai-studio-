@@ -17,6 +17,7 @@ import { importTotpEncryptionKey } from "../../../packages/owner-auth/src/totp-s
 import { sessionCookie, csrfCookie, clearSessionCookie, clearCsrfCookie, generateCsrfToken } from "../../../packages/owner-auth/src/cookies";
 import { isAuthorized, type Permission } from "../../../packages/owner-auth/src/permissions";
 import { createDefaultAgentRegistry } from "../../../packages/master-director/src/registry";
+import { runAgent } from "../../../packages/agent-core/src/index";
 
 const registeredAgents = createDefaultAgentRegistry().list();
 const agentDisplayNames: Record<string, string> = {
@@ -129,6 +130,7 @@ function requiredPermission(request: Request): Permission | null {
   if (path === "/api/approvals") return method === "GET" ? "owner:read" : method === "POST" ? "owner:write" : null;
   if (/^\/api\/approvals\/[a-f0-9-]{36}\/decision$/i.test(path) && method === "POST") return "approval:decide";
   if (path === "/api/tasks") return method === "GET" ? "tasks:read" : method === "POST" ? "tasks:submit" : null;
+  if (/^\/api\/tasks\/[a-f0-9-]{36}\/execute$/i.test(path) && method === "POST") return "tasks:submit";
   return null;
 }
 
@@ -1099,6 +1101,30 @@ export default {
           throw new Error("Approval decision audit could not be persisted");
         }
         return json({ ok: true, approval: { id: approvalId, status: decision } }, 200, origin);
+      }
+
+      const taskExecutionMatch = url.pathname.match(/^\/api\/tasks\/([a-f0-9-]{36})\/execute$/i);
+      if (request.method === "POST" && taskExecutionMatch) {
+        const taskId = taskExecutionMatch[1];
+        const task = await env.RIRI_DB!.prepare(
+          "SELECT id, project_id, agent_id, objective, status FROM agent_tasks WHERE id = ?"
+        ).bind(taskId).first<{ id: string; project_id: string; agent_id: string; objective: string; status: string }>();
+        if (!task) return json({ ok: false, error: "Task not found" }, 404, origin);
+        if (task.status !== "queued") return json({ ok: false, error: "Only queued tasks can be executed by this endpoint" }, 409, origin);
+        if (!task.project_id) return json({ ok: false, error: "Task has no project scope" }, 409, origin);
+        const project = await env.RIRI_DB!.prepare(
+          "SELECT id FROM projects WHERE id = ?"
+        ).bind(task.project_id).first<{ id: string }>();
+        if (!project) return json({ ok: false, error: "Task project scope is invalid" }, 409, origin);
+        const agent = createDefaultAgentRegistry().get(task.agent_id);
+        const result = await runAgent(agent, {
+          task: { id: task.id, projectId: task.project_id, objective: task.objective, requestedBy: principal.ownerId },
+          now: new Date().toISOString(),
+          attempt: 1,
+        });
+        // Execution is deliberately in-process and provider-free in this round.
+        // Durable claims, result persistence, retries and execution audit belong to Round 3.
+        return json({ ok: true, executionMode: "in-process-provider-free", result }, 200, origin);
       }
 
       if (request.method === "GET" && url.pathname === "/api/tasks") {
