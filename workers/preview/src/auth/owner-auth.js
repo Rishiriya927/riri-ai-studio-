@@ -66,6 +66,24 @@ async function limiterObject(env, ownerId) {
   return { stub: env.OWNER_LOGIN_LIMITER.get(id), opaqueKey };
 }
 
+async function ownerCredentialHash(env, ownerId) {
+  // The one-time bootstrap stores the canonical credential in D1. Prefer that
+  // record so bootstrap and runtime authentication share one source of truth.
+  try {
+    const row = await env.RIRI6_DB.prepare(
+      "SELECT owner_id, credential_hash FROM owner_credentials WHERE owner_id = ?1 AND enabled = 1 LIMIT 1"
+    ).bind(ownerId).first();
+    if (row) {
+      if (row.owner_id !== ownerId || typeof row.credential_hash !== "string") return null;
+      return row.credential_hash;
+    }
+  } catch {
+    // Older preview schemas may not yet have the bootstrap table. The legacy
+    // preview-only hash remains a compatibility path until schema is upgraded.
+  }
+  return typeof env.OWNER_PASSWORD_HASH === "string" ? env.OWNER_PASSWORD_HASH : null;
+}
+
 async function rateLimit(env, ownerId, action) {
   const { stub, opaqueKey } = await limiterObject(env, ownerId);
   const response = await stub.fetch("https://login-limiter.internal/", {
@@ -132,7 +150,7 @@ export async function handleOwnerAuth(request, env) {
       "Retry-After": String(Math.max(1, Math.ceil((gate.retryAfterMs ?? 0) / 1000)))
     });
 
-    const valid = await verifyPassword(body.password, env.OWNER_PASSWORD_HASH);
+    const valid = await verifyPassword(body.password, credentialHash);
     if (!valid) {
       try {
         await rateLimit(env, env.OWNER_ID, "failure");
@@ -182,7 +200,7 @@ export async function handleOwnerAuth(request, env) {
     if (!gate.allowed) return json({ ok: false, error: "login_temporarily_locked" }, 429, {
       "Retry-After": String(Math.max(1, Math.ceil((gate.retryAfterMs ?? 0) / 1000)))
     });
-    if (!await verifyPassword(body.password, env.OWNER_PASSWORD_HASH)) {
+    if (!await verifyPassword(body.password, credentialHash)) {
       try { await rateLimit(env, env.OWNER_ID, "failure"); }
       catch { return json({ ok: false, error: "login_temporarily_unavailable" }, 503); }
       return json({ ok: false, error: "invalid_credentials" }, 401);
