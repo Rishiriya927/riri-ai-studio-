@@ -20,5 +20,5 @@ test("task submission requires a project scope and a registered agent", () => {
   assert.match(api, /!objective \|\| !agentId \|\| !projectId/);
   assert.match(api, /registeredAgents\.some\(\(agent\) => agent\.id === agentId\)/);
   assert.match(api, /Unknown agentId/);
-  assert.match(api, /projectId is required/);
+  assert.match(api, /projectId are required/);
 });
