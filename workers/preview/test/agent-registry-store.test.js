@@ -44,7 +44,7 @@ test("explicit runtime activation enables only the bounded read-only agent allow
   const db = fakeDb();
   const statements = buildAgentRegistryStatements(db, AGENTS, { enableReadOnlyRuntimeAgents: true });
   const enabledIds = statements.filter(statement => statement.values[7] === 1).map(statement => statement.values[0]);
-  assert.deepEqual(enabledIds, ["orchestrator", "developer", "github-ops", "cloudflare-ops"]);
+  assert.deepEqual(enabledIds, ["orchestrator", "github-ops", "cloudflare-ops"]);
   for (const statement of statements.filter(item => item.values[7] === 0)) {
     assert.ok(["backend", "database", "qa", "security", "research"].includes(statement.values[0]));
   }
@@ -83,7 +83,7 @@ test("sync forwards an explicit read-only activation choice", async () => {
   const db = fakeDb();
   await syncAgentRegistry(db, AGENTS, { enableReadOnlyRuntimeAgents: true });
   const enabled = db.prepared.filter(statement => statement.values[7] === 1).map(statement => statement.values[0]);
-  assert.deepEqual(enabled, ["orchestrator", "developer", "github-ops", "cloudflare-ops"]);
+  assert.deepEqual(enabled, ["orchestrator", "github-ops", "cloudflare-ops"]);
 });
 
 test("empty sync performs no database batch", async () => {
