@@ -3,14 +3,19 @@ import assert from "node:assert/strict";
 import { authorizeOwnerRequest, permissionForRoute } from "../src/auth/permissions.js";
 
 const token = "A".repeat(43);
-const request = (path, method = "POST", cookie = token) => new Request("https://preview.example" + path, {
-  method,
-  headers: cookie ? { Cookie: "__Host-riri6_session=" + cookie } : {}
-});
+const APP_ORIGIN = "https://riri6-staging.pages.dev";
+const request = (path, method = "POST", cookie = token, browser = { origin: APP_ORIGIN }) => {
+  const headers = {};
+  if (cookie) headers.Cookie = "__Host-riri6_session=" + cookie;
+  if (browser.origin) headers.Origin = browser.origin;
+  if (browser.referer) headers.Referer = browser.referer;
+  return new Request("https://preview.example" + path, { method, headers });
+};
 
-function env({ session = { owner_id: "owner-1", mfa_verified: 1 }, ownerId = "owner-1", fail = false } = {}) {
+function env({ session = { owner_id: "owner-1", mfa_verified: 1 }, ownerId = "owner-1", fail = false, origin = APP_ORIGIN } = {}) {
   return {
     OWNER_ID: ownerId,
+    RIRI6_APP_ORIGIN: origin,
     RIRI6_DB: {
       prepare(sql) {
         return {
@@ -66,4 +71,31 @@ test("permission policy can explicitly restrict a principal capability", async (
 test("authorization storage failure fails closed", async () => {
   const result = await authorizeOwnerRequest(request("/api/agents/tasks"), env({ fail: true }));
   assert.deepEqual(result, { allowed: false, status: 503, reason: "authentication_unavailable" });
+});
+
+test("owner-authorized GET routes reject missing Origin and Referer", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks/123", "GET", token, {}), env());
+  assert.deepEqual(result, { allowed: false, status: 403, reason: "origin_not_allowed" });
+});
+
+test("owner-authorized GET routes reject an untrusted Origin before session lookup", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks/123/audit", "GET", token, {
+    origin: "https://attacker.example"
+  }), env());
+  assert.deepEqual(result, { allowed: false, status: 403, reason: "origin_not_allowed" });
+});
+
+test("owner-authorized GET routes accept a same-origin Referer when Origin is absent", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks/123", "GET", token, {
+    referer: APP_ORIGIN + "/dashboard"
+  }), env());
+  assert.equal(result.allowed, true);
+  assert.equal(result.permission, "agent_tasks:read");
+});
+
+test("owner-authorized requests reject a non-HTTPS configured application origin", async () => {
+  const result = await authorizeOwnerRequest(request("/api/agents/tasks"), env({
+    origin: "http://riri6-staging.pages.dev"
+  }));
+  assert.deepEqual(result, { allowed: false, status: 403, reason: "origin_not_allowed" });
 });
