@@ -150,7 +150,7 @@ export default {
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
 
-    const approvedPatchExecutionMatch = url.pathname.match(/^\\/api\\/approvals\\/([0-9a-f-]{36})\\/execute-patch$/i);
+    const approvedPatchExecutionMatch = url.pathname.match(/^\/api\/approvals\/([0-9a-f-]{36})\/execute-patch$/i);
     if (approvedPatchExecutionMatch) {
       const response = await handleApprovedPatchExecutionApi(request, env, approvedPatchExecutionMatch[1]);
       const headers = new Headers(response.headers);
