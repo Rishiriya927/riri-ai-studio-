@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { executeApprovedPatch } from "../src/agents/approved-patch-executor.js";
+import { createPatchApprovalAction } from "../src/agents/patch-approval-binding.js";
 import {
   createApprovalRequest,
   decideApproval,
