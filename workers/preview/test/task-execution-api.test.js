@@ -1,14 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleAgentExecutionApi } from "../src/agents/task-execution-api.js";
+import { createSessionCsrfToken } from "../src/auth/csrf-token.js";
 
 const ORIGIN = "https://rishiriya927.github.io";
 const COOKIE = "__Host-riri6_session=" + "A".repeat(43);
+const CSRF_KEY = "test-only-hmac-key-long-enough-for-tests";
+const CSRF_TOKEN = await createSessionCsrfToken({ OWNER_RATE_LIMIT_KEY: CSRF_KEY }, COOKIE);
 
 function envFor({ enabled = false, authenticated = true, projectAllowed = true } = {}) {
   const calls = [];
   return {
     OWNER_ID: "owner-1",
+    OWNER_RATE_LIMIT_KEY: CSRF_KEY,
     RIRI6_APP_ORIGIN: ORIGIN,
     AGENT_READONLY_EXECUTION_ENABLED: enabled ? "true" : "false",
     RIRI6_DB: {
@@ -40,7 +44,7 @@ function envFor({ enabled = false, authenticated = true, projectAllowed = true }
 function request(body, { origin = ORIGIN, cookie = COOKIE } = {}) {
   const headers = new Headers({ "Content-Type": "application/json" });
   if (origin) headers.set("Origin", origin);
-  if (cookie) headers.set("Cookie", cookie);
+  if (cookie) { headers.set("Cookie", cookie); headers.set("X-CSRF-Token", CSRF_TOKEN); }
   return new Request("https://preview.example/api/agents/execute", {
     method: "POST", headers, body: JSON.stringify(body)
   });
