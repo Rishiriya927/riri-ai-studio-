@@ -4,15 +4,58 @@ import { decideApproval } from "./approval-execution-gate.js";
 
 const MAX_BODY_BYTES = 2048;
 const APPROVAL_ID = /^[0-9a-f-]{36}$/i;
+const APPROVAL_STATES = new Set(["pending", "approved", "rejected", "expired"]);
 
-function json(body, status = 200) {
+function json(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store"
+      "Cache-Control": "no-store",
+      ...extraHeaders
     }
   });
+}
+
+async function listApprovals(request, env) {
+  const url = new URL(request.url);
+  const status = url.searchParams.get("status") ?? "pending";
+  const rawLimit = url.searchParams.get("limit") ?? "25";
+  const limit = Number(rawLimit);
+  if (!APPROVAL_STATES.has(status) || !/^(?:[1-9]|[1-4][0-9]|50)$/.test(rawLimit) || !Number.isInteger(limit)) {
+    return json({ ok: false, error: "invalid_approval_list_filter" }, 400);
+  }
+  try {
+    const result = await env.RIRI6_DB.prepare(
+      "SELECT id, task_id, action_kind, reason, status, requested_at, decided_at, decided_by, action_type, title, details, target_id, request_fingerprint, expires_at, budget_limit_minor, budget_currency FROM approvals WHERE status=?1 ORDER BY requested_at DESC, id LIMIT ?2"
+    ).bind(status, limit).all();
+    const approvals = (result?.results ?? []).map(row => {
+      let action = null;
+      if (typeof row.details === "string") {
+        try { action = JSON.parse(row.details); } catch { action = null; }
+      }
+      return {
+        id: row.id,
+        taskId: row.task_id ?? null,
+        actionType: row.action_type ?? row.action_kind,
+        title: row.title ?? "Approval request",
+        reason: row.reason,
+        status: row.status,
+        requestedAt: row.requested_at,
+        decidedAt: row.decided_at ?? null,
+        decidedBy: row.decided_by ?? null,
+        targetId: row.target_id ?? null,
+        requestFingerprint: row.request_fingerprint ?? null,
+        expiresAt: row.expires_at ?? null,
+        budgetLimitMinor: row.budget_limit_minor ?? null,
+        budgetCurrency: row.budget_currency ?? null,
+        action
+      };
+    });
+    return json({ ok: true, status, approvals });
+  } catch {
+    return json({ ok: false, error: "approval_list_unavailable" }, 503);
+  }
 }
 
 export async function handleApprovalApi(request, env) {
@@ -20,10 +63,18 @@ export async function handleApprovalApi(request, env) {
     return json({ ok: false, error: "service_unavailable" }, 503);
   }
   const url = new URL(request.url);
+  if (url.pathname === "/api/approvals" && request.method === "GET") {
+    const authorization = await authorizeOwnerRequest(request, env);
+    if (!authorization.allowed) {
+      return json({ ok: false, error: authorization.reason }, authorization.status);
+    }
+    return listApprovals(request, env);
+  }
+
   const match = url.pathname.match(/^\/api\/approvals\/([^/]+)\/decision$/);
   if (!match || request.method !== "POST" || !APPROVAL_ID.test(match[1])) {
     return json({ ok: false, error: "method_not_allowed" }, 405, {
-      Allow: "POST"
+      Allow: "GET, POST"
     });
   }
 
