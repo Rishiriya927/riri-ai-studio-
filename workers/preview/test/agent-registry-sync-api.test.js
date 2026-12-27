@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createOwnerSession } from "../src/auth/owner-session.js";
+import { createSessionCsrfToken } from "../src/auth/csrf-token.js";
 import { handleAgentRegistrySyncApi } from "../src/agents/registry-sync-api.js";
 import { AGENTS } from "../src/agents/registry.js";
+
+const csrfByCookie = new Map();
+const CSRF_KEY = "test-only-hmac-key-long-enough-for-tests";
 
 function makeDb({ schemaComplete = true } = {}) {
   const columns = [
@@ -68,18 +72,20 @@ async function setup({ enabled = true, schemaComplete = true } = {}) {
   const env = {
     RIRI6_DB: db,
     OWNER_ID: "owner-1",
+    OWNER_RATE_LIMIT_KEY: CSRF_KEY,
     RIRI6_APP_ORIGIN: "https://riri.example",
     AGENT_REGISTRY_SYNC_ENABLED: enabled ? "true" : "false"
   };
   const session = await createOwnerSession(env, env.OWNER_ID, { mfaVerified: true });
   const cookie = session.cookie.split(";")[0];
+  csrfByCookie.set(cookie, await createSessionCsrfToken(env, cookie));
   return { env, db, cookie };
 }
 
 function request({ cookie, body = { activateReadOnlyRuntimeAgents: false }, origin = "https://riri.example", method = "POST" } = {}) {
   const headers = new Headers();
   if (origin) headers.set("Origin", origin);
-  if (cookie) headers.set("Cookie", cookie);
+  if (cookie) { headers.set("Cookie", cookie); if (method === "POST" && csrfByCookie.has(cookie)) headers.set("X-CSRF-Token", csrfByCookie.get(cookie)); }
   if (body !== undefined && method !== "GET" && method !== "HEAD") headers.set("Content-Type", "application/json");
   return new Request("https://preview.example/api/agents/registry/sync", {
     method, headers, body: method === "GET" || method === "HEAD" || body === undefined ? undefined : JSON.stringify(body)
