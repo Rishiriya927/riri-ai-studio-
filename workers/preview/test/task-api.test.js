@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleAgentTaskApi } from "../src/agents/task-api.js";
+import { createSessionCsrfToken } from "../src/auth/csrf-token.js";
 
 const ORIGIN = "https://rishiriya927.github.io";
 const COOKIE = "__Host-riri6_session=" + "A".repeat(43);
+const CSRF_KEY = "test-only-hmac-key-long-enough-for-tests";
+const CSRF_TOKEN = await createSessionCsrfToken({ OWNER_RATE_LIMIT_KEY: CSRF_KEY }, COOKIE);
 
 function makeDb({ authenticated = true, mfaVerified = 1, agentEnabled = 1, projectAllowed = true, taskVisible = true, auditVisible = true, fail = false } = {}) {
   const calls = [];
@@ -57,6 +60,7 @@ function envFor(options = {}) {
   return {
     RIRI6_DB: makeDb(options),
     OWNER_ID: "owner-1",
+    OWNER_RATE_LIMIT_KEY: CSRF_KEY,
     RIRI6_APP_ORIGIN: ORIGIN
   };
 }
@@ -64,7 +68,7 @@ function envFor(options = {}) {
 function request(path, { method = "GET", body, origin = ORIGIN, cookie = COOKIE } = {}) {
   const headers = new Headers();
   if (origin) headers.set("Origin", origin);
-  if (cookie) headers.set("Cookie", cookie);
+  if (cookie) { headers.set("Cookie", cookie); if (method === "POST") headers.set("X-CSRF-Token", CSRF_TOKEN); }
   if (body !== undefined) headers.set("Content-Type", "application/json");
   return new Request("https://preview.example" + path, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body)
