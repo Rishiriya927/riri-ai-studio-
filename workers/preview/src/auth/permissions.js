@@ -51,6 +51,7 @@ function routePermission(method, pathname) {
   if (method === "POST" && pathname === "/api/agents/execute") return ROUTE_PERMISSIONS.get("POST /api/agents/execute");
   if (method === "POST" && pathname === "/api/agents/registry/sync") return ROUTE_PERMISSIONS.get("POST /api/agents/registry/sync");
   if (method === "GET" && pathname === "/api/approvals") return ROUTE_PERMISSIONS.get("GET /api/approvals");
+  if (method === "POST" && /^\/api\/approvals\/[^/]+\/decision$/.test(pathname)) return ROUTE_PERMISSIONS.get("POST /api/approvals/:approvalId/decision");
   if (method === "POST" && /^\/api\/approvals\/[^/]+\/execute-patch$/.test(pathname)) return ROUTE_PERMISSIONS.get("POST /api/approvals/:approvalId/execute-patch");
   if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+\/audit$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId/audit");
