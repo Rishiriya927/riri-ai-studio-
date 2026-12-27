@@ -186,7 +186,7 @@ function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evide
     }
   };
   return {
-    env: { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test" },
+    env: { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test", OWNER_RATE_LIMIT_KEY: CSRF_KEY },
     statements,
     get queueBatchCalls() { return queueBatchCalls; }
   };
@@ -195,7 +195,7 @@ function advanceEnv({ taskState = "succeeded", resultStatus = "completed", evide
 function advanceRequest({ origin = "https://app.example.test", cookie = "__Host-riri6_session=" + "A".repeat(43), body = { projectId: "project-a" } } = {}) {
   return new Request("https://worker.example.test/api/orchestrator/plans/plan-1/advance", {
     method: "POST",
-    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json", "X-CSRF-Token": CSRF_TOKEN },
     body: JSON.stringify(body)
   });
 }
