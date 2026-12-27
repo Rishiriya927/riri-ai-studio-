@@ -37,6 +37,7 @@ export interface Env {
   RIRI6_GITHUB_READ_TOKEN?: string;
   RIRI6_CLOUDFLARE_READ_TOKEN?: string;
   RIRI6_CLOUDFLARE_ACCOUNT_ID?: string;
+  BANKSAATHI_GITHUB_READ_TOKEN?: string;
   /** Owner-configured conservative estimate in minor currency units per 1,000 characters. */
   ELEVENLABS_COST_PER_1000_CHARS_MINOR?: string;
   ELEVENLABS_BILLING_CURRENCY?: string;
