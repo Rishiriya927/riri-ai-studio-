@@ -19,7 +19,7 @@ function makeDb() {
       let values = [];
       const statement = {
         sql,
-        bind(...args) { values = args; return statement; },
+        bind(...args) { values = args; statement.values = args; return statement; },
         async run() {
           if (sql.includes("INSERT INTO owner_sessions")) {
             sessions.push({
