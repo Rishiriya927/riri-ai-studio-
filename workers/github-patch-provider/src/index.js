@@ -128,7 +128,7 @@ async function sha256(value) {
 async function applyApprovedPatch(env, payload) {
   if (payload.repository !== REPOSITORY || payload.branch !== BRANCH ||
       !SHA.test(payload.expectedHeadSha || "") ||
-      !Array.isArray(payload.filesChanged) || !Array.isArray(payload.filesChanged) ||
+      !Array.isArray(payload.filesChanged) ||
       typeof payload.patch !== "string" || typeof payload.patchSha256 !== "string" ||\n      await sha256(payload.patch) !== payload.patchSha256) throw new Error("patch_request_invalid");
   const head = await currentHead(env);
   if (head !== payload.expectedHeadSha) throw new Error("patch_head_mismatch");
