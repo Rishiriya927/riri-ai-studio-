@@ -176,7 +176,7 @@ test("atomically creates an awaiting-approval task, workflow, approval, event an
   assert.equal(batch.statements[1].values[4], "waiting_approval");
   assert.match(batch.statements[2].sql, /INSERT INTO approvals/);
   assert.match(batch.statements[3].sql, /INSERT INTO approval_events/);
-  assert.match(batch.statements[4].sql, /agent_task_approval_requested/);
+  assert.equal(batch.statements[4].values[2], "agent_task_approval_requested");
   assert.equal(batch.statements[2].values[1], result.taskId);
   assert.equal(batch.statements[2].values[8], "project-a");
   assert.equal(batch.statements[2].values[9], result.requestFingerprint);
