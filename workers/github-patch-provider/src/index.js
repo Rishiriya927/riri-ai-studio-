@@ -48,7 +48,7 @@ async function currentHead(env) {
   if (typeof sha !== "string" || !SHA.test(sha)) throw new Error("invalid_github_head");
   return sha;
 }
-function parsePatch(patch, declaredFiles) {
+export function parsePatch(patch, declaredFiles) {
   if (typeof patch !== "string" || !patch.trim() ||
       new TextEncoder().encode(patch).byteLength > MAX_PATCH ||
       !Array.isArray(declaredFiles) || declaredFiles.length < 1 || declaredFiles.length > MAX_FILES ||
@@ -99,7 +99,7 @@ function parsePatch(patch, declaredFiles) {
   return files;
 }
 
-function applyHunks(original, hunks) {
+export function applyHunks(original, hunks) {
   const hasFinalNewline = original.endsWith("\n");
   const source = original.replace(/\r\n/g, "\n").split("\n");
   if (hasFinalNewline) source.pop();
