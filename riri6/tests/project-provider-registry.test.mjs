@@ -82,7 +82,7 @@ test("RiRi provider runtime binds only project-scoped read-only credentials and 
 });
 
 test("unknown projects cannot inherit RiRi credentials or provider resource access", () => {
-  const runtime = createProjectProviderRuntime("bank-saathi", {
+  const runtime = createProjectProviderRuntime("unregistered-project", {
     RIRI6_GITHUB_READ_TOKEN: "github-read-token-123",
     RIRI6_CLOUDFLARE_READ_TOKEN: "cloudflare-read-token-123",
     RIRI6_CLOUDFLARE_ACCOUNT_ID: "a".repeat(32),
@@ -123,4 +123,49 @@ test("provider adapters reject non-GET methods and unsafe resource configuration
     accountId: "a".repeat(32),
     workerScript: "../other-worker",
   }), /valid project-scoped Cloudflare/);
+});
+
+
+test("BankSaathi receives only its own GitHub token, repository and development branch", async () => {
+  const requests = [];
+  const runtime = createProjectProviderRuntime("bank-saathi", {
+    BANKSAATHI_GITHUB_READ_TOKEN: "bank-saathi-github-token-123",
+    RIRI6_GITHUB_READ_TOKEN: "riri-github-token-123",
+    RIRI6_CLOUDFLARE_READ_TOKEN: "riri-cloudflare-token-123",
+    RIRI6_CLOUDFLARE_ACCOUNT_ID: "b".repeat(32),
+  }, async (url, init) => {
+    requests.push({ url: String(url), init });
+    return new Response(JSON.stringify({ commit: { sha: "c".repeat(40) } }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  });
+
+  assert.deepEqual(runtime.agentIds, ["project-planner", "github-developer"]);
+  assert.deepEqual(runtime.configuredProviders, ["github-readonly"]);
+  assert.ok(runtime.providers);
+  const result = await runtime.providers.execute({
+    operation: "github.branch",
+    input: { method: "GET" },
+    idempotencyKey: "bank-saathi-task:github.branch",
+    maxCostMinor: 0,
+    currency: "INR",
+  });
+  assert.equal(result.status, "succeeded");
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0].url.includes("/repos/Rishiriya927/bank-saathi/branches/bank-saathi-development"));
+  assert.equal(requests[0].init.headers.authorization, "Bearer bank-saathi-github-token-123");
+  assert.equal(requests[0].init.headers.authorization.includes("riri-github-token-123"), false);
+  assert.equal(requests.some(item => item.url.includes("cloudflare")), false);
+});
+
+test("BankSaathi cannot fall back to RiRi-only provider credentials", () => {
+  const runtime = createProjectProviderRuntime("bank-saathi", {
+    RIRI6_GITHUB_READ_TOKEN: "riri-github-token-123",
+    RIRI6_CLOUDFLARE_READ_TOKEN: "riri-cloudflare-token-123",
+    RIRI6_CLOUDFLARE_ACCOUNT_ID: "b".repeat(32),
+  });
+  assert.deepEqual(runtime.agentIds, ["project-planner"]);
+  assert.deepEqual(runtime.configuredProviders, []);
+  assert.equal(runtime.providers, undefined);
 });
