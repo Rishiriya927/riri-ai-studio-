@@ -149,12 +149,12 @@ export default {
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
 
-    if (url.pathname.startsWith("/api/approvals/")) {
+    if (url.pathname === "/api/approvals" || url.pathname.startsWith("/api/approvals/")) {
       const approvalResponse = await handleApprovalApi(request, env);
       const headers = new Headers(approvalResponse.headers);
       if (origin && ALLOWED_ORIGINS.has(origin)) {
         headers.set("Access-Control-Allow-Origin", origin);
-        headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+        headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         headers.set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
         headers.set("Access-Control-Allow-Credentials", "true");
         headers.append("Vary", "Origin");
