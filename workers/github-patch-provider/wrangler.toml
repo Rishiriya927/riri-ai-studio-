@@ -1,0 +1,5 @@
+name = "riri6-github-patch-provider"
+main = "src/index.js"
+compatibility_date = "2026-12-22"
+workers_dev = false
+preview_urls = false
