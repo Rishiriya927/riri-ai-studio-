@@ -96,3 +96,31 @@ test("Boss supervisor returns blocked when a specialist throws instead of reject
   assert.equal(failed.taskId, task.id);
   assert.equal(failed.requiresApproval, true);
 });
+
+
+test("Boss blocks the task when GitHub or Cloudflare reports a failed provider result", async () => {
+  const providers = {
+    async execute(request) {
+      const failed = request.operation === "github.recent-commits" || request.operation === "cloudflare.worker-deployments";
+      return {
+        provider: request.operation.startsWith("github.") ? "github-readonly" : "cloudflare-readonly",
+        status: failed ? "failed" : "succeeded",
+        error: failed ? "provider_unavailable" : undefined,
+        estimatedCostMinor: 0,
+        currency: "INR",
+      };
+    },
+  };
+  const result = await new MasterDirector(createDefaultAgentRegistry(), providers)
+    .superviseTask(task, "2026-12-27T00:00:00.000Z");
+  assert.equal(result.status, "blocked");
+  assert.deepEqual(result.summary.failedAgents.sort(), ["cloudflare-devops", "github-developer"]);
+  const github = result.specialistResults.find(item => item.agentId === "github-developer");
+  const cloudflare = result.specialistResults.find(item => item.agentId === "cloudflare-devops");
+  assert.equal(github.status, "failed");
+  assert.deepEqual(github.output.failedOperations, ["github.recent-commits"]);
+  assert.equal(cloudflare.status, "failed");
+  assert.deepEqual(cloudflare.output.failedOperations, ["cloudflare.worker-deployments"]);
+  assert.equal(result.summary.requiresOwnerReview, true);
+  assert.equal(result.summary.providerMutationsEnabled, false);
+});
