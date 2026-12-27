@@ -114,7 +114,7 @@ test("propagates a queue write failure when no idempotent task exists", async ()
     enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
       projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "k-db-failure"
     }, async () => true),
-    /private database detail/
+    /task_queue_write_failed/
   );
 });
 
@@ -172,8 +172,8 @@ test("atomically creates an awaiting-approval task, workflow, approval, event an
   assert.ok(result.approvalId);
   const batch = db.calls.find(call => call.kind === "batch");
   assert.equal(batch.statements.length, 5);
-  assert.match(batch.statements[0].sql, /'awaiting_approval'/);
-  assert.match(batch.statements[1].sql, /'waiting_approval'/);
+  assert.equal(batch.statements[0].values[4], "awaiting_approval");
+  assert.equal(batch.statements[1].values[4], "waiting_approval");
   assert.match(batch.statements[2].sql, /INSERT INTO approvals/);
   assert.match(batch.statements[3].sql, /INSERT INTO approval_events/);
   assert.match(batch.statements[4].sql, /agent_task_approval_requested/);
