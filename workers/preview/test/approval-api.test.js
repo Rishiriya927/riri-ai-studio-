@@ -30,6 +30,10 @@ function makeDb() {
           }
           return { meta: { changes: 0 } };
         },
+        async all() {
+          if (sql.includes("FROM approvals")) return { results: [{ id: "approval-1", task_id: "task-1", action_kind: "draft_patch", reason: "Review patch", status: "pending", requested_at: "2026-12-27T00:00:00.000Z", action_type: "draft_patch", title: "Draft a code patch", details: JSON.stringify({ files: ["src/index.js"] }), target_id: "task-1", request_fingerprint: "a".repeat(64), expires_at: "2026-12-28T00:00:00.000Z", budget_limit_minor: null, budget_currency: null }] };
+          return { results: [] };
+        },
         async first() {
           if (sql.includes("FROM owner_sessions")) {
             return sessions.find(row => row.token_digest === values[0] &&
@@ -157,4 +161,32 @@ test("rejects malformed approval identifiers and non-decision methods", async ()
     method: "GET", headers: { Origin: ORIGIN, Cookie: cookie }
   });
   assert.equal((await handleApprovalApi(get, env)).status, 405);
+});
+
+test("lists pending approvals only for a verified owner session", async () => {
+  const { env, cookie } = await setup();
+  const response = await handleApprovalApi(new Request("https://preview.example/api/approvals?status=pending&limit=10", {
+    method: "GET", headers: { Origin: ORIGIN, Cookie: cookie }
+  }), env);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.approvals.length, 1);
+  assert.equal(body.approvals[0].id, "approval-1");
+  assert.deepEqual(body.approvals[0].action, { files: ["src/index.js"] });
+});
+
+test("approval inbox denies anonymous requests", async () => {
+  const { env } = await setup();
+  const response = await handleApprovalApi(new Request("https://preview.example/api/approvals", {
+    method: "GET", headers: { Origin: ORIGIN }
+  }), env);
+  assert.equal(response.status, 401);
+});
+
+test("approval inbox rejects unbounded or invalid filters", async () => {
+  const { env, cookie } = await setup();
+  const response = await handleApprovalApi(new Request("https://preview.example/api/approvals?status=all&limit=999999", {
+    method: "GET", headers: { Origin: ORIGIN, Cookie: cookie }
+  }), env);
+  assert.equal(response.status, 400);
 });
