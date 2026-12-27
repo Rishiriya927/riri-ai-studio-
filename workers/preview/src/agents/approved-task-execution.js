@@ -99,7 +99,7 @@ export async function executeApprovedTask(env, {
         "UPDATE agent_tasks SET status=?1, result_json=?2, updated_at=?3 WHERE id=?4 AND project_id=?5 AND status='queued' AND EXISTS (SELECT 1 FROM workflow_runs WHERE id=?6 AND task_id=?4 AND status=?1 AND result_json=?2)"
       ).bind(finalState, resultJson, now, row.task_id, projectId, row.workflow_id),
       env.RIRI6_DB.prepare(
-        "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, ?3, 'agent_task', ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM agent_tasks WHERE id=?4 AND project_id=?7 AND status=?8 AND result_json=?5)"
+        "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, ?3, 'agent_task', ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM agent_tasks WHERE id=?4 AND project_id=?7 AND status=?8)"
       ).bind(crypto.randomUUID(), actorId, "agent_task_approved_execution_" + finalState,
         row.task_id, JSON.stringify({ approvalId, workflowId: row.workflow_id, state: finalState }), now,
         projectId, finalState)
