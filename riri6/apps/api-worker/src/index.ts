@@ -20,6 +20,7 @@ import { createDefaultAgentRegistry } from "../../../packages/master-director/sr
 import { runAgent } from "../../../packages/agent-core/src/index";
 import { D1TaskQueue } from "../../../packages/task-queue/src/d1-task-queue";
 import { runProjectQueueBatch } from "../../../packages/task-queue/src/worker";
+import { createProjectProviderRuntime } from "../../../packages/provider-gateway/src/project-registry";
 
 const registeredAgents = createDefaultAgentRegistry().list();
 const agentDisplayNames: Record<string, string> = {
@@ -32,6 +33,10 @@ export interface Env {
   RIRI_DB?: D1Database;
   RIRI_MEDIA?: R2Bucket;
   ELEVENLABS_API_KEY?: string;
+  /** Project-scoped read-only provider credentials; values are configured as Worker secrets. */
+  RIRI6_GITHUB_READ_TOKEN?: string;
+  RIRI6_CLOUDFLARE_READ_TOKEN?: string;
+  RIRI6_CLOUDFLARE_ACCOUNT_ID?: string;
   /** Owner-configured conservative estimate in minor currency units per 1,000 characters. */
   ELEVENLABS_COST_PER_1000_CHARS_MINOR?: string;
   ELEVENLABS_BILLING_CURRENCY?: string;
@@ -1176,19 +1181,21 @@ export default {
       for (const row of projects.results ?? []) {
         const projectId = row.project_id;
         if (!projectId) continue;
+        const providerRuntime = createProjectProviderRuntime(projectId, env);
         await runProjectQueueBatch({
           db,
           projectId,
-          agentIds: ["project-planner"],
-          // Fail closed: the scheduled API Worker has no project-scoped provider gateway yet.
-          // Provider-backed specialists stay queued until live GitHub/Cloudflare adapters are wired here.
+          // Only agents with a trusted, project-specific read-only provider binding are claimable.
+          // Unknown projects and missing credentials remain planner-only / queued by design.
+          agentIds: providerRuntime.agentIds,
           batchSize: 3,
           execute: async task => {
             const agent = createDefaultAgentRegistry().get(task.agent_id);
             const result = await runAgent(agent, {
               task: { id: task.id, projectId: task.project_id, objective: task.objective, requestedBy: "system:queue-worker" },
               now: new Date().toISOString(),
-              attempt: task.attempt_count
+              attempt: task.attempt_count,
+              providers: providerRuntime.providers
             });
             if (result.status === "failed") throw new Error("agent_execution_failed");
             return result;
