@@ -40,8 +40,8 @@ function makeDb() {
           if (sql.includes("INSERT INTO workflow_runs")) {
             workflows.push({
               id: values[0], project_id: values[1], task_id: values[2],
-              workflow_type: values[3], status: "queued", idempotency_key: values[4],
-              input_json: values[5], result_json: null, error_code: null
+              workflow_type: values[3], status: "queued", idempotency_key: values[5],
+              input_json: values[6], result_json: null, error_code: null
             });
             return { meta: { changes: 1 } };
           }
