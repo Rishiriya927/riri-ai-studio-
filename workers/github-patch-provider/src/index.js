@@ -55,21 +55,21 @@ function parsePatch(patch, declaredFiles) {
       !declaredFiles.every(validPath) || new Set(declaredFiles).size !== declaredFiles.length) {
     throw new Error("patch_scope_invalid");
   }
-  const lines = patch.replace(/\\r\\n/g, "\\n").split("\\n");
+  const lines = patch.replace(/\r\n/g, "\n").split("\n");
   const files = [];
   let i = 0;
   while (i < lines.length) {
     if (lines[i] === "") { i++; continue; }
-    const match = /^diff --git a\\/(.+) b\\/(.+)$/.exec(lines[i++]);
+    const match = /^diff --git a\/(.+) b\/(.+)$/.exec(lines[i++]);
     if (!match || match[1] !== match[2] || !validPath(match[1])) throw new Error("patch_path_invalid");
     const path = match[1];
-    if (!/^index [a-f0-9]+\\.\\.[a-f0-9]+ 100644$/.test(lines[i++] || "") ||
+    if (!/^index [a-f0-9]+\.\.[a-f0-9]+ 100644$/.test(lines[i++] || "") ||
         lines[i++] !== "--- a/" + path || lines[i++] !== "+++ b/" + path) {
       throw new Error("patch_metadata_invalid");
     }
     const hunks = [];
     while (i < lines.length && lines[i].startsWith("@@ ")) {
-      const hunk = /^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@(?:.*)$/.exec(lines[i++]);
+      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$/.exec(lines[i++]);
       if (!hunk) throw new Error("patch_hunk_invalid");
       const oldStart = Number(hunk[1]), oldCount = hunk[2] === undefined ? 1 : Number(hunk[2]);
       const newStart = Number(hunk[3]), newCount = hunk[4] === undefined ? 1 : Number(hunk[4]);
