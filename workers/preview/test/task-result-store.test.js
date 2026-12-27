@@ -96,3 +96,23 @@ test("rejects an expired or missing claim fence before any database write", asyn
   assert.equal(missing.error, "task_claim_fence_invalid_or_expired");
   assert.equal(mock.calls.length, 0);
 });
+
+
+test("persists bounded patch draft artifacts in existing owner-readable result_json columns", async () => {
+  const mock = mockDb();
+  const draft = {
+    patch: "diff --git a/workers/preview/src/example.js b/workers/preview/src/example.js\\n--- a/workers/preview/src/example.js\\n+++ b/workers/preview/src/example.js\\n@@ -1 +1 @@\\n-old\\n+new\\n",
+    filesChanged: ["workers/preview/src/example.js"]
+  };
+  const saved = await persistTaskResult({ RIRI6_DB: mock.db }, {
+    ...args,
+    result: { status: "partial", summary: "Draft awaits owner review.", evidence: [], patchDraft: draft }
+  });
+  assert.equal(saved.ok, true);
+  const taskResult = JSON.parse(mock.calls[0][1].values[1]);
+  const workflowResult = JSON.parse(mock.calls[0][0].values[1]);
+  assert.deepEqual(taskResult.result.patchDraft, draft);
+  assert.deepEqual(workflowResult.result.patchDraft, draft);
+  assert.equal(taskResult.taskStatus, "running");
+  assert.match(mock.calls[0][2].values[3], /"resultStatus":"partial"/);
+});
