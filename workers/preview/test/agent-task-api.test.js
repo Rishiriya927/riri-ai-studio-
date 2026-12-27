@@ -12,9 +12,11 @@ function makeDb() {
   const tasks = [];
   const workflows = [];
   const audits = [];
+  const approvals = [];
+  const approvalEvents = [];
   const projectOwners = new Set(["project-a:ri6-owner"]);
   const db = {
-    sessions, tasks, workflows, audits, projectOwners,
+    sessions, tasks, workflows, audits, approvals, approvalEvents, projectOwners,
     prepare(sql) {
       let values = [];
       const statement = {
@@ -32,7 +34,7 @@ function makeDb() {
           if (sql.includes("INSERT INTO agent_tasks")) {
             tasks.push({
               id: values[0], project_id: values[1], agent_id: values[2],
-              objective: values[3], status: "queued", result_json: null,
+              objective: values[3], status: values[4] ?? "queued", result_json: null,
               created_at: "2026-12-22T00:00:00.000Z", updated_at: "2026-12-22T00:00:00.000Z"
             });
             return { meta: { changes: 1 } };
@@ -40,15 +42,27 @@ function makeDb() {
           if (sql.includes("INSERT INTO workflow_runs")) {
             workflows.push({
               id: values[0], project_id: values[1], task_id: values[2],
-              workflow_type: values[3], status: "queued", idempotency_key: values[5],
+              workflow_type: values[3], status: values[4] ?? "queued", idempotency_key: values[5],
               input_json: values[6], result_json: null, error_code: null
             });
             return { meta: { changes: 1 } };
           }
+          if (sql.includes("INSERT INTO approvals")) {
+            approvals.push({
+              id: values[0], task_id: values[1], action_type: values[5],
+              title: values[6], details: values[7], target_id: values[8],
+              request_fingerprint: values[9], expires_at: values[10], status: "pending"
+            });
+            return { meta: { changes: 1 } };
+          }
+          if (sql.includes("INSERT INTO approval_events")) {
+            approvalEvents.push({ id: values[0], approval_id: values[1], event_type: "requested", actor_id: values[2] });
+            return { meta: { changes: 1 } };
+          }
           if (sql.includes("INSERT INTO audit_logs")) {
             audits.push({
-              id: values[0], actor_id: values[1], action: "agent_task_queued",
-              target_type: "agent_task", target_id: values[2], detail_json: values[3]
+              id: values[0], actor_id: values[1], action: values[2],
+              target_type: "agent_task", target_id: values[3], detail_json: values[4]
             });
             return { meta: { changes: 1 } };
           }
@@ -218,4 +232,24 @@ test("fails closed when task status storage is unavailable", async () => {
   ), env);
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { ok: false, error: "task_status_unavailable" });
+});
+
+test("creates approval-required tasks atomically and exposes pending approval metadata", async () => {
+  const { env, db, cookie } = await setup();
+  const body = {
+    projectId: "project-a", agentId: "developer", operationId: "draft_patch",
+    objective: "Prepare a safe code patch", input: { files: ["src/api.js"] },
+    idempotencyKey: "developer-draft-approval-001"
+  };
+  const response = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body, cookie }), env);
+  const result = await response.json();
+  assert.equal(response.status, 202);
+  assert.equal(result.state, "awaiting_approval");
+  assert.equal(result.approvalStatus, "pending");
+  assert.ok(result.approvalId);
+  assert.equal(db.tasks[0].status, "awaiting_approval");
+  assert.equal(db.workflows[0].status, "waiting_approval");
+  assert.equal(db.approvals.length, 1);
+  assert.equal(db.approvalEvents.length, 1);
+  assert.equal(db.audits[0].action, "agent_task_approval_requested");
 });
