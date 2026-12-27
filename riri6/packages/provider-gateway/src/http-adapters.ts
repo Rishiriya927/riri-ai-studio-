@@ -12,7 +12,7 @@ function safeJson(value: unknown): Record<string, unknown> {
 function assertGetOnly(request: ProviderRequest): void {
   const input = safeJson(request.input);
   if (input.method !== "GET") {
-    throw new Error("Only explicit read-only GET operations are permitted by this adapter");
+    throw new Error("Only read-only GET operations are permitted; an explicit GET method is required.");
   }
 }
 
