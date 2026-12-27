@@ -2,6 +2,11 @@ import worker from "../src/index.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleOrchestratorApi } from "../src/agents/orchestrator-api.js";
+import { createSessionCsrfToken } from "../src/auth/csrf-token.js";
+
+const CSRF_KEY = "test-only-hmac-key-long-enough-for-tests";
+const COOKIE_VALUE = "__Host-riri6_session=" + "A".repeat(43);
+const CSRF_TOKEN = await createSessionCsrfToken({ OWNER_RATE_LIMIT_KEY: CSRF_KEY }, COOKIE_VALUE);
 
 const plan = {
   summary: "Run a safe internal review.",
@@ -14,7 +19,7 @@ const plan = {
 function request({ origin = "https://app.example.test", cookie = "", body = { plan, projectId: "project-a", idempotencyKey: "plan-test-1" }, method = "POST" } = {}) {
   return new Request("https://worker.example.test/api/orchestrator/plans", {
     method,
-    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
+    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json", ...(cookie ? { "X-CSRF-Token": CSRF_TOKEN } : {}) },
     body: method === "POST" ? JSON.stringify(body) : undefined
   });
 }
@@ -36,7 +41,7 @@ function envWithSession({ mfaVerified = 1 } = {}) {
     },
     batch: async statements => statements.map(() => ({ success: true, meta: { changes: 1 } }))
   };
-  return { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test" };
+  return { RIRI6_DB: db, OWNER_ID: "owner-1", RIRI6_APP_ORIGIN: "https://app.example.test", OWNER_RATE_LIMIT_KEY: CSRF_KEY };
 }
 
 test("rejects untrusted origins before authentication or queue writes", async () => {
