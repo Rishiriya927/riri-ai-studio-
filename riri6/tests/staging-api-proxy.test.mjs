@@ -14,7 +14,7 @@ test("Pages API proxy routes owner auth to the hardened Worker and keeps busines
   try {
     const authRequest = new Request("https://riri6-staging.pages.dev/api/auth/login?source=studio", {
       method: "POST",
-      headers: { origin: "https://riri6-staging.pages.dev", cookie: "session-cookie", "content-type": "application/json" },
+      headers: { origin: "https://riri6-staging.pages.dev", cookie: "session-cookie", "x-csrf-token": "test-csrf-token", "content-type": "application/json" },
       body: '{"password":"not-a-real-secret"}',
     });
     const authResponse = await onRequest({ request: authRequest });
@@ -24,6 +24,7 @@ test("Pages API proxy routes owner auth to the hardened Worker and keeps busines
     assert.equal(new URL(forwarded[0].url).search, "?source=studio");
     assert.equal(forwarded[0].headers.get("origin"), "https://riri6-staging.pages.dev");
     assert.equal(forwarded[0].headers.get("cookie"), "session-cookie");
+    assert.equal(forwarded[0].headers.get("x-csrf-token"), "test-csrf-token");
     assert.equal(forwarded[0].method, "POST");
 
     const businessResponse = await onRequest({
