@@ -461,3 +461,50 @@ test("Boss Agent rejects recursive or write-capable specialist plans before prov
   assert.equal(result.error, "boss_plan_must_contain_only_readonly_specialists");
   assert.equal(calls, 0);
 });
+
+
+test("Developer Agent routes draft_patch to bounded draft adapter without repository writes", async () => {
+  const calls = [];
+  const patch = [
+    "diff --git a/workers/preview/src/example.js b/workers/preview/src/example.js",
+    "index 1111111..2222222 100644",
+    "--- a/workers/preview/src/example.js",
+    "+++ b/workers/preview/src/example.js",
+    "@@ -1 +1 @@",
+    "-export const value = 1;",
+    "+export const value = 2;"
+  ].join("\n");
+  const adapters = createRiRiAgentAdapters({
+    GITHUB_READ_TOKEN: "github-read-token-123",
+    AI: { async run(model, input) {
+      calls.push({ model, input });
+      return { response: JSON.stringify({ summary: "Update the example value.", patch }) };
+    } }
+  });
+  const result = await adapters.developer({
+    operationId: "draft_patch",
+    objective: "Update example value",
+    input: { patchFiles: [{ path: "workers/preview/src/example.js", content: "export const value = 1;" }] },
+    context: { projectId: "riri-6" }
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.patchDraft.filesChanged, ["workers/preview/src/example.js"]);
+  assert.equal(result.patchDraft.patch, patch);
+  assert.equal(result.evidence[0].reference, "developer:patch-draft");
+});
+
+test("Developer Agent draft adapter blocks cross-project inference", async () => {
+  let calls = 0;
+  const adapters = createRiRiAgentAdapters({
+    GITHUB_READ_TOKEN: "github-read-token-123",
+    AI: { async run() { calls += 1; throw new Error("must_not_run"); } }
+  });
+  await assert.rejects(() => adapters.developer({
+    operationId: "draft_patch",
+    objective: "Cross-project draft",
+    input: { patchFiles: [{ path: "workers/preview/src/example.js", content: "x" }] },
+    context: { projectId: "banking-app" }
+  }), /developer_project_scope_mismatch/);
+  assert.equal(calls, 0);
+});
