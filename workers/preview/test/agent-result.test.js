@@ -57,3 +57,20 @@ test("normalizes accepted output and rejects non-object input", () => {
   assert.equal(result.value.summary, "Needs owner approval.");
   assert.equal(result.value.blockedReason, "Approval gate.");
 });
+
+
+test("accepts a bounded draft patch as a nonterminal result", () => {
+  const result = validateAgentResult({ status: "partial", summary: "Patch draft awaits owner review.", evidence: [], patchDraft: { patch: "diff --git a/workers/preview/src/example.js b/workers/preview/src/example.js\\n", filesChanged: ["workers/preview/src/example.js"] } });
+  assert.equal(result.ok, true);
+  assert.equal(result.value.patchDraft.filesChanged.length, 1);
+});
+
+test("rejects unsafe, duplicate, oversized, or terminal patch drafts", () => {
+  const base = { status: "partial", summary: "Draft.", evidence: [] };
+  for (const patchDraft of [
+    { patch: "diff", filesChanged: ["workers/preview/src/../auth/permissions.js"] },
+    { patch: "diff", filesChanged: ["workers/preview/src/example.js", "workers/preview/src/example.js"] },
+    { patch: "x".repeat(12 * 1024 + 1), filesChanged: ["workers/preview/src/example.js"] }
+  ]) assert.equal(validateAgentResult({ ...base, patchDraft }).ok, false);
+  assert.equal(validateAgentResult({ ...base, status: "completed", patchDraft: { patch: "diff", filesChanged: ["workers/preview/src/example.js"] } }).ok, false);
+});

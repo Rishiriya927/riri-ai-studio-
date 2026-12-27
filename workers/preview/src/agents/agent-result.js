@@ -1,5 +1,8 @@
 const MAX_SUMMARY = 1200;
 const MAX_ITEMS = 20;
+const MAX_PATCH_BYTES = 12 * 1024;
+const MAX_PATCH_FILES = 8;
+const PATCH_PATH = /^workers\/preview\/src\/(?!auth\/|agents\/|index\.js$)[A-Za-z0-9._/-]{1,180}\.(?:js|mjs|ts|tsx|jsx|css|html)$/i;
 const ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/;
 
 export function validateAgentResult(value) {
@@ -7,7 +10,7 @@ export function validateAgentResult(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return { ok: false, errors: ["result_must_be_object"] };
   }
-  const allowed = new Set(["status", "summary", "evidence", "testRunIds", "blockedReason"]);
+  const allowed = new Set(["status", "summary", "evidence", "testRunIds", "blockedReason", "patchDraft"]);
   for (const key of Object.keys(value)) {
     if (!allowed.has(key)) errors.push("unknown_result_field:" + key);
   }
@@ -56,6 +59,24 @@ export function validateAgentResult(value) {
   if (value.status === "failed" && (typeof value.blockedReason !== "string" || !value.blockedReason.trim())) {
     errors.push("failed_requires_reason");
   }
+  let patchDraft;
+  if (value.patchDraft !== undefined) {
+    const draft = value.patchDraft;
+    if (!draft || typeof draft !== "object" || Array.isArray(draft) ||
+        Object.keys(draft).some(key => !["patch", "filesChanged"].includes(key)) ||
+        typeof draft.patch !== "string" || !draft.patch.trim() ||
+        new TextEncoder().encode(draft.patch).byteLength > MAX_PATCH_BYTES ||
+        !Array.isArray(draft.filesChanged) || draft.filesChanged.length < 1 ||
+        draft.filesChanged.length > MAX_PATCH_FILES ||
+        !draft.filesChanged.every(path => typeof path === "string" && PATCH_PATH.test(path) &&
+          path.split("/").every(segment => segment.length > 0 && segment !== "." && segment !== "..")) ||
+        new Set(draft.filesChanged).size !== draft.filesChanged.length) {
+      errors.push("invalid_patch_draft");
+    } else {
+      patchDraft = { patch: draft.patch, filesChanged: [...draft.filesChanged] };
+    }
+    if (value.status !== "partial" && value.status !== "blocked") errors.push("patch_draft_requires_nonterminal_status");
+  }
   if (errors.length) return { ok: false, errors: [...new Set(errors)] };
   return {
     ok: true,
@@ -68,7 +89,8 @@ export function validateAgentResult(value) {
         ...(item.note === undefined ? {} : { note: item.note })
       })),
       testRunIds: value.testRunIds ?? [],
-      ...(value.blockedReason === undefined ? {} : { blockedReason: value.blockedReason.trim() })
+      ...(value.blockedReason === undefined ? {} : { blockedReason: value.blockedReason.trim() }),
+      ...(patchDraft === undefined ? {} : { patchDraft })
     }
   };
 }
