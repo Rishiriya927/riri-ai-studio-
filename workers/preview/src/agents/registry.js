@@ -16,12 +16,12 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "developer",
-    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"string"},"maxItems":30},"acceptanceCriteria":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"required":["objective"],"additionalProperties":false},
+    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"object","required":["path","content"],"additionalProperties":false,"properties":{"path":{"type":"string","maxLength":220},"content":{"type":"string","maxLength":24000}}},"maxItems":8},"acceptanceCriteria":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"required":["objective"],"additionalProperties":false},
     outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"filesChanged":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"string"}},"requiresReview":{"type":"boolean"}},"required":["summary","filesChanged","tests","requiresReview"],"additionalProperties":false},
     name: "Developer Agent",
     version: "0.1.0",
     status: "specification_ready",
-    description: "Inspects the approved development repository through the read-only GitHub adapter; code generation and patch application are not enabled.",
+    description: "Inspects the approved development repository through the read-only GitHub adapter; bounded patch drafting is implemented as a draft-only capability; execution remains disabled pending approval-gated integration.",
     capabilities: ["repository_inspection"],
     permissionScope: "development_branch_only",
     requiresApprovalFor: ["merge", "deploy", "production_changes", "secret_changes"]
