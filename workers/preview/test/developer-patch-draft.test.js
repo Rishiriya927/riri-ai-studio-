@@ -42,7 +42,7 @@ test("rejects cross-project tasks before model inference", async () => {
 
 test("rejects unsafe, duplicate, secret, and oversized source paths before inference", async () => {
   const env = { AI: { async run() { throw new Error("model_must_not_run"); } } };
-  for (const path of ["../secret.js", ".env", "workers/.dev.vars", ".git/config", "workers/preview/src/auth/permissions.js", "workers/preview/src/agents/task-queue.js", "workers/preview/wrangler.toml", "workers/preview/migrations/0001.sql", "workers/preview/src/package.json"]) {
+  for (const path of ["../secret.js", "workers/preview/src/../auth/permissions.js", "workers/preview/src//double.js", ".env", "workers/.dev.vars", ".git/config", "workers/preview/src/auth/permissions.js", "workers/preview/src/agents/task-queue.js", "workers/preview/wrangler.toml", "workers/preview/migrations/0001.sql", "workers/preview/src/package.json"]) {
     await assert.rejects(() => createDeveloperPatchDraft(env, {
       ...task, files: [{ path, content: "x" }]
     }), /developer_file_invalid_or_out_of_scope/);

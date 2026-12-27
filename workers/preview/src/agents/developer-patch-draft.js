@@ -7,6 +7,11 @@ const MAX_PATCH_BYTES = 48 * 1024;
 const SAFE_PATH = /^workers\/preview\/src\/(?!auth\/|agents\/|index\.js$)[A-Za-z0-9._/-]{1,180}\.(?:js|mjs|ts|tsx|jsx|css|html)$/i;
 const FORBIDDEN_PATH = /(^|\/)(\.git|node_modules|\.wrangler|\.dev\.vars|migrations?)(\/|$)|(^|\/)(\.env(?:\.|$)|.*\.(?:pem|key|p12|pfx)|wrangler\.toml|package(?:-lock)?\.json)$/i;
 
+function isSafePath(path) {
+  return typeof path === "string" && SAFE_PATH.test(path) &&
+    path.split("/").every(segment => segment.length > 0 && segment !== "." && segment !== "..");
+}
+
 function byteLength(value) {
   return new TextEncoder().encode(value).byteLength;
 }
@@ -18,7 +23,7 @@ function validateFiles(files) {
   const seen = new Set();
   return files.map(file => {
     if (!file || typeof file !== "object" || Array.isArray(file) ||
-        typeof file.path !== "string" || !SAFE_PATH.test(file.path) ||
+        !isSafePath(file.path) ||
         FORBIDDEN_PATH.test(file.path) || seen.has(file.path) ||
         typeof file.content !== "string" || byteLength(file.content) > MAX_FILE_BYTES) {
       throw new TypeError("developer_file_invalid_or_out_of_scope");
@@ -58,7 +63,7 @@ function validateUnifiedPatch(patch, allowedPaths) {
     const match = /^a\/(.+) b\/(.+)$/.exec(header);
     if (!match || match[1] !== match[2]) throw new Error("developer_patch_path_invalid");
     const path = match[1];
-    if (!SAFE_PATH.test(path) || FORBIDDEN_PATH.test(path) || !allowedPaths.has(path) || seen.has(path)) {
+    if (!isSafePath(path) || FORBIDDEN_PATH.test(path) || !allowedPaths.has(path) || seen.has(path)) {
       throw new Error("developer_patch_path_out_of_scope");
     }
     seen.add(path);
