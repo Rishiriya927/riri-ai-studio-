@@ -1,4 +1,5 @@
 import { getOwnerSession } from "./owner-session.js";
+import { verifySessionCsrfToken } from "./csrf-token.js";
 
 const SESSION_COOKIE = "__Host-riri6_session";
 
@@ -76,6 +77,17 @@ export async function authorizeOwnerRequest(request, env, options = {}) {
   }
   if (!session || session.owner_id !== env.OWNER_ID || session.mfa_verified !== 1) {
     return { allowed: false, status: 401, reason: "authentication_required" };
+  }
+  if (request.method === "POST") {
+    let csrfValid = false;
+    try {
+      csrfValid = await verifySessionCsrfToken(
+        env, request.headers.get("Cookie"), request.headers.get("X-CSRF-Token")
+      );
+    } catch {
+      return { allowed: false, status: 503, reason: "csrf_validation_unavailable" };
+    }
+    if (!csrfValid) return { allowed: false, status: 403, reason: "csrf_validation_failed" };
   }
 
   // RiRi 6.0 currently exposes a single verified owner principal. No implicit
