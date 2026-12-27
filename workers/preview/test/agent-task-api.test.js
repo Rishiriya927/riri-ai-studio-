@@ -238,7 +238,7 @@ test("creates approval-required tasks atomically and exposes pending approval me
   const { env, db, cookie } = await setup();
   const body = {
     projectId: "project-a", agentId: "developer", operationId: "draft_patch",
-    objective: "Prepare a safe code patch", input: { files: ["src/api.js"] },
+    objective: "Prepare a safe code patch", input: { objective: "Prepare a safe code patch", files: ["src/api.js"] },
     idempotencyKey: "developer-draft-approval-001"
   };
   const response = await handleAgentTaskApi(req("/api/agents/tasks", { method: "POST", body, cookie }), env);
