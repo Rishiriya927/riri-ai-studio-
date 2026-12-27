@@ -84,7 +84,7 @@ async function readTask(request, env, ownerId, taskId) {
   if (!TASK_ID_PATTERN.test(taskId)) return json({ ok: false, error: "invalid_task_id" }, 400);
   try {
     const row = await env.RIRI6_DB.prepare(
-      "SELECT t.id, t.agent_id, t.objective, t.status, t.result_json, t.created_at, t.updated_at, w.id AS workflow_id, w.status AS workflow_status, w.error_code, w.result_json AS workflow_result_json FROM agent_tasks t JOIN workflow_runs w ON w.task_id=t.id WHERE t.id=?1 AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.target_type='agent_task' AND a.target_id=t.id AND a.actor_id=?2 AND a.action IN ('agent_task_queued','agent_task_approval_requested')) LIMIT 1"
+      "SELECT t.id, t.agent_id, t.objective, t.status, t.result_json, t.created_at, t.updated_at, w.id AS workflow_id, w.status AS workflow_status, w.error_code, w.result_json AS workflow_result_json, a.id AS approval_id, a.status AS approval_status, a.expires_at AS approval_expires_at FROM agent_tasks t JOIN workflow_runs w ON w.task_id=t.id LEFT JOIN approvals a ON a.task_id=t.id WHERE t.id=?1 AND EXISTS (SELECT 1 FROM audit_logs a WHERE a.target_type='agent_task' AND a.target_id=t.id AND a.actor_id=?2 AND a.action IN ('agent_task_queued','agent_task_approval_requested')) LIMIT 1"
     ).bind(taskId, ownerId).first();
     if (!row) return json({ ok: false, error: "task_not_found" }, 404);
 
@@ -102,6 +102,9 @@ async function readTask(request, env, ownerId, taskId) {
         status: row.status,
         workflowId: row.workflow_id,
         workflowStatus: row.workflow_status,
+        approvalId: row.approval_id ?? null,
+        approvalStatus: row.approval_status ?? null,
+        approvalExpiresAt: row.approval_expires_at ?? null,
         errorCode: row.error_code,
         result,
         createdAt: row.created_at,
