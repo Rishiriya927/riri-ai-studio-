@@ -4,6 +4,7 @@ import {
   createApprovalRequest,
   decideApproval,
   consumeApproval,
+  executeApprovedAction,
   fingerprintApprovalAction
 } from "../src/agents/approval-execution-gate.js";
 
