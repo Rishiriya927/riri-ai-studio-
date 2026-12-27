@@ -109,12 +109,15 @@ export async function decideApproval(env, {
 // all match, and only one concurrent caller can change pending consumption.
 export async function consumeApproval(env, {
   approvalId, actorId, actionType, targetId, action, budgetLimitMinor = null,
-  budgetCurrency = null, now = new Date().toISOString()
+  budgetCurrency = null, actualCostMinor = 0, now = new Date().toISOString()
 }) {
   if (!env?.RIRI6_DB || typeof env.RIRI6_DB.batch !== "function" ||
       !validText(approvalId, 128) || !validText(actorId, 128) ||
       !validText(actionType, 128) || !validText(targetId, 256) ||
-      !validBudget(budgetLimitMinor, budgetCurrency) || !Number.isFinite(Date.parse(now))) {
+      !validBudget(budgetLimitMinor, budgetCurrency) ||
+      !Number.isSafeInteger(actualCostMinor) || actualCostMinor < 0 ||
+      (budgetLimitMinor === null ? actualCostMinor !== 0 : actualCostMinor > budgetLimitMinor) ||
+      !Number.isFinite(Date.parse(now))) {
     return { ok: false, status: 400, error: "invalid_approval_consumption" };
   }
   let fingerprint;
@@ -127,7 +130,7 @@ export async function consumeApproval(env, {
     ).bind(now, actorId, approvalId, actionType, targetId, fingerprint, budgetLimitMinor, budgetCurrency);
     const audit = env.RIRI6_DB.prepare(
       "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, 'approval_consumed', 'approval', ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM approvals WHERE id=?3 AND consumed_at=?5 AND executed_by=?2) AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action='approval_consumed' AND target_type='approval' AND target_id=?3)"
-    ).bind(auditId, actorId, approvalId, JSON.stringify({ actionType, targetId, requestFingerprint: fingerprint, budgetLimitMinor, budgetCurrency }), now);
+    ).bind(auditId, actorId, approvalId, JSON.stringify({ actionType, targetId, requestFingerprint: fingerprint, budgetLimitMinor, budgetCurrency, actualCostMinor }), now);
     const writes = await env.RIRI6_DB.batch([update, audit]);
     if ((writes?.[0]?.meta?.changes ?? 0) !== 1 || (writes?.[1]?.meta?.changes ?? 0) !== 1) {
       return { ok: false, status: 409, error: "approval_missing_mismatch_expired_or_consumed" };
@@ -136,4 +139,72 @@ export async function consumeApproval(env, {
   } catch {
     return { ok: false, status: 503, error: "approval_consumption_unavailable" };
   }
+}
+
+
+export async function recordApprovalExecutionOutcome(env, {
+  approvalId, actorId, outcome, errorCode = null, now = new Date().toISOString()
+}) {
+  if (!env?.RIRI6_DB || typeof env.RIRI6_DB.prepare !== "function" ||
+      !validText(approvalId, 128) || !validText(actorId, 128) ||
+      !["succeeded", "failed"].includes(outcome) ||
+      (errorCode !== null && !validText(errorCode, 128)) ||
+      !Number.isFinite(Date.parse(now))) {
+    return { ok: false, status: 400, error: "invalid_approval_execution_outcome" };
+  }
+  try {
+    const result = await env.RIRI6_DB.prepare(
+      "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, ?3, 'approval', ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM approvals WHERE id=?4 AND consumed_at IS NOT NULL AND executed_by=?2) AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE target_type='approval' AND target_id=?4 AND action IN ('approval_execution_succeeded','approval_execution_failed'))"
+    ).bind(
+      crypto.randomUUID(), actorId,
+      outcome === "succeeded" ? "approval_execution_succeeded" : "approval_execution_failed",
+      approvalId, JSON.stringify({ outcome, errorCode }), now
+    ).run();
+    if ((result?.meta?.changes ?? result?.changes ?? 0) !== 1) {
+      return { ok: false, status: 409, error: "approval_outcome_not_recorded" };
+    }
+    return { ok: true, status: 200, approvalId, outcome };
+  } catch {
+    return { ok: false, status: 503, error: "approval_outcome_store_unavailable" };
+  }
+}
+
+// The only supported execution wrapper for approval-required actions. It consumes
+// the exact approval immediately before dispatch, then records a sanitized outcome.
+export async function executeApprovedAction(env, approval, execute) {
+  if (typeof execute !== "function") {
+    return { ok: false, status: 503, error: "approved_action_executor_unavailable" };
+  }
+  const consumed = await consumeApproval(env, approval);
+  if (!consumed.ok) return consumed;
+  let result;
+  try {
+    result = await execute(Object.freeze({
+      approvalId: consumed.approvalId,
+      actorId: consumed.executedBy,
+      actionType: approval.actionType,
+      targetId: approval.targetId,
+      action: stableValue(approval.action),
+      budgetLimitMinor: approval.budgetLimitMinor ?? null,
+      budgetCurrency: approval.budgetCurrency ?? null,
+      actualCostMinor: approval.actualCostMinor ?? 0
+    }));
+  } catch {
+    result = { ok: false, error: "approved_action_execution_failed" };
+  }
+  const outcome = result?.ok === true ? "succeeded" : "failed";
+  const audited = await recordApprovalExecutionOutcome(env, {
+    approvalId: consumed.approvalId,
+    actorId: consumed.executedBy,
+    outcome,
+    errorCode: result?.ok === true ? null :
+      (validText(result?.error, 128) ? result.error : "approved_action_execution_failed"),
+    now: typeof approval.now === "string" ? approval.now : new Date().toISOString()
+  });
+  if (!audited.ok) {
+    return { ok: false, status: audited.status, error: audited.error, approvalConsumed: true, executionOutcome: outcome };
+  }
+  return { ok: outcome === "succeeded", status: outcome === "succeeded" ? 200 : 500,
+    approvalId: consumed.approvalId, outcome, result: outcome === "succeeded" ? result : undefined,
+    error: outcome === "failed" ? (result?.error || "approved_action_execution_failed") : undefined };
 }
