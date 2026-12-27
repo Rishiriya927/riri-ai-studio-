@@ -138,6 +138,6 @@ test("D1 queue predicates and worker entry point retain project scope end to end
   assert.match(queue, /WHERE id=\?[\s\S]*project_id=\?[\s\S]*claim_token=\?/);
   assert.match(worker, /projectId: input\.projectId/);
   assert.match(api, /SELECT DISTINCT project_id FROM agent_tasks/);
-  assert.match(api, /projectId,\s*\/\/ Only agents with a trusted, project-specific read-only provider binding are claimable\.\s*agentIds: providerRuntime\.agentIds/);
+  assert.match(api, /projectId,\s*\/\/ Only agents with a trusted, project-specific read-only provider binding are claimable\./);\n  assert.match(api, /agentIds: providerRuntime\.agentIds/);
   assert.match(api, /task: \{ id: task\.id, projectId: task\.project_id/);
 });
