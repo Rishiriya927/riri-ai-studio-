@@ -3,7 +3,7 @@ const MODEL = "@cf/zai-org/glm-4.7-flash";
 const MAX_FILES = 8;
 const MAX_FILE_BYTES = 24 * 1024;
 const MAX_INPUT_BYTES = 48 * 1024;
-const MAX_PATCH_BYTES = 48 * 1024;
+const MAX_PATCH_BYTES = 12 * 1024;
 const SAFE_PATH = /^workers\/preview\/src\/(?!auth\/|agents\/|index\.js$)[A-Za-z0-9._/-]{1,180}\.(?:js|mjs|ts|tsx|jsx|css|html)$/i;
 const FORBIDDEN_PATH = /(^|\/)(\.git|node_modules|\.wrangler|\.dev\.vars|migrations?)(\/|$)|(^|\/)(\.env(?:\.|$)|.*\.(?:pem|key|p12|pfx)|wrangler\.toml|package(?:-lock)?\.json)$/i;
 
