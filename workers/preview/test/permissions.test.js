@@ -1,20 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { authorizeOwnerRequest, permissionForRoute } from "../src/auth/permissions.js";
+import { createSessionCsrfToken } from "../src/auth/csrf-token.js";
 
 const token = "A".repeat(43);
 const APP_ORIGIN = "https://riri6-staging.pages.dev";
+const CSRF_KEY = "test-only-hmac-key-long-enough-for-tests";
+const COOKIE_HEADER = "__Host-riri6_session=" + token;
+const CSRF_TOKEN = await createSessionCsrfToken({ OWNER_RATE_LIMIT_KEY: CSRF_KEY }, COOKIE_HEADER);
 const request = (path, method = "POST", cookie = token, browser = { origin: APP_ORIGIN }) => {
   const headers = {};
   if (cookie) headers.Cookie = "__Host-riri6_session=" + cookie;
   if (browser.origin) headers.Origin = browser.origin;
   if (browser.referer) headers.Referer = browser.referer;
+  if (method === "POST" && browser.csrf !== false) headers["X-CSRF-Token"] = typeof browser.csrf === "string" ? browser.csrf : CSRF_TOKEN;
   return new Request("https://preview.example" + path, { method, headers });
 };
 
 function env({ session = { owner_id: "owner-1", mfa_verified: 1 }, ownerId = "owner-1", fail = false, origin = APP_ORIGIN } = {}) {
   return {
     OWNER_ID: ownerId,
+    OWNER_RATE_LIMIT_KEY: CSRF_KEY,
     RIRI6_APP_ORIGIN: origin,
     RIRI6_DB: {
       prepare(sql) {
@@ -46,6 +52,17 @@ test("verified owner receives only the registered route permission", async () =>
   assert.equal(result.principal.type, "owner");
   assert.equal(result.principal.id, "owner-1");
   assert.equal(result.permission, "agent_tasks:create");
+});
+
+test("protected POST routes reject missing and mismatched CSRF tokens", async () => {
+  const missing = await authorizeOwnerRequest(request("/api/agents/tasks", "POST", token, {
+    origin: APP_ORIGIN, csrf: false
+  }), env());
+  assert.deepEqual(missing, { allowed: false, status: 403, reason: "csrf_validation_failed" });
+  const mismatch = await authorizeOwnerRequest(request("/api/agents/tasks", "POST", token, {
+    origin: APP_ORIGIN, csrf: "wrong-token"
+  }), env());
+  assert.deepEqual(mismatch, { allowed: false, status: 403, reason: "csrf_validation_failed" });
 });
 
 test("missing session, owner mismatch and MFA-unverified session are denied", async () => {
