@@ -117,6 +117,8 @@ test("approval creation stores exact action fingerprint and requested audit even
   const { db, state } = fakeDb();
   const result = await createApprovalRequest({ RIRI6_DB: db }, actionArgs);
   assert.equal(result.ok, true);
+  assert.equal(result.status, 201);
+  assert.equal(result.approvalStatus, "pending");
   const row = state.approvals.get(result.approvalId);
   assert.equal(row.status, "pending");
   assert.equal(row.targetId, "preview-worker");
