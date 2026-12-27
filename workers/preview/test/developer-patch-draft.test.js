@@ -5,13 +5,13 @@ import { createDeveloperPatchDraft } from "../src/agents/developer-patch-draft.j
 const task = {
   context: { projectId: "riri-6" },
   objective: "Add a null guard",
-  files: [{ path: "src/example.js", content: "export function run(value) { return value.trim(); }" }]
+  files: [{ path: "workers/preview/src/example.js", content: "export function run(value) { return value.trim(); }" }]
 };
 const validPatch = [
-  "diff --git a/src/example.js b/src/example.js",
+  "diff --git a/workers/preview/src/example.js b/workers/preview/src/example.js",
   "index 1111111..2222222 100644",
-  "--- a/src/example.js",
-  "+++ b/src/example.js",
+  "--- a/workers/preview/src/example.js",
+  "+++ b/workers/preview/src/example.js",
   "@@ -1 +1 @@",
   "-export function run(value) { return value.trim(); }",
   "+export function run(value) { return value == null ? \"\" : value.trim(); }"
@@ -27,7 +27,7 @@ test("creates a validated draft and never reports repository writes or executed 
   assert.equal(calls.length, 1);
   assert.equal(result.status, "draft_ready");
   assert.equal(result.execution, "draft_only");
-  assert.deepEqual(result.filesChanged, ["src/example.js"]);
+  assert.deepEqual(result.filesChanged, ["workers/preview/src/example.js"]);
   assert.equal(result.testsExecuted, false);
   assert.equal(result.repositoryWritesPerformed, false);
   assert.equal(result.requiresOwnerApproval, true);
@@ -42,7 +42,7 @@ test("rejects cross-project tasks before model inference", async () => {
 
 test("rejects unsafe, duplicate, secret, and oversized source paths before inference", async () => {
   const env = { AI: { async run() { throw new Error("model_must_not_run"); } } };
-  for (const path of ["../secret.js", ".env", "workers/.dev.vars", ".git/config"]) {
+  for (const path of ["../secret.js", ".env", "workers/.dev.vars", ".git/config", "workers/preview/src/auth/permissions.js", "workers/preview/src/agents/task-queue.js", "workers/preview/wrangler.toml", "workers/preview/migrations/0001.sql", "workers/preview/src/package.json"]) {
     await assert.rejects(() => createDeveloperPatchDraft(env, {
       ...task, files: [{ path, content: "x" }]
     }), /developer_file_invalid_or_out_of_scope/);
@@ -65,14 +65,14 @@ test("rejects model output with malformed JSON or missing patch", async () => {
 
 test("rejects patch paths outside the requested file set", async () => {
   const env = { AI: { async run() {
-    return { response: JSON.stringify({ summary: "Bad path", patch: validPatch.replaceAll("src/example.js", "src/other.js") }) };
+    return { response: JSON.stringify({ summary: "Bad path", patch: validPatch.replaceAll("workers/preview/src/example.js", "src/other.js") }) };
   } } };
   await assert.rejects(() => createDeveloperPatchDraft(env, task), /developer_patch_path_out_of_scope/);
 });
 
 test("rejects new, deleted, binary, mode-change, and incomplete patch forms", async () => {
   const badPatches = [
-    validPatch.replace("--- a/src/example.js", "--- /dev/null"),
+    validPatch.replace("--- a/workers/preview/src/example.js", "--- /dev/null"),
     validPatch.replace("index 1111111..2222222 100644", "GIT binary patch"),
     validPatch.replace("index 1111111..2222222 100644", "new file mode 100644"),
     validPatch.replace("@@ -1 +1 @@", "not a hunk")

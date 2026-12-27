@@ -4,8 +4,8 @@ const MAX_FILES = 8;
 const MAX_FILE_BYTES = 24 * 1024;
 const MAX_INPUT_BYTES = 48 * 1024;
 const MAX_PATCH_BYTES = 48 * 1024;
-const SAFE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))(?!.*\\)[A-Za-z0-9._/-]{1,200}$/;
-const FORBIDDEN_PATH = /(^|\/)(\.git|node_modules|\.wrangler|\.dev.vars)(\/|$)|(^|\/)(\.env(?:\.|$)|.*\.(?:pem|key|p12|pfx))$/i;
+const SAFE_PATH = /^workers\/preview\/src\/(?!auth\/|agents\/|index\.js$)[A-Za-z0-9._/-]{1,180}\.(?:js|mjs|ts|tsx|jsx|css|html)$/i;
+const FORBIDDEN_PATH = /(^|\/)(\.git|node_modules|\.wrangler|\.dev\.vars|migrations?)(\/|$)|(^|\/)(\.env(?:\.|$)|.*\.(?:pem|key|p12|pfx)|wrangler\.toml|package(?:-lock)?\.json)$/i;
 
 function byteLength(value) {
   return new TextEncoder().encode(value).byteLength;
