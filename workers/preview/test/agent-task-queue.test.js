@@ -60,7 +60,7 @@ test("writes task, workflow and audit together for an enabled agent", async () =
   assert.match(batch.statements[0].sql, /INSERT INTO agent_tasks/);
   assert.match(batch.statements[1].sql, /INSERT INTO workflow_runs/);
   assert.match(batch.statements[2].sql, /INSERT INTO audit_logs/);
-  const persisted = JSON.parse(batch.statements[1].values[5]);
+  const persisted = JSON.parse(batch.statements[1].values[6]);
   assert.equal(persisted.__ririTaskPolicy.operationId, "prepare_test_plan");
   assert.equal(persisted.__ririTaskPolicy.actionType, "read_repository");
   assert.deepEqual(persisted.input, { branch: "riri-6.0-development" });
