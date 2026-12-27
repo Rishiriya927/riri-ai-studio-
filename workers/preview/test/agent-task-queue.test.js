@@ -151,3 +151,23 @@ test("rejects queue writes without a stable idempotency key", async () => {
   assert.deepEqual(result, { ok: false, status: 400, error: "invalid_task" });
   assert.equal(db.calls.length, 0);
 });
+
+
+test("fails closed for approval-required operations before creating an orphan queued task", async () => {
+  const db = fakeDb({ enabled: 1 });
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    projectId: "project-a",
+    agentId: "developer",
+    operationId: "draft_patch",
+    actionType: "draft_patch",
+    requiresApproval: true,
+    objective: "Prepare a code change",
+    idempotencyKey: "approval-required-task"
+  }, async () => true);
+  assert.deepEqual(result, {
+    ok: false,
+    status: 409,
+    error: "approval_workflow_unavailable"
+  });
+  assert.equal(db.calls.length, 0);
+});
