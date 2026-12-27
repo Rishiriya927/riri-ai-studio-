@@ -153,7 +153,7 @@ test("rejects queue writes without a stable idempotency key", async () => {
 });
 
 
-test("fails closed for approval-required operations before creating an orphan queued task", async () => {
+test("atomically creates an awaiting-approval task, workflow, approval, event and audit", async () => {
   const db = fakeDb({ enabled: 1 });
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
     projectId: "project-a",
@@ -162,12 +162,22 @@ test("fails closed for approval-required operations before creating an orphan qu
     actionType: "draft_patch",
     requiresApproval: true,
     objective: "Prepare a code change",
+    input: { files: ["src/api.js"] },
     idempotencyKey: "approval-required-task"
   }, async () => true);
-  assert.deepEqual(result, {
-    ok: false,
-    status: 409,
-    error: "approval_workflow_unavailable"
-  });
-  assert.equal(db.calls.length, 0);
+  assert.equal(result.ok, true);
+  assert.equal(result.status, 202);
+  assert.equal(result.state, "awaiting_approval");
+  assert.equal(result.approvalStatus, "pending");
+  assert.ok(result.approvalId);
+  const batch = db.calls.find(call => call.kind === "batch");
+  assert.equal(batch.statements.length, 5);
+  assert.match(batch.statements[0].sql, /'awaiting_approval'/);
+  assert.match(batch.statements[1].sql, /'waiting_approval'/);
+  assert.match(batch.statements[2].sql, /INSERT INTO approvals/);
+  assert.match(batch.statements[3].sql, /INSERT INTO approval_events/);
+  assert.match(batch.statements[4].sql, /agent_task_approval_requested/);
+  assert.equal(batch.statements[2].values[1], result.taskId);
+  assert.equal(batch.statements[2].values[8], "project-a");
+  assert.equal(batch.statements[2].values[9], result.requestFingerprint);
 });
