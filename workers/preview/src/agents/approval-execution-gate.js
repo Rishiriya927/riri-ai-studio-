@@ -126,7 +126,7 @@ export async function consumeApproval(env, {
       "UPDATE approvals SET consumed_at=?1, executed_by=?2 WHERE id=?3 AND status='approved' AND consumed_at IS NULL AND expires_at>?1 AND action_type=?4 AND target_id=?5 AND request_fingerprint=?6 AND budget_limit_minor IS ?7 AND budget_currency IS ?8"
     ).bind(now, actorId, approvalId, actionType, targetId, fingerprint, budgetLimitMinor, budgetCurrency);
     const audit = env.RIRI6_DB.prepare(
-      "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, 'approval_consumed', 'approval', ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM approvals WHERE id=?3 AND consumed_at=?5 AND executed_by=?2)"
+      "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, 'approval_consumed', 'approval', ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM approvals WHERE id=?3 AND consumed_at=?5 AND executed_by=?2) AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE action='approval_consumed' AND target_type='approval' AND target_id=?3)"
     ).bind(auditId, actorId, approvalId, JSON.stringify({ actionType, targetId, requestFingerprint: fingerprint, budgetLimitMinor, budgetCurrency }), now);
     const writes = await env.RIRI6_DB.batch([update, audit]);
     if ((writes?.[0]?.meta?.changes ?? 0) !== 1 || (writes?.[1]?.meta?.changes ?? 0) !== 1) {
