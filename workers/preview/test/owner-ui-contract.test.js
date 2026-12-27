@@ -33,7 +33,7 @@ test("Owner auth requests are proxied to the hardened preview API without moving
   assert.match(proxy, /incoming\.pathname\.startsWith\("\/api\/auth\/"\)/);
   assert.match(proxy, /https:\/\/riri6-api-preview\.udaandigitalstudio533\.workers\.dev/);
   assert.match(proxy, /https:\/\/riri-ai-business-os-6-staging\.udaandigitalstudio533\.workers\.dev/);
-  assert.match(proxy, /: OWNER_AUTH_API_ORIGIN/);
+  assert.match(proxy, /\\? OWNER_AUTH_API_ORIGIN/);
   assert.match(proxy, /: STAGING_API_ORIGIN/);
 });
 
