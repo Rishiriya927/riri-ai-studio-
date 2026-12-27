@@ -41,7 +41,7 @@ async function csrfTokenForSession(env, cookieHeader) {
   ));
   let binary = "";
   for (const byte of signature) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function constantTimeEqual(left, right) {
