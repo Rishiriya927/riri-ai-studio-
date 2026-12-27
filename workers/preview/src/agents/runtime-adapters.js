@@ -4,6 +4,7 @@ import { trustedOperationPolicyForAgent } from "./operation-policy.js";
 import { consumeClaimedTaskBatch } from "./task-queue-consumer.js";
 import { runOrchestratorPlan } from "./orchestrator-runtime.js";
 import { buildRiRiBossPlanWithModel } from "./boss-model-planner.js";
+import { createDeveloperPatchDraft } from "./developer-patch-draft.js";
 
 const BOSS_SPECIALIST_AGENT_IDS = new Set(["developer", "github-ops", "cloudflare-ops"]);
 
@@ -36,11 +37,27 @@ export function createRiRiAgentAdapters(env, fetchImpl = fetch) {
 
   const specialists = {
     developer: inspectRepository
-      ? async task => inspectRepository({
-          input: task.input,
-          context: { projectId: task.context?.projectId },
-          signal: task.signal
-        })
+      ? async task => {
+          if (task.operationId === "draft_patch") {
+            const draft = await createDeveloperPatchDraft(env, {
+              objective: task.objective,
+              files: task.input?.patchFiles,
+              context: { projectId: task.context?.projectId },
+              signal: task.signal
+            });
+            return {
+              status: "partial",
+              summary: draft.summary,
+              evidence: [{ kind: "artifact", reference: "developer:patch-draft" }],
+              patchDraft: { patch: draft.patch, filesChanged: draft.filesChanged }
+            };
+          }
+          return inspectRepository({
+            input: task.input,
+            context: { projectId: task.context?.projectId },
+            signal: task.signal
+          });
+        }
       : undefined,
     "github-ops": runDevOps("github-ops"),
     "cloudflare-ops": runDevOps("cloudflare-ops")
