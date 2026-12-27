@@ -63,7 +63,7 @@ function fakeDb() {
             approval.status === decision && approval.decidedBy === actorId && approval.decidedAt === now;
           if (changed) { workflow.status = status; workflow.updatedAt = now; }
           results.push({ meta: { changes: changed ? 1 : 0 } });
-        } else if (sql.startsWith("INSERT INTO audit_logs") && sql.includes("approval_decision_")) {
+        } else if (sql.startsWith("INSERT INTO audit_logs") && sql.includes("decided_by")) {
           const [id, actor, actionName, approvalId, detail, createdAt, decision] = v;
           const approval = state.approvals.get(approvalId);
           const changed = approval && approval.status === decision && approval.decidedBy === actor &&
