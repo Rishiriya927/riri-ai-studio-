@@ -110,7 +110,7 @@ test("provider adapters reject non-GET methods and unsafe resource configuration
     operation: "github.repo",
     input: { method: "POST" },
     idempotencyKey: "unsafe-github-call",
-  }), /Only explicit read-only GET/);
+  }), /Only read-only GET operations/);
   assert.throws(() => new GitHubReadOnlyAdapter("github-token-123", {
     repository: "../other/repo",
     branch: "main",
