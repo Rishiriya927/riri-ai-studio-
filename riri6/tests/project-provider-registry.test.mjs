@@ -73,7 +73,7 @@ test("RiRi provider runtime binds only project-scoped read-only credentials and 
 
   assert.equal(requests.length, 4);
   assert.ok(requests.some(({ url }) => url.includes("/repos/Rishiriya927/riri-ai-studio-/branches/riri-6.0-development")));
-  assert.ok(requests.some(({ url }) => url.includes("/repos/Rishiriya927/riri-ai-studio-?")));
+  assert.ok(requests.some(({ url }) => url.endsWith("/repos/Rishiriya927/riri-ai-studio-")));
   assert.ok(requests.some(({ url }) => url.includes("/accounts/" + "a".repeat(32) + "/workers/scripts")));
   assert.ok(requests.some(({ url }) => url.endsWith("/workers/scripts/riri6-api-preview/deployments")));
   assert.ok(requests.every(({ init }) => init.method === "GET"));
