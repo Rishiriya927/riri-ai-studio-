@@ -73,7 +73,7 @@ export async function handleApprovalApi(request, env) {
   }
 
   const patchRequest = url.pathname === "/api/approvals/patch" && request.method === "POST";
-  const match = url.pathname.match(/^\\/api\\/approvals\\/([^/]+)\\/decision$/);
+  const match = url.pathname.match(/^\/api\/approvals\/([^/]+)\/decision$/);
   const decisionRequest = Boolean(match && request.method === "POST" && APPROVAL_ID.test(match[1]));
   if (!patchRequest && !decisionRequest) {
     return json({ ok: false, error: "method_not_allowed" }, 405, {
@@ -117,7 +117,6 @@ export async function handleApprovalApi(request, env) {
     }, result.status ?? 400);
   }
 
-  const match = url.pathname.match(/^\/api\/approvals\/([^/]+)\/decision$/);
   if (!match || request.method !== "POST" || !APPROVAL_ID.test(match[1])) {
     return json({ ok: false, error: "method_not_allowed" }, 405, {
       Allow: "GET, POST"
