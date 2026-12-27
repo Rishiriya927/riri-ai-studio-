@@ -58,3 +58,13 @@ test("owner execution endpoint only schedules durable queue work, never executes
   assert.match(route, /scheduled-d1-queue/);
   assert.doesNotMatch(route, /runAgent\(/);
 });
+
+
+test("queue worker never marks explicit failed, blocked or invalid agent results as succeeded", () => {
+  const worker = readFileSync(fileURLToPath(new URL("../packages/task-queue/src/worker.ts", import.meta.url)), "utf8");
+  assert.match(worker, /status !== "succeeded" && status !== "completed"/);
+  assert.match(worker, /agent_result_not_successful/);
+  assert.match(worker, /\.ok === false/);
+  assert.match(worker, /queue\.fail\(/);
+  assert.match(worker, /queue\.complete\(/);
+});
