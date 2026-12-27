@@ -2,9 +2,6 @@ import type { ProviderAdapter, ProviderRequest, ProviderResponse } from "./index
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-const GITHUB_REPO = "Rishiriya927/riri-ai-studio-";
-const GITHUB_BRANCH = "riri-6.0-development";
-
 function safeJson(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Provider input must be an object");
@@ -14,15 +11,32 @@ function safeJson(value: unknown): Record<string, unknown> {
 
 function assertGetOnly(request: ProviderRequest): void {
   const input = safeJson(request.input);
-  if (input.method !== undefined && input.method !== "GET") {
-    throw new Error("Only read-only GET operations are permitted by this adapter");
+  if (input.method !== "GET") {
+    throw new Error("Only explicit read-only GET operations are permitted by this adapter");
   }
+}
+
+export interface GitHubReadOnlyConfig {
+  repository: string;
+  branch: string;
+}
+
+export interface CloudflareReadOnlyConfig {
+  accountId: string;
+  workerScript: string;
 }
 
 export class GitHubReadOnlyAdapter implements ProviderAdapter {
   readonly id = "github-readonly";
-  constructor(private readonly token: string, private readonly fetcher: FetchLike = fetch) {
+  constructor(
+    private readonly token: string,
+    private readonly config: GitHubReadOnlyConfig,
+    private readonly fetcher: FetchLike = fetch
+  ) {
     if (!token.trim()) throw new Error("GitHub token is required");
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(config.repository) || !config.branch.trim()) {
+      throw new Error("A valid project-scoped GitHub repository and branch are required");
+    }
   }
 
   supports(operation: string): boolean {
@@ -31,13 +45,14 @@ export class GitHubReadOnlyAdapter implements ProviderAdapter {
 
   async execute(request: ProviderRequest): Promise<ProviderResponse> {
     assertGetOnly(request);
-    const input = safeJson(request.input);
+    const repository = this.config.repository.split("/").map(encodeURIComponent).join("/");
+    const branch = encodeURIComponent(this.config.branch);
     const pathByOperation: Record<string, string> = {
-      "github.repo": `/repos/${GITHUB_REPO}`,
-      "github.branch": `/repos/${GITHUB_REPO}/branches/${GITHUB_BRANCH}`,
-      "github.recent-commits": `/repos/${GITHUB_REPO}/commits?sha=${GITHUB_BRANCH}&per_page=5`,
-      "github.pull-requests": `/repos/${GITHUB_REPO}/pulls?state=open&per_page=10`,
-      "github.workflow-runs": `/repos/${GITHUB_REPO}/actions/runs?branch=${GITHUB_BRANCH}&per_page=10`,
+      "github.repo": `/repos/${repository}`,
+      "github.branch": `/repos/${repository}/branches/${branch}`,
+      "github.recent-commits": `/repos/${repository}/commits?sha=${branch}&per_page=5`,
+      "github.pull-requests": `/repos/${repository}/pulls?state=open&per_page=10`,
+      "github.workflow-runs": `/repos/${repository}/actions/runs?branch=${branch}&per_page=10`,
     };
     if (!pathByOperation[request.operation]) throw new Error("Unsupported GitHub operation");
     const response = await this.fetcher("https://api.github.com" + pathByOperation[request.operation], {
@@ -52,8 +67,15 @@ export class GitHubReadOnlyAdapter implements ProviderAdapter {
 
 export class CloudflareReadOnlyAdapter implements ProviderAdapter {
   readonly id = "cloudflare-readonly";
-  constructor(private readonly token: string, private readonly accountId: string, private readonly fetcher: FetchLike = fetch) {
-    if (!token.trim() || !accountId.trim()) throw new Error("Cloudflare token and account id are required");
+  constructor(
+    private readonly token: string,
+    private readonly config: CloudflareReadOnlyConfig,
+    private readonly fetcher: FetchLike = fetch
+  ) {
+    if (!token.trim() || !/^[a-f0-9]{32}$/i.test(config.accountId) ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(config.workerScript)) {
+      throw new Error("A valid project-scoped Cloudflare token, account and Worker name are required");
+    }
   }
 
   supports(operation: string): boolean {
@@ -62,9 +84,11 @@ export class CloudflareReadOnlyAdapter implements ProviderAdapter {
 
   async execute(request: ProviderRequest): Promise<ProviderResponse> {
     assertGetOnly(request);
+    const account = encodeURIComponent(this.config.accountId);
+    const script = encodeURIComponent(this.config.workerScript);
     const pathByOperation: Record<string, string> = {
-      "cloudflare.workers": `/accounts/${encodeURIComponent(this.accountId)}/workers/scripts`,
-      "cloudflare.worker-deployments": `/accounts/${encodeURIComponent(this.accountId)}/workers/scripts/riri6-api-preview/deployments`,
+      "cloudflare.workers": `/accounts/${account}/workers/scripts`,
+      "cloudflare.worker-deployments": `/accounts/${account}/workers/scripts/${script}/deployments`,
     };
     const path = pathByOperation[request.operation];
     if (!path) throw new Error("Unsupported Cloudflare operation");
