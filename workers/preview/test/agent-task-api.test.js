@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createOwnerSession } from "../src/auth/owner-session.js";
+import { createSessionCsrfToken } from "../src/auth/csrf-token.js";
 import { handleAgentTaskApi } from "../src/agents/task-api.js";
+
+const csrfByCookie = new Map();
+const CSRF_KEY = "test-only-hmac-key-long-enough-for-tests";
 
 function makeDb() {
   const sessions = [];
@@ -80,17 +84,18 @@ function makeDb() {
 
 async function setup({ mfaVerified = true } = {}) {
   const db = makeDb();
-  const env = { RIRI6_DB: db, OWNER_ID: "ri6-owner", RIRI6_APP_ORIGIN: "https://rishiriya927.github.io" };
+  const env = { RIRI6_DB: db, OWNER_ID: "ri6-owner", RIRI6_APP_ORIGIN: "https://rishiriya927.github.io", OWNER_RATE_LIMIT_KEY: CSRF_KEY };
   const session = await createOwnerSession(env, env.OWNER_ID, { mfaVerified: true });
   db.sessions[0].mfa_verified = mfaVerified ? 1 : 0;
   const cookie = session.cookie.split(";")[0];
+  csrfByCookie.set(cookie, await createSessionCsrfToken(env, cookie));
   return { env, db, cookie };
 }
 
 function req(path, { method = "GET", body, cookie } = {}) {
   const headers = new Headers();
   headers.set("Origin", "https://rishiriya927.github.io");
-  if (cookie) headers.set("Cookie", cookie);
+  if (cookie) { headers.set("Cookie", cookie); if (method === "POST" && csrfByCookie.has(cookie)) headers.set("X-CSRF-Token", csrfByCookie.get(cookie)); }
   if (body !== undefined) headers.set("Content-Type", "application/json");
   return new Request("https://preview.example" + path, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body)
@@ -144,7 +149,7 @@ test("rejects malformed task payloads and oversized request bodies", async () =>
 
   const oversized = new Request("https://preview.example/api/agents/tasks", {
     method: "POST",
-    headers: { Origin: "https://rishiriya927.github.io", Cookie: cookie, "Content-Type": "application/json" },
+    headers: { Origin: "https://rishiriya927.github.io", Cookie: cookie, "X-CSRF-Token": csrfByCookie.get(cookie), "Content-Type": "application/json" },
     body: JSON.stringify({ ...taskBody, input: { huge: "x".repeat(40_000) } })
   });
   assert.equal((await handleAgentTaskApi(oversized, env)).status, 400);
