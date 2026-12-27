@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createPasswordHash } from "../src/auth/password.js";
 import { handleOwnerAuth } from "../src/auth/owner-auth.js";
+import { createOwnerSession } from "../src/auth/owner-session.js";
 
 const ORIGIN = "https://rishiriya927.github.io";
 const PASSWORD = "Correct-Horse-Battery-42!";
@@ -20,7 +21,7 @@ function fakeDb() {
           if (sql.startsWith("INSERT INTO owner_sessions")) {
             rows.push({
               id: values[0], owner_id: values[1], token_digest: values[2],
-              created_at: values[3], expires_at: values[4], revoked_at: null, mfa_verified: 0
+              created_at: values[3], expires_at: values[4], revoked_at: null, mfa_verified: 1
             });
             return { meta: { changes: 1 } };
           }
@@ -68,11 +69,12 @@ function fakeLimiter({ blocked = false } = {}) {
   return { namespace, actions, keys };
 }
 
-async function request(path, { method = "GET", body, cookie, origin = ORIGIN } = {}) {
+async function request(path, { method = "GET", body, cookie, csrf, origin = ORIGIN } = {}) {
   const headers = new Headers();
   if (origin) headers.set("Origin", origin);
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (cookie) headers.set("Cookie", cookie);
+  if (csrf) headers.set("X-CSRF-Token", csrf);
   return new Request("https://preview.example" + path, {
     method, headers, body: body === undefined ? undefined : JSON.stringify(body)
   });
@@ -167,7 +169,7 @@ test("blocked login fails before password verification", async () => {
   assert.equal(limiter.actions.length, 1);
 });
 
-test("session endpoint rejects unauthenticated requests and logout clears an invalid cookie", async () => {
+test("session endpoint rejects unauthenticated requests and logout requires a session-bound CSRF token", async () => {
   const { env } = await makeEnv();
   const login = await handleOwnerAuth(
     await request("/api/auth/login", { method: "POST", body: { password: PASSWORD } }),
@@ -177,12 +179,50 @@ test("session endpoint rejects unauthenticated requests and logout clears an inv
   assert.equal(login.headers.get("set-cookie"), null);
   const session = await handleOwnerAuth(await request("/api/auth/session"), env);
   assert.equal(session.status, 401);
-  const logout = await handleOwnerAuth(
+
+  const invalidCookieLogout = await handleOwnerAuth(
     await request("/api/auth/logout", { method: "POST", body: {}, cookie: "__Host-riri6_session=" + "A".repeat(43) }),
     env
   );
+  assert.equal(invalidCookieLogout.status, 403);
+  assert.equal((await invalidCookieLogout.json()).error, "csrf_validation_failed");
+});
+
+test("valid MFA session receives a CSRF token and can revoke only that session", async () => {
+  const { env, db } = await makeEnv();
+  const created = await createOwnerSession(env, "ri6-owner", { mfaVerified: true });
+  const cookie = created.cookie.split(";")[0];
+  const sessionResponse = await handleOwnerAuth(
+    await request("/api/auth/session", { cookie }),
+    env
+  );
+  assert.equal(sessionResponse.status, 200);
+  const session = await sessionResponse.json();
+  assert.equal(session.authenticated, true);
+  assert.equal(session.mfaVerified, true);
+  assert.match(session.csrfToken, /^[A-Za-z0-9_-]{43}$/);
+
+  const missingToken = await handleOwnerAuth(
+    await request("/api/auth/logout", { method: "POST", body: {}, cookie }),
+    env
+  );
+  assert.equal(missingToken.status, 403);
+  assert.equal(db.rows[0].revoked_at, null);
+
+  const mismatch = await handleOwnerAuth(
+    await request("/api/auth/logout", { method: "POST", body: {}, cookie, csrf: "A".repeat(43) }),
+    env
+  );
+  assert.equal(mismatch.status, 403);
+  assert.equal(db.rows[0].revoked_at, null);
+
+  const logout = await handleOwnerAuth(
+    await request("/api/auth/logout", { method: "POST", body: {}, cookie, csrf: session.csrfToken }),
+    env
+  );
   assert.equal(logout.status, 200);
-  assert.equal((await logout.json()).revoked, false);
+  assert.equal((await logout.json()).revoked, true);
+  assert.ok(db.rows[0].revoked_at);
 });
 test("fails closed when owner auth secrets or limiter binding are missing", async () => {
   const { env } = await makeEnv();
