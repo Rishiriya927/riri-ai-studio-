@@ -269,3 +269,112 @@ test("rejection atomically cancels the linked task and workflow", async () => {
   assert.equal(state.workflows.get(taskId).status, "cancelled");
   assert.equal(state.decisionAudits[0].actionName, "approval_decision_rejected");
 });
+
+
+const patchFixture = {
+  objective: "Apply an approved, narrowly scoped null guard",
+  repository: "Rishiriya927/riri-ai-studio-",
+  branch: "riri-6.0-development",
+  expectedHeadSha: "a".repeat(40),
+  patch: [
+    "diff --git a/workers/preview/src/utils/example.js b/workers/preview/src/utils/example.js",
+    "index 1111111..2222222 100644",
+    "--- a/workers/preview/src/utils/example.js",
+    "+++ b/workers/preview/src/utils/example.js",
+    "@@ -1 +1 @@",
+    "-export const value = input.trim();",
+    "+export const value = input == null ? \"\" : input.trim();"
+  ].join("\\n"),
+  filesChanged: ["workers/preview/src/utils/example.js"]
+};
+
+async function approvedPatchFixture() {
+  const { db, state } = fakeDb();
+  const prepared = await createPatchApprovalAction(patchFixture);
+  assert.equal(prepared.ok, true);
+  const created = await createApprovalRequest({ RIRI6_DB: db }, {
+    actorId: "owner-1", actionType: prepared.actionType,
+    title: "Approve exact Developer Agent patch",
+    reason: patchFixture.objective, targetId: prepared.targetId,
+    action: prepared.action, expiresAt, now
+  });
+  assert.equal(created.ok, true);
+  const decision = await decideApproval({ RIRI6_DB: db }, {
+    approvalId: created.approvalId, actorId: "owner-1", decision: "approved", now
+  });
+  assert.equal(decision.ok, true);
+  return { db, state, prepared, approvalId: created.approvalId };
+}
+
+test("end-to-end: exact owner-approved patch is verified, consumed once, dispatched and audited", async () => {
+  const { db, state, prepared, approvalId } = await approvedPatchFixture();
+  const headCalls = [];
+  const writes = [];
+  const args = {
+    approvalId, actorId: "owner-1", actionType: prepared.actionType,
+    targetId: prepared.targetId, action: prepared.action,
+    requestFingerprint: prepared.requestFingerprint,
+    now,
+    getCurrentHead: async scope => {
+      headCalls.push(scope);
+      return patchFixture.expectedHeadSha;
+    },
+    applyPatch: async payload => {
+      writes.push(payload);
+      assert.equal(state.approvals.get(approvalId).consumedAt, now);
+      return { ok: true, commitSha: "c".repeat(40) };
+    }
+  };
+  const result = await executeApprovedPatch({ RIRI6_DB: db }, args);
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, "succeeded");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].patch, patchFixture.patch);
+  assert.deepEqual(writes[0].filesChanged, patchFixture.filesChanged);
+  assert.equal(headCalls.length, 2);
+  assert.equal(state.audits.length, 1);
+  assert.equal(state.outcomes.length, 1);
+
+  const replay = await executeApprovedPatch({ RIRI6_DB: db }, args);
+  assert.equal(replay.ok, false);
+  assert.equal(replay.status, 409);
+  assert.equal(writes.length, 1);
+});
+
+test("end-to-end: stale HEAD or tampered patch is rejected before approval consumption or dispatch", async () => {
+  for (const change of ["stale-head", "tampered-patch"]) {
+    const { db, state, prepared, approvalId } = await approvedPatchFixture();
+    let writes = 0;
+    const action = structuredClone(prepared.action);
+    if (change === "tampered-patch") action.input.patch += "\\n# attacker";
+    const result = await executeApprovedPatch({ RIRI6_DB: db }, {
+      approvalId, actorId: "owner-1", actionType: prepared.actionType,
+      targetId: prepared.targetId, action,
+      requestFingerprint: prepared.requestFingerprint, now,
+      getCurrentHead: async () => change === "stale-head" ? "b".repeat(40) : patchFixture.expectedHeadSha,
+      applyPatch: async () => { writes++; return { ok: true }; }
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 409);
+    assert.equal(writes, 0);
+    assert.equal(state.approvals.get(approvalId).consumedAt, null);
+  }
+});
+
+test("end-to-end: HEAD changing between verification and dispatch prevents the write", async () => {
+  const { db, state, prepared, approvalId } = await approvedPatchFixture();
+  let headReads = 0;
+  let writes = 0;
+  const result = await executeApprovedPatch({ RIRI6_DB: db }, {
+    approvalId, actorId: "owner-1", actionType: prepared.actionType,
+    targetId: prepared.targetId, action: prepared.action,
+    requestFingerprint: prepared.requestFingerprint, now,
+    getCurrentHead: async () => (++headReads === 1 ? patchFixture.expectedHeadSha : "d".repeat(40)),
+    applyPatch: async () => { writes++; return { ok: true }; }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.outcome, "failed");
+  assert.equal(writes, 0);
+  assert.equal(state.approvals.get(approvalId).consumedAt, now);
+  assert.equal(state.outcomes.length, 1);
+});
