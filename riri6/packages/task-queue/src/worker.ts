@@ -34,6 +34,18 @@ export async function runProjectQueueBatch(input: {
     if (!task) break;
     try {
       const result = await input.execute(task);
+      if (result && typeof result === "object" && "status" in result) {
+        const status = (result as { status?: unknown }).status;
+        if (status !== "succeeded" && status !== "completed") {
+          const safeStatus = typeof status === "string" && /^[a-z0-9_-]{1,32}$/i.test(status)
+            ? status.toLowerCase()
+            : "invalid";
+          throw new Error("agent_result_not_successful:" + safeStatus);
+        }
+      }
+      if (result && typeof result === "object" && "ok" in result && (result as { ok?: unknown }).ok === false) {
+        throw new Error("agent_result_not_successful:ok_false");
+      }
       const saved = await queue.complete({
         taskId: task.id,
         claimToken: task.claim_token,
