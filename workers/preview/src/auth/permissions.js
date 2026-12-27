@@ -39,6 +39,7 @@ const ROUTE_PERMISSIONS = new Map([
   ["POST /api/orchestrator/plans/:planId/advance", "orchestrator:plans:advance"],
   ["POST /api/agents/execute", "agent_tasks:execute"],
   ["POST /api/agents/registry/sync", "agent_registry:sync"],
+  ["GET /api/approvals", "approvals:read"],
   ["POST /api/approvals/:approvalId/decision", "approvals:decide"]
 ]);
 
@@ -96,7 +97,7 @@ export async function authorizeOwnerRequest(request, env, options = {}) {
   // editor/member grants exist: additional principals require explicit policy.
   const principal = { type: "owner", id: session.owner_id };
   const granted = principal.type === "owner" &&
-    (options.permissions ?? ["agent_tasks:create", "agent_tasks:read", "agent_tasks:audit:read", "orchestrator:plans:create", "orchestrator:plans:advance", "agent_tasks:execute", "agent_registry:sync", "approvals:decide"]).includes(permission);
+    (options.permissions ?? ["agent_tasks:create", "agent_tasks:read", "agent_tasks:audit:read", "orchestrator:plans:create", "orchestrator:plans:advance", "agent_tasks:execute", "agent_registry:sync", "approvals:decide", "approvals:read"]).includes(permission);
   if (!granted) return { allowed: false, status: 403, reason: "permission_denied" };
   return { allowed: true, principal, permission };
 }
