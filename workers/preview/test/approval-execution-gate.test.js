@@ -8,13 +8,21 @@ import {
 } from "../src/agents/approval-execution-gate.js";
 
 function fakeDb() {
-  const state = { approvals: new Map(), events: [], audits: [] };
+  const state = { approvals: new Map(), events: [], audits: [], outcomes: [] };
   const db = {
     prepare(sql) {
       return {
         sql,
         values: [],
-        bind(...values) { this.values = values; return this; }
+        bind(...values) { this.values = values; return this; },
+        async run() {
+          const [id, actor, action, approvalId, detail, now] = this.values;
+          const row = state.approvals.get(approvalId);
+          const exists = state.outcomes.some(item => item.approvalId === approvalId);
+          const changed = row && row.consumedAt !== null && row.executedBy === actor && !exists;
+          if (changed) state.outcomes.push({ id, actor, action, approvalId, detail, now });
+          return { meta: { changes: changed ? 1 : 0 } };
+        }
       };
     },
     async batch(statements) {
@@ -140,4 +148,66 @@ test("mismatched target, payload, budget and expired approvals fail closed", asy
     assert.equal(result.ok, false);
     assert.equal(result.status, 409);
   }
+});
+
+
+test("rejects actual cost above approved budget before consumption", async () => {
+  const { db, state } = fakeDb();
+  const created = await createApprovalRequest({ RIRI6_DB: db }, actionArgs);
+  await decideApproval({ RIRI6_DB: db }, { approvalId: created.approvalId, actorId: "owner-1", decision: "approved", now });
+  const result = await consumeApproval({ RIRI6_DB: db }, {
+    approvalId: created.approvalId, actorId: "owner-1", actionType: "deploy",
+    targetId: "preview-worker", action, budgetLimitMinor: 0, budgetCurrency: "INR",
+    actualCostMinor: 1, now
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 400);
+  assert.equal(state.approvals.get(created.approvalId).consumedAt, null);
+});
+
+test("executes only after consuming the exact approval and records one outcome", async () => {
+  const { db, state } = fakeDb();
+  const created = await createApprovalRequest({ RIRI6_DB: db }, actionArgs);
+  await decideApproval({ RIRI6_DB: db }, { approvalId: created.approvalId, actorId: "owner-1", decision: "approved", now });
+  let dispatched = false;
+  const result = await executeApprovedAction({ RIRI6_DB: db }, {
+    approvalId: created.approvalId, actorId: "owner-1", actionType: "deploy",
+    targetId: "preview-worker", action, budgetLimitMinor: 0, budgetCurrency: "INR",
+    actualCostMinor: 0, now
+  }, async context => {
+    dispatched = true;
+    assert.equal(state.approvals.get(created.approvalId).consumedAt, now);
+    assert.equal(context.approvalId, created.approvalId);
+    return { ok: true, receipt: "dry-run-receipt" };
+  });
+  assert.equal(dispatched, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.outcome, "succeeded");
+  assert.equal(state.outcomes.length, 1);
+});
+
+test("records failed execution outcomes without exposing executor exception text", async () => {
+  const { db, state } = fakeDb();
+  const created = await createApprovalRequest({ RIRI6_DB: db }, actionArgs);
+  await decideApproval({ RIRI6_DB: db }, { approvalId: created.approvalId, actorId: "owner-1", decision: "approved", now });
+  const result = await executeApprovedAction({ RIRI6_DB: db }, {
+    approvalId: created.approvalId, actorId: "owner-1", actionType: "deploy",
+    targetId: "preview-worker", action, budgetLimitMinor: 0, budgetCurrency: "INR",
+    now
+  }, async () => { throw new Error("secret provider data"); });
+  assert.equal(result.ok, false);
+  assert.equal(result.outcome, "failed");
+  assert.equal(state.outcomes.length, 1);
+  assert.equal(state.outcomes[0].detail.includes("secret provider data"), false);
+});
+
+test("refuses an executor when approval consumption fails", async () => {
+  const { db } = fakeDb();
+  let dispatched = false;
+  const result = await executeApprovedAction({ RIRI6_DB: db }, {
+    approvalId: "missing-approval", actorId: "owner-1", actionType: "deploy",
+    targetId: "preview-worker", action, budgetLimitMinor: 0, budgetCurrency: "INR", now
+  }, async () => { dispatched = true; return { ok: true }; });
+  assert.equal(result.ok, false);
+  assert.equal(dispatched, false);
 });
