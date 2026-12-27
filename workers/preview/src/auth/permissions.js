@@ -38,7 +38,8 @@ const ROUTE_PERMISSIONS = new Map([
   ["POST /api/orchestrator/plans", "orchestrator:plans:create"],
   ["POST /api/orchestrator/plans/:planId/advance", "orchestrator:plans:advance"],
   ["POST /api/agents/execute", "agent_tasks:execute"],
-  ["POST /api/agents/registry/sync", "agent_registry:sync"]
+  ["POST /api/agents/registry/sync", "agent_registry:sync"],
+  ["POST /api/approvals/:approvalId/decision", "approvals:decide"]
 ]);
 
 function routePermission(method, pathname) {
@@ -47,6 +48,7 @@ function routePermission(method, pathname) {
   if (method === "POST" && pathname.startsWith("/api/orchestrator/plans/") && pathname.endsWith("/advance") && pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).length > 0 && !pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).includes("/")) return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans/:planId/advance");
   if (method === "POST" && pathname === "/api/agents/execute") return ROUTE_PERMISSIONS.get("POST /api/agents/execute");
   if (method === "POST" && pathname === "/api/agents/registry/sync") return ROUTE_PERMISSIONS.get("POST /api/agents/registry/sync");
+  if (method === "POST" && /^\\/api\\/approvals\\/[^/]+\\/decision$/.test(pathname)) return ROUTE_PERMISSIONS.get("POST /api/approvals/:approvalId/decision");
   if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+\/audit$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId/audit");
   }
@@ -94,7 +96,7 @@ export async function authorizeOwnerRequest(request, env, options = {}) {
   // editor/member grants exist: additional principals require explicit policy.
   const principal = { type: "owner", id: session.owner_id };
   const granted = principal.type === "owner" &&
-    (options.permissions ?? ["agent_tasks:create", "agent_tasks:read", "agent_tasks:audit:read", "orchestrator:plans:create", "orchestrator:plans:advance", "agent_tasks:execute", "agent_registry:sync"]).includes(permission);
+    (options.permissions ?? ["agent_tasks:create", "agent_tasks:read", "agent_tasks:audit:read", "orchestrator:plans:create", "orchestrator:plans:advance", "agent_tasks:execute", "agent_registry:sync", "approvals:decide"]).includes(permission);
   if (!granted) return { allowed: false, status: 403, reason: "permission_denied" };
   return { allowed: true, principal, permission };
 }
