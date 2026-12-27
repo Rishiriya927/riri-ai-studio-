@@ -6,6 +6,7 @@ export interface ProjectProviderEnvironment {
   RIRI6_GITHUB_READ_TOKEN?: string;
   RIRI6_CLOUDFLARE_READ_TOKEN?: string;
   RIRI6_CLOUDFLARE_ACCOUNT_ID?: string;
+  BANKSAATHI_GITHUB_READ_TOKEN?: string;
 }
 
 interface ProjectProviderDefinition {
@@ -19,6 +20,12 @@ interface ProjectProviderDefinition {
  * planner-only until their isolated resources are reviewed and registered.
  */
 const PROJECT_PROVIDER_REGISTRY: Readonly<Record<string, ProjectProviderDefinition>> = {
+  "bank-saathi": {
+    github: {
+      repository: "Rishiriya927/bank-saathi",
+      branch: "bank-saathi-development",
+    },
+  },
   "riri-6": {
     github: {
       repository: "Rishiriya927/riri-ai-studio-",
@@ -50,9 +57,11 @@ export function createProjectProviderRuntime(
   const agentIds = ["project-planner"];
   const configuredProviders: string[] = [];
 
-  if (definition.github && typeof env.RIRI6_GITHUB_READ_TOKEN === "string" &&
-      env.RIRI6_GITHUB_READ_TOKEN.trim().length >= 10) {
-    adapters.push(new GitHubReadOnlyAdapter(env.RIRI6_GITHUB_READ_TOKEN, definition.github, fetcher));
+  const githubToken = projectId === "bank-saathi"
+    ? env.BANKSAATHI_GITHUB_READ_TOKEN
+    : projectId === "riri-6" ? env.RIRI6_GITHUB_READ_TOKEN : undefined;
+  if (definition.github && typeof githubToken === "string" && githubToken.trim().length >= 10) {
+    adapters.push(new GitHubReadOnlyAdapter(githubToken, definition.github, fetcher));
     agentIds.push("github-developer");
     configuredProviders.push("github-readonly");
   }
