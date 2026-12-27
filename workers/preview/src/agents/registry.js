@@ -16,7 +16,7 @@ export const AGENTS = Object.freeze([
   },
   {
     id: "developer",
-    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"object","required":["path","content"],"additionalProperties":false,"properties":{"path":{"type":"string","maxLength":220},"content":{"type":"string","maxLength":24000}}},"maxItems":8},"acceptanceCriteria":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"required":["objective"],"additionalProperties":false},
+    inputSchema: {"type":"object","properties":{"objective":{"type":"string","maxLength":4000},"files":{"type":"array","items":{"type":"string","maxLength":240},"maxItems":10},"patchFiles":{"type":"array","items":{"type":"object","required":["path","content"],"additionalProperties":false,"properties":{"path":{"type":"string","maxLength":220},"content":{"type":"string","maxLength":24000}}},"maxItems":8},"acceptanceCriteria":{"type":"array","items":{"type":"string","maxLength":500},"maxItems":20}},"required":["objective"],"additionalProperties":false},
     outputSchema: {"type":"object","properties":{"summary":{"type":"string"},"filesChanged":{"type":"array","items":{"type":"string"}},"tests":{"type":"array","items":{"type":"string"}},"requiresReview":{"type":"boolean"}},"required":["summary","filesChanged","tests","requiresReview"],"additionalProperties":false},
     name: "Developer Agent",
     version: "0.1.0",
