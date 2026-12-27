@@ -50,7 +50,8 @@ function fakeDb() {
         } else if (sql.startsWith("INSERT INTO audit_logs")) {
           const [id, actor, approvalId, detail, now] = v;
           const row = state.approvals.get(approvalId);
-          const changed = row && row.consumedAt === now && row.executedBy === actor;
+          const changed = row && row.consumedAt === now && row.executedBy === actor &&
+            !state.audits.some(item => item.approvalId === approvalId);
           if (changed) state.audits.push({ id, actor, approvalId, detail, now });
           results.push({ meta: { changes: changed ? 1 : 0 } });
         } else {
