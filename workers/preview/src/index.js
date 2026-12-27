@@ -4,6 +4,7 @@ import { publicAgentCatalog, publicAgentRuntimeStatus } from "./agents/registry.
 import { handleOwnerAuth } from "./auth/owner-auth.js";
 import { handleAgentTaskApi } from "./agents/task-api.js";
 import { handleApprovalApi } from "./agents/approval-api.js";
+import { handleApprovedPatchExecutionApi } from "./agents/approved-patch-api.js";
 import { handleOrchestratorApi, handleOrchestratorAdvanceApi } from "./agents/orchestrator-api.js";
 import { handleAgentExecutionApi } from "./agents/task-execution-api.js";
 import { handleAgentRegistrySyncApi } from "./agents/registry-sync-api.js";
@@ -143,6 +144,20 @@ export default {
         headers.set("Access-Control-Allow-Origin", origin);
         headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
         headers.set("Access-Control-Allow-Headers", "Content-Type");
+        headers.set("Access-Control-Allow-Credentials", "true");
+        headers.append("Vary", "Origin");
+      }
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
+
+    const approvedPatchExecutionMatch = url.pathname.match(/^\\/api\\/approvals\\/([0-9a-f-]{36})\\/execute-patch$/i);
+    if (approvedPatchExecutionMatch) {
+      const response = await handleApprovedPatchExecutionApi(request, env, approvedPatchExecutionMatch[1]);
+      const headers = new Headers(response.headers);
+      if (origin && ALLOWED_ORIGINS.has(origin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+        headers.set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
         headers.set("Access-Control-Allow-Credentials", "true");
         headers.append("Vary", "Origin");
       }
