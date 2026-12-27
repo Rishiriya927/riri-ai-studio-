@@ -58,6 +58,10 @@ function makeDb() {
             approval.decidedBy = actorId;
           }
           results.push({ success: true, meta: { changes: allowed ? 1 : 0 } });
+        } else if (statement.sql.startsWith("UPDATE agent_tasks SET status=") || statement.sql.startsWith("UPDATE workflow_runs SET status=")) {
+          results.push({ success: true, meta: { changes: 0 } });
+        } else if (statement.sql.startsWith("INSERT INTO audit_logs")) {
+          results.push({ success: true, meta: { changes: 1 } });
         } else if (statement.sql.startsWith("INSERT INTO approval_events")) {
           const [id, approvalId, eventType, actorId, detailJson, createdAt] = statement.values;
           const approval = approvals.get(approvalId);
