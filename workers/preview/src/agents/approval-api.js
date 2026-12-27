@@ -98,6 +98,7 @@ export async function handleApprovalApi(request, env) {
     ok: result.ok,
     approvalId: result.approvalId,
     decision: result.decision,
+    taskStatus: result.taskStatus,
     error: result.error
   }, result.status);
 }
