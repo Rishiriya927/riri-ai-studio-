@@ -12,7 +12,7 @@ function safePath(path) {
   const parts = path.split("/");
   if (parts.length < 4 || parts.some(part => !part || part === "." || part === "..")) return false;
   if (["auth", "agents"].includes(parts[3]) || path === "workers/preview/src/index.js") return false;
-  return /\\.(?:js|mjs|ts|tsx|jsx|css|html)$/i.test(parts[parts.length - 1]) && path.length <= 220;
+  return /\.(?:js|mjs|ts|tsx|jsx|css|html)$/i.test(parts[parts.length - 1]) && path.length <= 220;
 }
 
 function safeFiles(files) {
