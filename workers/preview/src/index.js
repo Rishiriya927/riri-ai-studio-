@@ -3,6 +3,7 @@ export { OwnerLoginRateLimiter };
 import { publicAgentCatalog, publicAgentRuntimeStatus } from "./agents/registry.js";
 import { handleOwnerAuth } from "./auth/owner-auth.js";
 import { handleAgentTaskApi } from "./agents/task-api.js";
+import { handleApprovalApi } from "./agents/approval-api.js";
 import { handleOrchestratorApi, handleOrchestratorAdvanceApi } from "./agents/orchestrator-api.js";
 import { handleAgentExecutionApi } from "./agents/task-execution-api.js";
 import { handleAgentRegistrySyncApi } from "./agents/registry-sync-api.js";
@@ -146,6 +147,23 @@ export default {
         headers.append("Vary", "Origin");
       }
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
+
+    if (url.pathname.startsWith("/api/approvals/")) {
+      const approvalResponse = await handleApprovalApi(request, env);
+      const headers = new Headers(approvalResponse.headers);
+      if (origin && ALLOWED_ORIGINS.has(origin)) {
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+        headers.set("Access-Control-Allow-Headers", "Content-Type, X-CSRF-Token");
+        headers.set("Access-Control-Allow-Credentials", "true");
+        headers.append("Vary", "Origin");
+      }
+      return new Response(approvalResponse.body, {
+        status: approvalResponse.status,
+        statusText: approvalResponse.statusText,
+        headers
+      });
     }
 
     if (url.pathname.startsWith("/api/agents/tasks")) {
