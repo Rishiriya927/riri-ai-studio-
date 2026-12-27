@@ -77,7 +77,7 @@ function parsePatch(patch, declaredFiles) {
       let oldSeen = 0, newSeen = 0;
       while (i < lines.length && !lines[i].startsWith("@@ ") && !lines[i].startsWith("diff --git ")) {
         const line = lines[i++];
-        if (line.startsWith("\\\\ No newline")) continue;
+        if (line.startsWith("\\ No newline")) continue;
         const prefix = line[0];
         if (prefix === " ") { operations.push({ type: "context", value: line.slice(1) }); oldSeen++; newSeen++; }
         else if (prefix === "-") { operations.push({ type: "remove", value: line.slice(1) }); oldSeen++; }
