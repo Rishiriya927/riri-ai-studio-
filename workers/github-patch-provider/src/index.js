@@ -55,29 +55,21 @@ function parsePatch(patch, declaredFiles) {
       !declaredFiles.every(validPath) || new Set(declaredFiles).size !== declaredFiles.length) {
     throw new Error("patch_scope_invalid");
   }
-  const lines = patch.replace(/\r\n/g, "\n").split("\n");
+  const lines = patch.replace(/\\r\\n/g, "\\n").split("\\n");
   const files = [];
   let i = 0;
   while (i < lines.length) {
-    if (!lines[i].startsWith("diff --git ")) { if (lines[i] === "") { i++; continue; } throw new Error("patch_header_invalid"); }
-    const header = lines[i++];
-    const match = /^diff --git a\/(.+) b\/(.+)$/.exec(header);
+    if (lines[i] === "") { i++; continue; }
+    const match = /^diff --git a\\/(.+) b\\/(.+)$/.exec(lines[i++]);
     if (!match || match[1] !== match[2] || !validPath(match[1])) throw new Error("patch_path_invalid");
     const path = match[1];
-    if (lines[i++] !== "index " + (lines[i-1] || "").slice(6)) { /* index metadata is validated below by header sequence */ }
-    // Accept only ordinary modifications; additions, deletions, renames and mode changes are denied.
-    let oldMarker = false, newMarker = false;
-    while (i < lines.length && !lines[i].startsWith("@@ ")) {
-      if (lines[i] === "--- a/" + path) oldMarker = true;
-      else if (lines[i] === "+++ b/" + path) newMarker = true;
-      else if (lines[i] !== "" && !/^index [a-f0-9]+\.\.[a-f0-9]+ 100644$/.test(lines[i])) throw new Error("patch_metadata_invalid");
-      i++;
+    if (!/^index [a-f0-9]+\\.\\.[a-f0-9]+ 100644$/.test(lines[i++] || "") ||
+        lines[i++] !== "--- a/" + path || lines[i++] !== "+++ b/" + path) {
+      throw new Error("patch_metadata_invalid");
     }
-    if (!oldMarker || !newMarker || i >= lines.length) throw new Error("patch_file_markers_invalid");
     const hunks = [];
     while (i < lines.length && lines[i].startsWith("@@ ")) {
-      const hunkHeader = lines[i++];
-      const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$/.exec(hunkHeader);
+      const hunk = /^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@(?:.*)$/.exec(lines[i++]);
       if (!hunk) throw new Error("patch_hunk_invalid");
       const oldStart = Number(hunk[1]), oldCount = hunk[2] === undefined ? 1 : Number(hunk[2]);
       const newStart = Number(hunk[3]), newCount = hunk[4] === undefined ? 1 : Number(hunk[4]);
@@ -85,7 +77,7 @@ function parsePatch(patch, declaredFiles) {
       let oldSeen = 0, newSeen = 0;
       while (i < lines.length && !lines[i].startsWith("@@ ") && !lines[i].startsWith("diff --git ")) {
         const line = lines[i++];
-        if (line.startsWith("\\ No newline")) continue;
+        if (line.startsWith("\\\\ No newline")) continue;
         const prefix = line[0];
         if (prefix === " ") { operations.push({ type: "context", value: line.slice(1) }); oldSeen++; newSeen++; }
         else if (prefix === "-") { operations.push({ type: "remove", value: line.slice(1) }); oldSeen++; }
@@ -106,6 +98,7 @@ function parsePatch(patch, declaredFiles) {
   }
   return files;
 }
+
 function applyHunks(original, hunks) {
   const hasFinalNewline = original.endsWith("\n");
   const source = original.replace(/\r\n/g, "\n").split("\n");
@@ -128,11 +121,15 @@ function applyHunks(original, hunks) {
   output.push(...source.slice(cursor));
   return output.join("\n") + (hasFinalNewline ? "\n" : "");
 }
+async function sha256(value) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
 async function applyApprovedPatch(env, payload) {
   if (payload.repository !== REPOSITORY || payload.branch !== BRANCH ||
       !SHA.test(payload.expectedHeadSha || "") ||
       !Array.isArray(payload.filesChanged) || !Array.isArray(payload.filesChanged) ||
-      typeof payload.patch !== "string") throw new Error("patch_request_invalid");
+      typeof payload.patch !== "string" || typeof payload.patchSha256 !== "string" ||\n      await sha256(payload.patch) !== payload.patchSha256) throw new Error("patch_request_invalid");
   const head = await currentHead(env);
   if (head !== payload.expectedHeadSha) throw new Error("patch_head_mismatch");
   const files = parsePatch(payload.patch, payload.filesChanged);
