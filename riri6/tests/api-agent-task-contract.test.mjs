@@ -30,3 +30,13 @@ test("API execution endpoint queues owner-authorized project-scoped work for the
   assert.match(api, /Task project scope is invalid/);
   assert.doesNotMatch(api, /executionMode: "in-process-provider-free"/);
 });
+
+
+test("scheduled queue injects only the trusted project-scoped provider runtime", () => {
+  assert.match(api, /createProjectProviderRuntime\(projectId, env\)/);
+  assert.match(api, /agentIds: providerRuntime\.agentIds/);
+  assert.match(api, /providers: providerRuntime\.providers/);
+  assert.match(api, /RIRI6_GITHUB_READ_TOKEN/);
+  assert.match(api, /RIRI6_CLOUDFLARE_READ_TOKEN/);
+  assert.doesNotMatch(api, /agentIds: \["project-planner",\s*"github-developer",\s*"cloudflare-devops"\]/);
+});
