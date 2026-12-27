@@ -48,7 +48,7 @@ async function fixture(overrides = {}) {
       const statement = { sql, values: [], bind(...values) { this.values = values; return this; } };
       statement.first = async () => {
         calls.push({ kind: "first", sql, values: statement.values });
-        return row;
+        return row.project_id === statement.values[1] ? row : null;
       };
       statement.run = async () => {
         calls.push({ kind: "run", sql, values: statement.values });
@@ -102,7 +102,7 @@ test("rejects cross-project execution before approval consumption", async () => 
     approvalId: "approval-123", actorId: "owner-1", projectId: "riri-6",
     now, execute: async () => { invoked = true; return { ok: true }; }
   });
-  assert.equal(result.error, "approved_task_policy_or_payload_mismatch");
+  assert.equal(result.error, "approved_task_not_found");
   assert.equal(invoked, false);
   assert.equal(calls.filter(call => call.kind === "batch").length, 0);
 });
