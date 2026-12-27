@@ -9,7 +9,7 @@ import {
 } from "../src/agents/approval-execution-gate.js";
 
 function fakeDb() {
-  const state = { approvals: new Map(), events: [], audits: [], outcomes: [] };
+  const state = { approvals: new Map(), events: [], audits: [], outcomes: [], decisionAudits: [], tasks: new Map(), workflows: new Map() };
   const db = {
     prepare(sql) {
       return {
@@ -47,6 +47,29 @@ function fakeDb() {
         } else if (sql.startsWith("INSERT INTO approval_events")) {
           state.events.push(v);
           results.push({ meta: { changes: 1 } });
+        } else if (sql.startsWith("UPDATE agent_tasks SET status=")) {
+          const [status, now, approvalId, decision, actorId] = v;
+          const approval = state.approvals.get(approvalId);
+          const task = approval?.taskId ? state.tasks.get(approval.taskId) : null;
+          const changed = task && task.status === "awaiting_approval" &&
+            approval.status === decision && approval.decidedBy === actorId && approval.decidedAt === now;
+          if (changed) { task.status = status; task.updatedAt = now; }
+          results.push({ meta: { changes: changed ? 1 : 0 } });
+        } else if (sql.startsWith("UPDATE workflow_runs SET status=")) {
+          const [status, now, approvalId, decision, actorId] = v;
+          const approval = state.approvals.get(approvalId);
+          const workflow = approval?.taskId ? state.workflows.get(approval.taskId) : null;
+          const changed = workflow && workflow.status === "waiting_approval" &&
+            approval.status === decision && approval.decidedBy === actorId && approval.decidedAt === now;
+          if (changed) { workflow.status = status; workflow.updatedAt = now; }
+          results.push({ meta: { changes: changed ? 1 : 0 } });
+        } else if (sql.startsWith("INSERT INTO audit_logs") && sql.includes("approval_decision_")) {
+          const [id, actor, actionName, approvalId, detail, createdAt, decision] = v;
+          const approval = state.approvals.get(approvalId);
+          const changed = approval && approval.status === decision && approval.decidedBy === actor &&
+            approval.decidedAt === createdAt;
+          if (changed) state.decisionAudits.push({ id, actor, actionName, approvalId, detail, createdAt });
+          results.push({ meta: { changes: changed ? 1 : 0 } });
         } else if (sql.startsWith("UPDATE approvals SET consumed_at=")) {
           const [now, actor, id, actionType, targetId, fingerprint, budget, currency] = v;
           const row = state.approvals.get(id);
@@ -211,4 +234,36 @@ test("refuses an executor when approval consumption fails", async () => {
   }, async () => { dispatched = true; return { ok: true }; });
   assert.equal(result.ok, false);
   assert.equal(dispatched, false);
+});
+
+
+test("approval decision atomically advances the linked task and workflow", async () => {
+  const { db, state } = fakeDb();
+  const taskId = "task-linked-1";
+  state.tasks.set(taskId, { status: "awaiting_approval" });
+  state.workflows.set(taskId, { status: "waiting_approval" });
+  const created = await createApprovalRequest({ RIRI6_DB: db }, { ...actionArgs, taskId });
+  const decision = await decideApproval({ RIRI6_DB: db }, {
+    approvalId: created.approvalId, actorId: "owner-1", decision: "approved", now
+  });
+  assert.equal(decision.ok, true);
+  assert.equal(state.tasks.get(taskId).status, "queued");
+  assert.equal(state.workflows.get(taskId).status, "queued");
+  assert.equal(state.decisionAudits.length, 1);
+  assert.equal(state.decisionAudits[0].actionName, "approval_decision_approved");
+});
+
+test("rejection atomically cancels the linked task and workflow", async () => {
+  const { db, state } = fakeDb();
+  const taskId = "task-linked-2";
+  state.tasks.set(taskId, { status: "awaiting_approval" });
+  state.workflows.set(taskId, { status: "waiting_approval" });
+  const created = await createApprovalRequest({ RIRI6_DB: db }, { ...actionArgs, taskId });
+  const decision = await decideApproval({ RIRI6_DB: db }, {
+    approvalId: created.approvalId, actorId: "owner-1", decision: "rejected", now
+  });
+  assert.equal(decision.ok, true);
+  assert.equal(state.tasks.get(taskId).status, "cancelled");
+  assert.equal(state.workflows.get(taskId).status, "cancelled");
+  assert.equal(state.decisionAudits[0].actionName, "approval_decision_rejected");
 });
