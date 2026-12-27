@@ -71,7 +71,7 @@ export async function createApprovalRequest(env, {
         writes.some(item => item?.meta?.changes !== undefined && item.meta.changes !== 1)) {
       return { ok: false, status: 503, error: "approval_request_persist_failed" };
     }
-    return { ok: true, status: 201, approvalId, requestFingerprint: fingerprint, status: "pending", expiresAt };
+    return { ok: true, status: 201, approvalId, requestFingerprint: fingerprint, approvalStatus: "pending", expiresAt };
   } catch {
     return { ok: false, status: 503, error: "approval_request_store_unavailable" };
   }
