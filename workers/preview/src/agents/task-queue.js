@@ -10,6 +10,12 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   }
   const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
   if (!policy || task.actionType !== policy.actionType || task.requiresApproval !== policy.requiresApproval) return { ok: false, status: 400, error: "invalid_task_operation" };
+  // Approval-required operations must never enter the ordinary executable queue.
+  // Until task creation and approval-request persistence are one atomic workflow,
+  // reject them rather than leaving an unclaimable task without an owner decision.
+  if (policy.requiresApproval) {
+    return { ok: false, status: 409, error: "approval_workflow_unavailable" };
+  }
   if (task.projectId) {
     if (typeof authorizeProject !== "function" || !(await authorizeProject(actorId, task.projectId))) {
       return { ok: false, status: 404, error: "project_not_found" };
