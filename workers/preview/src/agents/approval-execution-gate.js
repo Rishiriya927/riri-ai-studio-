@@ -86,19 +86,34 @@ export async function decideApproval(env, {
     return { ok: false, status: 400, error: "invalid_approval_decision" };
   }
   const eventId = crypto.randomUUID();
+  const auditId = crypto.randomUUID();
+  const taskStatus = decision === "approved" ? "queued" : "cancelled";
+  const workflowStatus = decision === "approved" ? "queued" : "cancelled";
   try {
     const update = env.RIRI6_DB.prepare(
-      "UPDATE approvals SET status=?1, decided_at=?2, decided_by=?3 WHERE id=?4 AND status='pending' AND consumed_at IS NULL AND expires_at>?2"
+      "UPDATE approvals SET status=?1, decided_at=?2, decided_by=?3 WHERE id=?4 AND status='pending' AND consumed_at IS NULL AND expires_at>?2 AND (task_id IS NULL OR EXISTS (SELECT 1 FROM agent_tasks t JOIN workflow_runs w ON w.task_id=t.id WHERE t.id=approvals.task_id AND t.status='awaiting_approval' AND w.status='waiting_approval'))"
     ).bind(decision, now, actorId, approvalId);
     const event = env.RIRI6_DB.prepare(
       "INSERT INTO approval_events (id, approval_id, event_type, actor_id, detail_json, created_at) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM approvals WHERE id=?2 AND status=?3 AND decided_by=?4 AND decided_at=?6)"
     ).bind(eventId, approvalId, decision, actorId, JSON.stringify({ decision }), now);
-    const writes = await env.RIRI6_DB.batch([update, event]);
-    const changed = writes?.[0]?.meta?.changes ?? 0;
-    if (changed !== 1 || (writes?.[1]?.meta?.changes ?? 0) !== 1) {
-      return { ok: false, status: 409, error: "approval_not_pending_or_expired" };
+    const task = env.RIRI6_DB.prepare(
+      "UPDATE agent_tasks SET status=?1, updated_at=?2 WHERE id=(SELECT task_id FROM approvals WHERE id=?3 AND status=?4 AND decided_by=?5 AND decided_at=?2) AND status='awaiting_approval'"
+    ).bind(taskStatus, now, approvalId, decision, actorId);
+    const workflow = env.RIRI6_DB.prepare(
+      "UPDATE workflow_runs SET status=?1, updated_at=?2 WHERE task_id=(SELECT task_id FROM approvals WHERE id=?3 AND status=?4 AND decided_by=?5 AND decided_at=?2) AND status='waiting_approval'"
+    ).bind(workflowStatus, now, approvalId, decision, actorId);
+    const audit = env.RIRI6_DB.prepare(
+      "INSERT INTO audit_logs (id, actor_id, action, target_type, target_id, detail_json, created_at) SELECT ?1, ?2, ?3, 'approval', ?4, ?5, ?6 WHERE EXISTS (SELECT 1 FROM approvals WHERE id=?4 AND status=?7 AND decided_by=?2 AND decided_at=?6)"
+    ).bind(auditId, actorId, "approval_decision_" + decision, approvalId,
+      JSON.stringify({ decision, taskStatus, workflowStatus }), now, decision);
+    const writes = await env.RIRI6_DB.batch([update, event, task, workflow, audit]);
+    if ((writes?.[0]?.meta?.changes ?? 0) !== 1 ||
+        (writes?.[1]?.meta?.changes ?? 0) !== 1 ||
+        (writes?.[2]?.meta?.changes ?? 0) !== (writes?.[3]?.meta?.changes ?? 0) ||
+        (writes?.[4]?.meta?.changes ?? 0) !== 1) {
+      return { ok: false, status: 409, error: "approval_not_pending_expired_or_task_state_conflict" };
     }
-    return { ok: true, status: 200, approvalId, decision };
+    return { ok: true, status: 200, approvalId, decision, taskStatus };
   } catch {
     return { ok: false, status: 503, error: "approval_decision_unavailable" };
   }
