@@ -49,6 +49,7 @@ function routePermission(method, pathname) {
   if (method === "POST" && pathname.startsWith("/api/orchestrator/plans/") && pathname.endsWith("/advance") && pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).length > 0 && !pathname.slice("/api/orchestrator/plans/".length, -"/advance".length).includes("/")) return ROUTE_PERMISSIONS.get("POST /api/orchestrator/plans/:planId/advance");
   if (method === "POST" && pathname === "/api/agents/execute") return ROUTE_PERMISSIONS.get("POST /api/agents/execute");
   if (method === "POST" && pathname === "/api/agents/registry/sync") return ROUTE_PERMISSIONS.get("POST /api/agents/registry/sync");
+  if (method === "GET" && pathname === "/api/approvals") return ROUTE_PERMISSIONS.get("GET /api/approvals");
   if (method === "POST" && /^\/api\/approvals\/[^/]+\/decision$/.test(pathname)) return ROUTE_PERMISSIONS.get("POST /api/approvals/:approvalId/decision");
   if (method === "GET" && /^\/api\/agents\/tasks\/[^/]+\/audit$/.test(pathname)) {
     return ROUTE_PERMISSIONS.get("GET /api/agents/tasks/:taskId/audit");
