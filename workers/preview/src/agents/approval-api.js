@@ -72,12 +72,21 @@ export async function handleApprovalApi(request, env) {
     return listApprovals(request, env);
   }
 
+  const patchRequest = url.pathname === "/api/approvals/patch" && request.method === "POST";
+  const match = url.pathname.match(/^\\/api\\/approvals\\/([^/]+)\\/decision$/);
+  const decisionRequest = Boolean(match && request.method === "POST" && APPROVAL_ID.test(match[1]));
+  if (!patchRequest && !decisionRequest) {
+    return json({ ok: false, error: "method_not_allowed" }, 405, {
+      Allow: url.pathname === "/api/approvals/patch" ? "POST" : "GET, POST"
+    });
+  }
+
   const authorization = await authorizeOwnerRequest(request, env);
   if (!authorization.allowed) {
     return json({ ok: false, error: authorization.reason }, authorization.status);
   }
 
-  if (url.pathname === "/api/approvals/patch" && request.method === "POST") {
+  if (patchRequest) {
     const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
     if (!body || Object.keys(body).some(key => !["objective", "repository", "branch", "expectedHeadSha", "patch", "filesChanged"].includes(key))) {
       return json({ ok: false, error: "invalid_patch_approval_request" }, 400);
