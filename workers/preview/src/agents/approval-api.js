@@ -1,8 +1,9 @@
 import { authorizeOwnerRequest } from "../auth/permissions.js";
 import { readBoundedJsonRequest } from "../http/body.js";
 import { decideApproval } from "./approval-execution-gate.js";
+import { requestPatchApproval } from "./patch-approval-binding.js";
 
-const MAX_BODY_BYTES = 2048;
+const MAX_BODY_BYTES = 16 * 1024;
 const APPROVAL_ID = /^[0-9a-f-]{36}$/i;
 const APPROVAL_STATES = new Set(["pending", "approved", "rejected", "expired"]);
 
@@ -71,16 +72,47 @@ export async function handleApprovalApi(request, env) {
     return listApprovals(request, env);
   }
 
+  const authorization = await authorizeOwnerRequest(request, env);
+  if (!authorization.allowed) {
+    return json({ ok: false, error: authorization.reason }, authorization.status);
+  }
+
+  if (url.pathname === "/api/approvals/patch" && request.method === "POST") {
+    const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
+    if (!body || Object.keys(body).some(key => !["objective", "repository", "branch", "expectedHeadSha", "patch", "filesChanged"].includes(key))) {
+      return json({ ok: false, error: "invalid_patch_approval_request" }, 400);
+    }
+    const now = new Date().toISOString();
+    const result = await requestPatchApproval(env, {
+      actorId: authorization.principal.id,
+      objective: body.objective,
+      repository: body.repository,
+      branch: body.branch,
+      expectedHeadSha: body.expectedHeadSha,
+      patch: body.patch,
+      filesChanged: body.filesChanged,
+      now,
+      expiresAt: new Date(Date.parse(now) + 24 * 60 * 60 * 1000).toISOString()
+    });
+    return json({
+      ok: result.ok,
+      approvalId: result.approvalId,
+      approvalStatus: result.approvalStatus,
+      actionType: result.actionType,
+      targetId: result.targetId,
+      requestFingerprint: result.requestFingerprint,
+      patchSha256: result.patchSha256,
+      filesChanged: result.filesChanged,
+      expiresAt: result.expiresAt,
+      error: result.error
+    }, result.status ?? 400);
+  }
+
   const match = url.pathname.match(/^\/api\/approvals\/([^/]+)\/decision$/);
   if (!match || request.method !== "POST" || !APPROVAL_ID.test(match[1])) {
     return json({ ok: false, error: "method_not_allowed" }, 405, {
       Allow: "GET, POST"
     });
-  }
-
-  const authorization = await authorizeOwnerRequest(request, env);
-  if (!authorization.allowed) {
-    return json({ ok: false, error: authorization.reason }, authorization.status);
   }
 
   const body = await readBoundedJsonRequest(request, MAX_BODY_BYTES);
