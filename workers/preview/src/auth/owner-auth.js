@@ -6,7 +6,8 @@ import { readBoundedJsonRequest } from "../http/body.js";
 import {
   createOwnerSession,
   getOwnerSession,
-  revokeOwnerSession
+  revokeOwnerSession,
+  readCookie
 } from "./owner-session.js";
 
 const MAX_BODY_BYTES = 2 * 1024;
@@ -21,6 +22,33 @@ function json(body, status = 200, headers = {}) {
       ...headers
     }
   });
+}
+
+async function csrfTokenForSession(env, cookieHeader) {
+  const token = readCookie(cookieHeader, SESSION_COOKIE);
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token) ||
+      typeof env?.OWNER_RATE_LIMIT_KEY !== "string" ||
+      new TextEncoder().encode(env.OWNER_RATE_LIMIT_KEY).byteLength < 32) return null;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.OWNER_RATE_LIMIT_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = new Uint8Array(await crypto.subtle.sign(
+    "HMAC", key, new TextEncoder().encode("riri6-owner-csrf:" + token)
+  ));
+  let binary = "";
+  for (const byte of signature) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+}
+
+function constantTimeEqual(left, right) {
+  if (typeof left !== "string" || typeof right !== "string" || left.length !== right.length) return false;
+  let difference = 0;
+  for (let i = 0; i < left.length; i++) difference |= left.charCodeAt(i) ^ right.charCodeAt(i);
+  return difference === 0;
 }
 
 function allowedOrigin(request, env) {
@@ -114,12 +142,15 @@ export async function handleOwnerAuth(request, env) {
     try {
       const session = await getOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
       if (!session || session.owner_id !== env.OWNER_ID) return json({ ok: false, authenticated: false }, 401);
+      const csrfToken = await csrfTokenForSession(env, request.headers.get("Cookie"));
+      if (!csrfToken) return json({ ok: false, error: "csrf_unavailable" }, 503);
       return json({
         ok: true,
         authenticated: true,
         ownerId: session.owner_id,
         expiresAt: new Date(session.expires_at).toISOString(),
-        mfaVerified: session.mfa_verified === 1
+        mfaVerified: session.mfa_verified === 1,
+        csrfToken
       });
     } catch {
       return json({ ok: false, error: "auth_temporarily_unavailable" }, 503);
@@ -264,6 +295,11 @@ export async function handleOwnerAuth(request, env) {
   }
 
   if (path === "/api/auth/logout" && method === "POST") {
+    const expectedCsrf = await csrfTokenForSession(env, request.headers.get("Cookie"));
+    const suppliedCsrf = request.headers.get("X-CSRF-Token");
+    if (!expectedCsrf || !constantTimeEqual(expectedCsrf, suppliedCsrf)) {
+      return json({ ok: false, error: "csrf_validation_failed" }, 403);
+    }
     const result = await revokeOwnerSession(env, request.headers.get("Cookie"), { cookieName: SESSION_COOKIE });
     return json({ ok: true, revoked: result.revoked }, 200, { "Set-Cookie": result.cookie });
   }
