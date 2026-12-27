@@ -81,3 +81,14 @@ test("public runtime status reports readiness booleans without exposing credenti
   assert.equal(status.providers.cloudflare.configured, true);
   assert.equal(JSON.stringify(status).includes("read-token-value"), false);
 });
+
+
+test("developer catalog advertises only its wired read-only repository inspection capability", async () => {
+  const { publicAgentCatalog } = await import("../src/agents/registry.js");
+  const developer = publicAgentCatalog().find(agent => agent.id === "developer");
+  assert.ok(developer);
+  assert.equal(developer.status, "specification_ready");
+  assert.deepEqual(developer.capabilities, ["repository_inspection"]);
+  assert.match(developer.description, /read-only GitHub adapter/);
+  assert.doesNotMatch(developer.description, /implements|pull-request-ready patches/i);
+});

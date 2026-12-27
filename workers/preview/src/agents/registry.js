@@ -21,8 +21,8 @@ export const AGENTS = Object.freeze([
     name: "Developer Agent",
     version: "0.1.0",
     status: "specification_ready",
-    description: "Inspects and proposes code changes, implements scoped features, and prepares pull-request-ready patches.",
-    capabilities: ["repository_inspection", "code_generation", "refactoring", "static_review"],
+    description: "Inspects the approved development repository through the read-only GitHub adapter; code generation and patch application are not enabled.",
+    capabilities: ["repository_inspection"],
     permissionScope: "development_branch_only",
     requiresApprovalFor: ["merge", "deploy", "production_changes", "secret_changes"]
   },
