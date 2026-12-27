@@ -1179,10 +1179,9 @@ export default {
         await runProjectQueueBatch({
           db,
           projectId,
-          // Fail closed: the scheduled API Worker currently has no project-scoped provider gateway.
-          // Keep provider-backed specialists queued until live GitHub/Cloudflare adapters are wired here;
-          // otherwise their plan-only results could be persisted as successful executions.
           agentIds: ["project-planner"],
+          // Fail closed: the scheduled API Worker has no project-scoped provider gateway yet.
+          // Provider-backed specialists stay queued until live GitHub/Cloudflare adapters are wired here.
           batchSize: 3,
           execute: async task => {
             const agent = createDefaultAgentRegistry().get(task.agent_id);
