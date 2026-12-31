@@ -214,7 +214,7 @@ export async function executeApprovedAction(env, approval, execute) {
     outcome,
     errorCode: result?.ok === true ? null :
       (validText(result?.error, 128) ? result.error : "approved_action_execution_failed"),
-    now: typeof approval.now === "string" ? approval.now : new Date().toISOString()
+    now: new Date().toISOString()
   });
   if (!audited.ok) {
     return { ok: false, status: audited.status, error: audited.error, approvalConsumed: true, executionOutcome: outcome };
