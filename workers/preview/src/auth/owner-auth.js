@@ -182,14 +182,6 @@ export async function handleOwnerAuth(request, env) {
       return json({ ok: false, error: "invalid_credentials" }, 401);
     }
 
-    // A verified password clears prior failures before the independent MFA step.
-    // If the shared limiter cannot persist the reset, fail closed.
-    try {
-      await rateLimit(env, env.OWNER_ID, "success");
-    } catch {
-      return json({ ok: false, error: "login_temporarily_unavailable" }, 503);
-    }
-
     try {
       const credential = await env.RIRI6_DB.prepare(
         "SELECT owner_id FROM owner_totp_credentials WHERE owner_id = ?1 AND mfa_enabled = 1 LIMIT 1"
@@ -230,7 +222,6 @@ export async function handleOwnerAuth(request, env) {
       return json({ ok: false, error: "invalid_credentials" }, 401);
     }
     try {
-      await rateLimit(env, env.OWNER_ID, "success");
       const enrollment = await startTotpEnrollment(env, env.OWNER_ID);
       return json({ ok: true, mfaEnrollmentRequired: true, ...enrollment });
     } catch {
@@ -243,9 +234,19 @@ export async function handleOwnerAuth(request, env) {
     if (!body || typeof body.challengeId !== "string" || typeof body.code !== "string") {
       return json({ ok: false, error: "invalid_request" }, 400);
     }
+    let gate;
+    try { gate = await rateLimit(env, env.OWNER_ID, "check"); }
+    catch { return json({ ok: false, error: "mfa_temporarily_unavailable" }, 503); }
+    if (!gate.allowed) return json({ ok: false, error: "mfa_temporarily_locked" }, 429, {
+      "Retry-After": String(Math.max(1, Math.ceil((gate.retryAfterMs ?? 0) / 1000)))
+    });
     try {
       const enabled = await confirmTotpEnrollment(env, env.OWNER_ID, body.challengeId, body.code);
-      if (!enabled) return json({ ok: false, error: "invalid_or_expired_mfa_enrollment" }, 401);
+      if (!enabled) {
+        await rateLimit(env, env.OWNER_ID, "failure");
+        return json({ ok: false, error: "invalid_or_expired_mfa_enrollment" }, 401);
+      }
+      await rateLimit(env, env.OWNER_ID, "success");
       return json({ ok: true, mfaEnabled: true });
     } catch {
       return json({ ok: false, error: "mfa_enrollment_unavailable" }, 503);
@@ -257,9 +258,19 @@ export async function handleOwnerAuth(request, env) {
     if (!body || typeof body.challengeId !== "string" || typeof body.code !== "string") {
       return json({ ok: false, error: "invalid_request" }, 400);
     }
+    let gate;
+    try { gate = await rateLimit(env, env.OWNER_ID, "check"); }
+    catch { return json({ ok: false, error: "mfa_temporarily_unavailable" }, 503); }
+    if (!gate.allowed) return json({ ok: false, error: "mfa_temporarily_locked" }, 429, {
+      "Retry-After": String(Math.max(1, Math.ceil((gate.retryAfterMs ?? 0) / 1000)))
+    });
     try {
       const verified = await verifyMfaChallenge(env, env.OWNER_ID, body.challengeId, body.code);
-      if (!verified) return json({ ok: false, error: "invalid_or_expired_mfa_challenge" }, 401);
+      if (!verified) {
+        await rateLimit(env, env.OWNER_ID, "failure");
+        return json({ ok: false, error: "invalid_or_expired_mfa_challenge" }, 401);
+      }
+      await rateLimit(env, env.OWNER_ID, "success");
       const session = await createOwnerSession(env, env.OWNER_ID, { cookieName: SESSION_COOKIE, mfaVerified: true });
       return json({ ok: true, mfaVerified: true, sessionIssued: true }, 200, { "Set-Cookie": session.cookie });
     } catch {
