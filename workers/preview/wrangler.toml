@@ -30,6 +30,12 @@ binding = "AI"
 binding = "GITHUB_PATCH_PROVIDER"
 service = "riri6-github-patch-provider"
 
+# Worker Previews use a separate service binding target. Cloudflare Preview
+# service bindings call a deployed Worker, not the provider Worker's Preview.
+[[previews.services]]
+binding = "GITHUB_PATCH_PROVIDER"
+service = "riri6-github-patch-provider"
+
 # Runs the staging scheduler every five minutes. Agent execution remains
 # separately owner-enabled at runtime and fails closed without its gates.
 [triggers]
