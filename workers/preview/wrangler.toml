@@ -8,7 +8,6 @@ preview_urls = false
 RIRI6_APP_ORIGIN = "https://riri6-staging.pages.dev"
 
 [previews.vars]
-AGENT_READONLY_EXECUTION_ENABLED = "true"
 CLOUDFLARE_ACCOUNT_ID = "b957c4f39c7ba5ff017cc1b79bc54b47"
 
 [[d1_databases]]
