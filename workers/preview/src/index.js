@@ -248,6 +248,50 @@ export default {
       }
     }
 
+    if (request.method === "GET" && url.pathname === "/") {
+      const headers = {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer"
+      };
+      if (origin && ALLOWED_ORIGINS.has(origin)) {
+        headers["Access-Control-Allow-Origin"] = origin;
+        headers["Access-Control-Allow-Credentials"] = "true";
+        headers["Vary"] = "Origin";
+      }
+      return new Response(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RiRi 6.0 — Preview Control Center</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b1020;color:#edf2ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at top,#1a2850 0,#0b1020 55%);padding:40px 20px}
+main{max-width:920px;margin:0 auto}.eyebrow{color:#91a9e8;letter-spacing:.16em;text-transform:uppercase;font-size:12px;font-weight:700}
+h1{font-size:clamp(34px,7vw,58px);margin:12px 0}.sub{color:#b7c4e4;font-size:17px;line-height:1.6;max-width:680px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin:30px 0}
+article{border:1px solid #2b3a60;background:#121b32;border-radius:16px;padding:20px}
+h2{font-size:17px;margin:0 0 8px}p{color:#aebcda;line-height:1.5;margin:0}
+a{display:inline-block;color:#dce7ff;text-decoration:none;border:1px solid #425987;border-radius:10px;padding:11px 15px;margin:6px 8px 0 0}
+a:hover{background:#203154}.foot{font-size:13px;color:#8394bb;margin-top:28px}
+</style>
+</head>
+<body><main>
+<div class="eyebrow">Autonomous Business OS · Preview</div>
+<h1>RiRi AI Studio 6.0</h1>
+<p class="sub">Preview Control Center — inspect service health and the registered agent workforce. Agent registration does not imply live provider execution.</p>
+<section class="grid">
+<article><h2>Service health</h2><p>Check the Preview Worker and staging database connection.</p><a href="/health">Open health check</a></article>
+<article><h2>Agent workforce</h2><p>Review registered agents and runtime configuration state.</p><a href="/api/agents/catalog">Open agent catalog</a></article>
+<article><h2>API status</h2><p>Use the health and catalog endpoints as read-only diagnostics.</p><a href="/api/health">API health</a></article>
+</section>
+<p class="foot">Preview environment · No production actions are exposed on this page.</p>
+</main></body></html>`, { status: 200, headers });
+    }
+
     return json({ ok: false, error: "Route not found" }, 404, origin);
   }
 };
