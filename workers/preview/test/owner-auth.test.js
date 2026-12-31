@@ -135,7 +135,7 @@ test("password-only login fails closed and never creates an owner session", asyn
   assert.deepEqual(await response.json(), { ok: false, error: "mfa_not_configured" });
   assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(db.rows.length, 0);
-  assert.deepEqual(limiter.actions.map(item => item.action), ["check", "success"]);
+  assert.deepEqual(limiter.actions.map(item => item.action), ["check"]);
 });
 
 test("bootstrapped D1 owner credential is the only accepted credential source", async () => {
