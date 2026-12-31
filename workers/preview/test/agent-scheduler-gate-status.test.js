@@ -49,3 +49,24 @@ test("missing read-only scheduler gate blocks readiness even if lease recovery i
   assert.equal(readiness.ready, false);
   assert.deepEqual(readiness.missing, ["readOnlyCheckEnablement"]);
 });
+
+
+test("scheduled queue execution reports its independent cron gate", () => {
+  const disabled = publicAgentRuntimeStatus({ AGENT_SCHEDULED_EXECUTION_ENABLED: "false" });
+  const enabled = publicAgentRuntimeStatus({ AGENT_SCHEDULED_EXECUTION_ENABLED: "true" });
+  assert.equal(disabled.scheduledTaskExecution.enabled, false);
+  assert.equal(disabled.scheduledTaskExecution.state, "disabled");
+  assert.equal(enabled.scheduledTaskExecution.enabled, true);
+  assert.equal(enabled.scheduledTaskExecution.state, "enabled");
+});
+
+test("scheduled queue execution status stays independent of read-only checks and lease recovery", () => {
+  const status = publicAgentRuntimeStatus({
+    AGENT_SCHEDULED_EXECUTION_ENABLED: "true",
+    DEVOPS_READONLY_CHECKS_ENABLED: "false",
+    DEVOPS_AUTONOMY_ENABLED: "false"
+  });
+  assert.equal(status.scheduledTaskExecution.enabled, true);
+  assert.equal(status.scheduledChecks.enabled, false);
+  assert.equal(status.taskLeaseRecovery.enabled, false);
+});

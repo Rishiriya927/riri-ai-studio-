@@ -135,6 +135,7 @@ export function publicAgentRuntimeStatus(env = {}) {
   const executionEnabled = env.AGENT_READONLY_EXECUTION_ENABLED === "true" && ownerContextConfigured;
   const scheduledChecksEnabled = env.DEVOPS_READONLY_CHECKS_ENABLED === "true";
   const taskLeaseRecoveryEnabled = env.DEVOPS_AUTONOMY_ENABLED === "true";
+  const scheduledTaskExecutionEnabled = env.AGENT_SCHEDULED_EXECUTION_ENABLED === "true";
   return {
     execution: {
       enabled: executionEnabled,
@@ -144,6 +145,10 @@ export function publicAgentRuntimeStatus(env = {}) {
     scheduledChecks: {
       enabled: scheduledChecksEnabled,
       state: scheduledChecksEnabled ? "enabled" : "disabled"
+    },
+    scheduledTaskExecution: {
+      enabled: scheduledTaskExecutionEnabled,
+      state: scheduledTaskExecutionEnabled ? "enabled" : "disabled"
     },
     taskLeaseRecovery: {
       enabled: taskLeaseRecoveryEnabled,
