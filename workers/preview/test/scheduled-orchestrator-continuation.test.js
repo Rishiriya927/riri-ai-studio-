@@ -1,6 +1,7 @@
 import test from "node:test";
+import { resolveNextOrchestratorWave } from "../src/agents/orchestrator-wave.js";
 import assert from "node:assert/strict";
-import { runScheduledOrchestratorContinuation, isScheduledContinuationTaskClaimable, claimScheduledContinuationTask } from "../src/agents/scheduled-orchestrator-continuation.js";
+import { runScheduledOrchestratorContinuation, isScheduledContinuationTaskClaimable, claimScheduledContinuationTask, buildOrchestratorWaveResults } from "../src/agents/scheduled-orchestrator-continuation.js";
 
 function env({ enabled = false, owner = true, dbFails = false } = {}) {
   const calls = [];
@@ -121,4 +122,19 @@ test("atomically reclaims only the observed stale running lease", async () => {
     "2027-01-01T12:10:00.000Z", "p1", "stale-1",
     observed.updatedAt, "2027-01-01T12:08:00.000Z"
   ]);
+});
+
+
+test("preserves the persisted result envelope so verified evidence releases the next wave", () => {
+  const envelope = {
+    schemaVersion: 1,
+    status: "completed",
+    taskStatus: "succeeded",
+    result: { status: "completed", evidence: [{ kind: "test", reference: "ci-run-42" }] }
+  };
+  const results = buildOrchestratorWaveResults([{
+    taskId: "dev", state: "succeeded", result: envelope
+  }]);
+  assert.deepEqual(results, [{ taskId: "dev", status: "succeeded", result: envelope }]);
+  const { resolveNextOrchestratorWave } = requireWaveResolver;
 });
