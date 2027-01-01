@@ -115,7 +115,7 @@ test("atomically reclaims only the observed stale running lease", async () => {
   });
   assert.equal(result.meta.changes, 1);
   assert.equal(calls.length, 1);
-  assert.match(calls[0].sql, /state='running'.*updated_at=\\?4.*updated_at<=\\?5/s);
+  assert.ok(calls[0].sql.includes("state='running' AND updated_at=?4 AND updated_at<=?5"));
   assert.match(calls[0].sql, /agent_task_id IS NULL AND workflow_run_id IS NULL/);
   assert.deepEqual(calls[0].args, [
     "2027-01-01T12:10:00.000Z", "p1", "stale-1",
