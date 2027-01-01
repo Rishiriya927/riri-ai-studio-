@@ -86,6 +86,27 @@ test("returns existing identical owner-scoped plan on idempotent retry", async (
   assert.equal(result.deduplicated, true);
 });
 
+test("rejects an idempotent retry when persisted task inputs differ", async () => {
+  const existing = {
+    id: "existing-plan", project_id: "riri-6", plan_json: JSON.stringify(plan)
+  };
+  const mock = mockDb({
+    writes: null,
+    existing,
+    existingTasks: [
+      { plan_task_id: "developer-check", input_json: JSON.stringify({ changed: true }) },
+      { plan_task_id: "github-check", input_json: "{}" }
+    ]
+  });
+  mock.db.batch = async () => { throw new Error("unique constraint"); };
+  const result = await persistOrchestratorPlan({ RIRI6_DB: mock.db }, {
+    ownerId: "owner-1", projectId: "riri-6", idempotencyKey: "owner-key", plan
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 409);
+  assert.equal(result.error, "orchestrator_plan_conflict");
+});
+
 test("links queued task and workflow identifiers only from pending state", async () => {
   const mock = mockDb();
   const result = await linkOrchestratorPlanTask({ RIRI6_DB: mock.db }, {
