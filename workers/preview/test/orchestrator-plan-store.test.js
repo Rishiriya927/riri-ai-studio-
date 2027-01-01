@@ -52,6 +52,7 @@ test("persists plan and dependency graph in one bounded D1 batch", async () => {
   assert.match(mock.batches[0][0].sql, /INSERT INTO orchestrator_plans/);
   assert.match(mock.batches[0][1].sql, /INSERT INTO orchestrator_plan_tasks/);
   assert.equal(mock.batches[0][2].values[4], JSON.stringify(["developer-check"]));
+  assert.equal(mock.batches[0][1].values[5], "{}");
 });
 
 test("fails closed on incomplete batch persistence", async () => {

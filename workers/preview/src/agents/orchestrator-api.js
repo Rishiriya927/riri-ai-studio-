@@ -81,7 +81,8 @@ export async function handleOrchestratorApi(request, env) {
     ownerId,
     projectId: body.projectId,
     idempotencyKey: checkedPlanKey,
-    plan: body.plan
+    plan: body.plan,
+    inputByTaskId: body.inputByTaskId ?? {}
   });
   if (!stored.ok) return json({ ok: false, error: stored.error }, stored.status);
 
@@ -223,7 +224,7 @@ export async function handleOrchestratorAdvanceApi(request, env, planId) {
   const result = await enqueueReadyPlanTasks({
     plan: readyPlan,
     projectId: body.projectId,
-    inputByTaskId: body.inputByTaskId ?? {},
+    inputByTaskId: Object.fromEntries(stored.tasks.map(task => [task.taskId, task.input ?? {}])),
     idempotencyKey: stored.plan.idempotencyKey,
     enqueueTask: task => enqueueAgentTask(
       env, ownerId, task,
