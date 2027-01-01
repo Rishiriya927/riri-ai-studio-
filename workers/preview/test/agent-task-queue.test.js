@@ -211,3 +211,23 @@ test("atomically creates an awaiting-approval task, workflow, approval, event an
   assert.equal(batch.statements[2].values[8], "project-a");
   assert.equal(batch.statements[2].values[9], result.requestFingerprint);
 });
+
+test("rejects same-project idempotency collisions when immutable task payload differs", async () => {
+  const inputJson = JSON.stringify({
+    __ririTaskPolicy: { operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false },
+    input: {}
+  });
+  const existing = {
+    workflow_id: "wf-existing", workflow_project_id: "project-a", input_json: inputJson,
+    task_id: "task-existing", task_project_id: "project-a", agent_id: "qa",
+    objective: "Original objective", status: "queued"
+  };
+  const db = fakeDb({ enabled: 1, existing });
+  db.batch = async () => { throw new Error("unique constraint"); };
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository",
+    requiresApproval: false, objective: "Different objective", idempotencyKey: "same-key"
+  }, async () => true);
+  assert.deepEqual(result, { ok: false, status: 409, error: "task_idempotency_conflict" });
+  assert.equal(db.calls.some(call => call.kind === "batch"), true);
+});
