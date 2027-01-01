@@ -66,18 +66,48 @@ test("writes task, workflow and audit together for an enabled agent", async () =
   assert.deepEqual(persisted.input, { branch: "riri-6.0-development" });
 });
 
-test("returns existing task on idempotency collision", async () => {
+test("returns existing task only when idempotency retry matches exact immutable request", async () => {
+  const inputJson = JSON.stringify({
+    __ririTaskPolicy: { operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false },
+    input: {}
+  });
   const db = fakeDb({
     enabled: 1,
-    existing: { workflow_id: "wf-existing", task_id: "task-existing", status: "queued" }
+    existing: {
+      workflow_id: "wf-existing", workflow_project_id: "project-a", input_json: inputJson,
+      task_id: "task-existing", task_project_id: "project-a", agent_id: "qa",
+      objective: "Run a test", status: "queued"
+    }
   });
   db.batch = async () => { throw new Error("unique constraint"); };
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
-    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false, objective: "Run a test", idempotencyKey: "same-key"
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository",
+    requiresApproval: false, objective: "Run a test", idempotencyKey: "same-key"
   }, async () => true);
   assert.equal(result.deduplicated, true);
   assert.equal(result.taskId, "task-existing");
   assert.equal(result.workflowId, "wf-existing");
+});
+
+test("rejects an idempotency collision for a different project or task payload", async () => {
+  const inputJson = JSON.stringify({
+    __ririTaskPolicy: { operationId: "prepare_test_plan", actionType: "read_repository", requiresApproval: false },
+    input: {}
+  });
+  const db = fakeDb({
+    enabled: 1,
+    existing: {
+      workflow_id: "wf-existing", workflow_project_id: "other-project", input_json: inputJson,
+      task_id: "task-existing", task_project_id: "other-project", agent_id: "qa",
+      objective: "Run a test", status: "queued"
+    }
+  });
+  db.batch = async () => { throw new Error("unique constraint"); };
+  const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
+    projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository",
+    requiresApproval: false, objective: "Run a test", idempotencyKey: "same-key"
+  }, async () => true);
+  assert.deepEqual(result, { ok: false, status: 409, error: "task_idempotency_conflict" });
 });
 
 
