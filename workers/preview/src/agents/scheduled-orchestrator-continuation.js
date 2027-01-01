@@ -74,7 +74,9 @@ export async function runScheduledOrchestratorContinuation(env, {
       if (!stored.ok) continue;
       const results = stored.tasks
         .filter(task => task.result && ["succeeded", "failed", "blocked", "cancelled", "running"].includes(task.state))
-        .map(task => ({ taskId: task.taskId, status: task.state === "running" ? task.result.status : task.state, result: task.result.result }));
+        // Keep the full persisted envelope: the wave resolver reads the
+        // validated agent result at envelope.result and requires its evidence.
+        .map(task => ({ taskId: task.taskId, status: task.state === "running" ? task.result.status : task.state, result: task.result }));
       const wave = resolveNextOrchestratorWave({ plan: stored.plan, results });
       if (!wave.ok) { blockedCount++; continue; }
       blockedCount += wave.blocked.length;
