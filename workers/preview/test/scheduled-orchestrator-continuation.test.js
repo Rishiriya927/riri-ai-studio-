@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runScheduledOrchestratorContinuation, isScheduledContinuationTaskClaimable } from "../src/agents/scheduled-orchestrator-continuation.js";
+import { runScheduledOrchestratorContinuation, isScheduledContinuationTaskClaimable, claimScheduledContinuationTask } from "../src/agents/scheduled-orchestrator-continuation.js";
 
 function env({ enabled = false, owner = true, dbFails = false } = {}) {
   const calls = [];
@@ -68,4 +68,20 @@ test("never claims an untrusted operation", () => {
   assert.equal(isScheduledContinuationTaskClaimable({
     agentId: "developer", operationId: "deploy_production", requiresApproval: false
   }, { state: "pending", agentTaskId: null, workflowId: null }, clock), false);
+});
+
+test("atomic claim permits only one concurrent claimant", async () => {
+  let state = "pending";
+  let updatedAt = "2027-01-01T12:00:00.000Z";
+  const db = { prepare() { return { bind(...args) { return { async run() {
+    if (state !== "pending" || updatedAt !== args[3]) return { meta: { changes: 0 } };
+    state = "running"; updatedAt = args[0];
+    return { meta: { changes: 1 } };
+  } }; } }; } };
+  const observed = { state: "pending", updatedAt, agentTaskId: null, workflowId: null };
+  const claims = await Promise.all([
+    claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", observed, timestamp: "2027-01-01T12:01:00.000Z", nowMs: clock }),
+    claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", observed, timestamp: "2027-01-01T12:01:01.000Z", nowMs: clock })
+  ]);
+  assert.deepEqual(claims.map(x => x.meta.changes).sort(), [0, 1]);
 });
