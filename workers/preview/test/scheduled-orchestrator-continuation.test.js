@@ -214,7 +214,8 @@ test("scheduled continuation queues the next evidence-verified dependency wave e
 
   assert.deepEqual(result, { ok: true, state: "completed", advanced: 1, queuedCount: 1, blockedCount: 0 });
   assert.equal(enqueued.length, 1);
-  assert.equal(enqueued[0].taskId, "dev-2");
+  assert.equal(enqueued[0].objective, "Inspect the next dependency");
+  assert.equal(enqueued[0].operationId, "inspect_repository");
   assert.deepEqual(enqueued[0].dependsOn, []);
   assert.equal(enqueued[0].idempotencyKey, "plan-key:dev-2");
   assert.ok(calls.some(call => call.kind === "run" && call.sql.includes("UPDATE orchestrator_plan_tasks SET state='running'")));
