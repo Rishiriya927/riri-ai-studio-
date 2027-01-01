@@ -231,7 +231,7 @@ test("propagates partial task outcomes so dependent tasks are not left pending f
   assert.deepEqual(results, [{
     taskId: "dev-1",
     status: "partial",
-    result: { status: "partial", result: { summary: "incomplete" } }
+    result: { summary: "incomplete" }
   }]);
   const wave = resolveNextOrchestratorWave({
     plan: { tasks: [
