@@ -123,3 +123,37 @@ test("queues the Boss Agent with a bounded nested read-only specialist plan", as
   assert.equal(validateTaskRequest({ ...clientTask, idempotencyKey: "boss-contract-key" }).ok, true);
   assert.equal(trustedOperationPolicyForAgent("orchestrator", "plan_work").actionType, "internal");
 });
+
+
+test("retry reuses the same deterministic idempotency key after a queue failure", async () => {
+  const keys = [];
+  const retryPlan = {
+    summary: "Retry a safe root task",
+    tasks: [{ taskId: "inspect-once", agentId: "developer", operationId: "inspect_repository", objective: "Inspect safely." }]
+  };
+  const first = await enqueueReadyPlanTasks({
+    plan: retryPlan,
+    projectId: "riri-6",
+    idempotencyKey: "retry-plan-7",
+    enqueueTask: async task => {
+      keys.push(task.idempotencyKey);
+      return { ok: false, status: 503, error: "temporary_queue_failure" };
+    }
+  });
+  assert.equal(first.ok, false);
+  assert.equal(first.queued.length, 0);
+
+  const second = await enqueueReadyPlanTasks({
+    plan: retryPlan,
+    projectId: "riri-6",
+    idempotencyKey: "retry-plan-7",
+    enqueueTask: async task => {
+      keys.push(task.idempotencyKey);
+      return { ok: true, taskId: "queue-task-7", workflowId: "workflow-7", deduplicated: true };
+    }
+  });
+  assert.equal(second.ok, true);
+  assert.equal(second.queued.length, 1);
+  assert.equal(second.queued[0].taskIdInQueue, "queue-task-7");
+  assert.deepEqual(keys, ["retry-plan-7:inspect-once", "retry-plan-7:inspect-once"]);
+});
