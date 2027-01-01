@@ -220,3 +220,28 @@ test("scheduled continuation queues the next evidence-verified dependency wave e
   assert.ok(calls.some(call => call.kind === "run" && call.sql.includes("UPDATE orchestrator_plan_tasks SET state='running'")));
   assert.ok(calls.some(call => call.kind === "run" && call.sql.includes("SET agent_task_id=?1")));
 });
+
+
+test("propagates partial task outcomes so dependent tasks are not left pending forever", () => {
+  const results = buildOrchestratorWaveResults([{
+    taskId: "dev-1",
+    state: "partial",
+    result: { status: "partial", result: { summary: "incomplete" } }
+  }]);
+  assert.deepEqual(results, [{
+    taskId: "dev-1",
+    status: "partial",
+    result: { status: "partial", result: { summary: "incomplete" } }
+  }]);
+  const wave = resolveNextOrchestratorWave({
+    plan: { tasks: [
+      { taskId: "dev-1", agentId: "developer", dependsOn: [] },
+      { taskId: "dev-2", agentId: "developer", dependsOn: ["dev-1"] }
+    ] },
+    results
+  });
+  assert.deepEqual(wave.ready, []);
+  assert.deepEqual(wave.blocked, [{
+    taskId: "dev-2", reason: "dependency_not_completed", dependencyTaskId: "dev-1"
+  }]);
+});
