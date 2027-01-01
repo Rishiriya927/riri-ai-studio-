@@ -11,6 +11,7 @@ import { handleAgentRegistrySyncApi } from "./agents/registry-sync-api.js";
 import { runScheduledDevOpsCheck } from "./agents/devops-scheduled-check.js";
 import { recoverExpiredAgentTasks } from "./agents/task-lease-recovery.js";
 import { runScheduledAgentTaskBatch } from "./agents/scheduled-task-worker.js";
+import { runScheduledOrchestratorContinuation } from "./agents/scheduled-orchestrator-continuation.js";
 
 function allowedOrigins(env) {
   const configuredOrigin = typeof env?.RIRI6_APP_ORIGIN === "string" ? env.RIRI6_APP_ORIGIN.trim() : "";
@@ -57,6 +58,9 @@ export default {
     }
     // Queue execution is separately opt-in and internally restricted to
     // owner-mapped project riri-6 plus server-approved read-only operations.
+    if (env?.AGENT_PLAN_CONTINUATION_ENABLED === "true") {
+      checks.push(runScheduledOrchestratorContinuation(env).catch(() => ({ ok: false, error: "scheduled_orchestrator_continuation_failed" })));
+    }
     if (env?.AGENT_SCHEDULED_EXECUTION_ENABLED === "true") {
       checks.push(runScheduledAgentTaskBatch(env).catch(() => {
         console.log(JSON.stringify({ event: "riri_scheduled_agent_batch_failed" }));

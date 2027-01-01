@@ -1,0 +1,42 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runScheduledOrchestratorContinuation } from "../src/agents/scheduled-orchestrator-continuation.js";
+
+function env({ enabled = false, owner = true, dbFails = false } = {}) {
+  const calls = [];
+  return {
+    OWNER_ID: "owner-1",
+    AGENT_PLAN_CONTINUATION_ENABLED: enabled ? "true" : "false",
+    AGENT_SCHEDULED_EXECUTION_ENABLED: "true",
+    AGENT_READONLY_EXECUTION_ENABLED: "true",
+    RIRI6_DB: { calls, prepare(sql) { return { bind(...args) { return {
+      async first() { calls.push({ sql, args }); if (dbFails) throw Error("db"); return sql.includes("project_owners") && owner ? { allowed: 1 } : null; },
+      async all() { calls.push({ sql, args }); if (dbFails) throw Error("db"); return { results: [] }; }
+    }; } }; } }
+  };
+}
+
+test("continuation is disabled by default", async () => {
+  const e = env();
+  const result = await runScheduledOrchestratorContinuation(e);
+  assert.equal(result.state, "disabled");
+  assert.equal(e.RIRI6_DB.calls.length, 0);
+});
+
+test("continuation requires an explicit owner mapping", async () => {
+  const result = await runScheduledOrchestratorContinuation(env({ enabled: true, owner: false }));
+  assert.equal(result.state, "blocked");
+  assert.equal(result.error, "continuation_owner_scope_required");
+});
+
+test("continuation fails closed when plan storage is unavailable", async () => {
+  const result = await runScheduledOrchestratorContinuation(env({ enabled: true, dbFails: true }));
+  assert.equal(result.state, "failed");
+  assert.equal(result.error, "scheduled_orchestrator_continuation_failed");
+});
+
+test("continuation enforces a bounded plan scan", async () => {
+  const result = await runScheduledOrchestratorContinuation(env({ enabled: true }), { maxPlans: 3 });
+  assert.equal(result.state, "blocked");
+  assert.equal(result.error, "continuation_configuration_invalid");
+});
