@@ -13,7 +13,7 @@ const plan = {
   ]
 };
 
-function mockDb({ writes = null, existing = null, existingLink = null, linkChanges = 1 } = {}) {
+function mockDb({ writes = null, existing = null, existingTasks = [], existingLink = null, linkChanges = 1 } = {}) {
   const calls = [];
   const batches = [];
   return {
@@ -27,6 +27,7 @@ function mockDb({ writes = null, existing = null, existingLink = null, linkChang
           return {
             ...statement,
             async first() { return sql.includes("SELECT agent_task_id") ? existingLink : existing; },
+            async all() { return { results: existingTasks }; },
             async run() { return { success: true, meta: { changes: linkChanges } }; }
           };
         } };
@@ -68,7 +69,14 @@ test("returns existing identical owner-scoped plan on idempotent retry", async (
   const existing = {
     id: "existing-plan", project_id: "riri-6", plan_json: JSON.stringify(plan)
   };
-  const mock = mockDb({ writes: null, existing });
+  const mock = mockDb({
+    writes: null,
+    existing,
+    existingTasks: [
+      { plan_task_id: "developer-check", input_json: "{}" },
+      { plan_task_id: "github-check", input_json: "{}" }
+    ]
+  });
   mock.db.batch = async () => { throw new Error("unique constraint"); };
   const result = await persistOrchestratorPlan({ RIRI6_DB: mock.db }, {
     ownerId: "owner-1", projectId: "riri-6", idempotencyKey: "owner-key", plan
