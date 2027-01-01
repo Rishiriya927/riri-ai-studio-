@@ -18,10 +18,8 @@ export function isScheduledContinuationTaskClaimable(task, row, nowMs) {
   return Date.parse(row.updatedAt) <= nowMs - LEASE_MS;
 }
 
-export async function claimScheduledContinuationTask(db, { planId, taskId, observed, timestamp, nowMs }) {
-  if (!db || !observed || !Number.isFinite(nowMs) || !isScheduledContinuationTaskClaimable(
-    { agentId: "developer", operationId: "inspect_repository", requiresApproval: false }, observed, nowMs
-  )) return { meta: { changes: 0 } };
+export async function claimScheduledContinuationTask(db, { planId, taskId, task, observed, timestamp, nowMs }) {
+  if (!db || !task || !observed || !Number.isFinite(nowMs) || !isScheduledContinuationTaskClaimable(task, observed, nowMs)) return { meta: { changes: 0 } };
   if (observed.state === "pending") {
     return db.prepare(
       "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND updated_at=?4 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
@@ -90,7 +88,7 @@ export async function runScheduledOrchestratorContinuation(env, {
       for (const task of claimable) {
         const observed = storedById.get(task.taskId);
         const claim = await claimScheduledContinuationTask(env.RIRI6_DB, {
-          planId: item.id, taskId: task.taskId, observed, timestamp, nowMs: now().getTime()
+          planId: item.id, taskId: task.taskId, task, observed, timestamp, nowMs: now().getTime()
         });
         if ((claim?.meta?.changes ?? 0) !== 1) { claimConflict = true; break; }
         ready.push(task);
