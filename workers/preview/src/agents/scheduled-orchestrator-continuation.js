@@ -15,7 +15,7 @@ export function buildOrchestratorWaveResults(tasks) {
     .map(task => ({
       taskId: task.taskId,
       status: task.state === "running" ? task.result.status : task.state,
-      result: task.result
+      result: task.result.result
     }));
 }
 
