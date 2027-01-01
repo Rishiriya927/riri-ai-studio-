@@ -81,7 +81,20 @@ test("atomic claim permits only one concurrent claimant", async () => {
   const observed = { state: "pending", updatedAt, agentTaskId: null, workflowId: null };
   const claims = await Promise.all([
     claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", task: safeTask, observed, timestamp: "2027-01-01T12:01:00.000Z", nowMs: clock }),
-    claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", observed, timestamp: "2027-01-01T12:01:01.000Z", nowMs: clock })
+    claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", task: safeTask, observed, timestamp: "2027-01-01T12:01:01.000Z", nowMs: clock })
   ]);
   assert.deepEqual(claims.map(x => x.meta.changes).sort(), [0, 1]);
+});
+
+
+test("atomic claim refuses an untrusted operation even when the row is pending", async () => {
+  let writes = 0;
+  const db = { prepare() { return { bind() { return { async run() { writes++; return { meta: { changes: 1 } }; } }; } }; } };
+  const result = await claimScheduledContinuationTask(db, {
+    planId: "p1", taskId: "unsafe", task: { agentId: "developer", operationId: "deploy_production" },
+    observed: { state: "pending", updatedAt: "2027-01-01T12:00:00.000Z", agentTaskId: null, workflowId: null },
+    timestamp: "2027-01-01T12:01:00.000Z", nowMs: clock
+  });
+  assert.equal(result.meta.changes, 0);
+  assert.equal(writes, 0);
 });
