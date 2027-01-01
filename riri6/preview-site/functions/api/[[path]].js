@@ -48,6 +48,7 @@ async function proxy(request) {
     headers,
     body: request.body,
     redirect: request.redirect,
+    ...(request.body ? { duplex: "half" } : {}),
   });
   return fetch(forwarded);
 }
