@@ -18,6 +18,21 @@ export function isScheduledContinuationTaskClaimable(task, row, nowMs) {
   return Date.parse(row.updatedAt) <= nowMs - LEASE_MS;
 }
 
+export async function claimScheduledContinuationTask(db, { planId, taskId, observed, timestamp, nowMs }) {
+  if (!db || !observed || !Number.isFinite(nowMs) || !isScheduledContinuationTaskClaimable(
+    { agentId: "developer", operationId: "inspect_repository", requiresApproval: false }, observed, nowMs
+  )) return { meta: { changes: 0 } };
+  if (observed.state === "pending") {
+    return db.prepare(
+      "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND updated_at=?4 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
+    ).bind(timestamp, planId, taskId, observed.updatedAt).run();
+  }
+  return db.prepare(
+    "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='running' AND updated_at=?4 AND updated_at<=?5 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
+  ).bind(timestamp, planId, taskId, observed.updatedAt,
+    new Date(nowMs - LEASE_MS).toISOString()).run();
+}
+
 async function ownerHasProject(db, ownerId) {
   const row = await db.prepare(
     "SELECT 1 AS allowed FROM project_owners WHERE project_id=?1 AND owner_id=?2 AND role='owner' LIMIT 1"
@@ -74,14 +89,9 @@ export async function runScheduledOrchestratorContinuation(env, {
       let claimConflict = false;
       for (const task of claimable) {
         const observed = storedById.get(task.taskId);
-        const claim = observed.state === "pending"
-          ? await env.RIRI6_DB.prepare(
-              "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND updated_at=?4 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
-            ).bind(timestamp, item.id, task.taskId, observed.updatedAt).run()
-          : await env.RIRI6_DB.prepare(
-              "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='running' AND updated_at=?4 AND updated_at<=?5 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
-            ).bind(timestamp, item.id, task.taskId, observed.updatedAt,
-              new Date(now().getTime() - LEASE_MS).toISOString()).run();
+        const claim = await claimScheduledContinuationTask(env.RIRI6_DB, {
+          planId: item.id, taskId: task.taskId, observed, timestamp, nowMs: now().getTime()
+        });
         if ((claim?.meta?.changes ?? 0) !== 1) { claimConflict = true; break; }
         ready.push(task);
       }
