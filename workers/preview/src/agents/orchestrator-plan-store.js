@@ -50,7 +50,23 @@ export async function persistOrchestratorPlan(env, {
         "SELECT id, plan_json, project_id FROM orchestrator_plans WHERE owner_id=?1 AND idempotency_key=?2 LIMIT 1"
       ).bind(ownerId, idempotencyKey).first();
       if (existing && existing.project_id === projectId && existing.plan_json === JSON.stringify(plan)) {
-        return { ok: true, status: 200, planId: existing.id, state: "deduplicated", deduplicated: true };
+        const existingTasks = await env.RIRI6_DB.prepare(
+          "SELECT plan_task_id, input_json FROM orchestrator_plan_tasks WHERE plan_id=?1 ORDER BY plan_task_id"
+        ).bind(existing.id).all();
+        const expectedInputs = plan.tasks.map(task => ({
+          plan_task_id: task.taskId,
+          input_json: serializedInputs.get(task.taskId)
+        })).sort((a, b) => a.plan_task_id.localeCompare(b.plan_task_id));
+        const actualInputs = (existingTasks?.results ?? []).map(task => ({
+          plan_task_id: task.plan_task_id,
+          input_json: task.input_json || "{}"
+        })).sort((a, b) => a.plan_task_id.localeCompare(b.plan_task_id));
+        if (actualInputs.length === expectedInputs.length &&
+            actualInputs.every((task, index) =>
+              task.plan_task_id === expectedInputs[index].plan_task_id &&
+              task.input_json === expectedInputs[index].input_json)) {
+          return { ok: true, status: 200, planId: existing.id, state: "deduplicated", deduplicated: true };
+        }
       }
     } catch { /* fail closed below */ }
     return { ok: false, status: 409, error: "orchestrator_plan_conflict" };
