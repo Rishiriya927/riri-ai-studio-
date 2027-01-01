@@ -223,11 +223,12 @@ test("rejects same-project idempotency collisions when immutable task payload di
     objective: "Original objective", status: "queued"
   };
   const db = fakeDb({ enabled: 1, existing });
-  db.batch = async () => { throw new Error("unique constraint"); };
+  let batchAttempted = false;
+  db.batch = async () => { batchAttempted = true; throw new Error("unique constraint"); };
   const result = await enqueueAgentTask({ RIRI6_DB: db }, "owner-1", {
     projectId: "project-a", agentId: "qa", operationId: "prepare_test_plan", actionType: "read_repository",
     requiresApproval: false, objective: "Different objective", idempotencyKey: "same-key"
   }, async () => true);
   assert.deepEqual(result, { ok: false, status: 409, error: "task_idempotency_conflict" });
-  assert.equal(db.calls.some(call => call.kind === "batch"), true);
+  assert.equal(batchAttempted, true);
 });
