@@ -187,3 +187,47 @@ test("rejects invalid plan scope before database access", async () => {
   assert.equal(result.status, 400);
   assert.equal(mock.calls.length, 0);
 });
+
+test("recovers a committed queue link after the worker crashes before observing success", async () => {
+  let persistedLink = null;
+  let firstAttempt = true;
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return { bind(...values) {
+        calls.push({ sql, values });
+        return {
+          async run() {
+            if (firstAttempt) {
+              firstAttempt = false;
+              persistedLink = { agent_task_id: values[0], workflow_run_id: values[1] };
+              throw new Error("simulated worker crash after D1 commit");
+            }
+            return { meta: { changes: 0 } };
+          },
+          async first() { return persistedLink; }
+        };
+      } };
+    }
+  };
+  const env = { RIRI6_DB: db };
+  const link = {
+    planId: "plan-crash", planTaskId: "developer-check",
+    agentTaskId: "agent-task-durable", workflowRunId: "workflow-durable"
+  };
+
+  const interrupted = await linkOrchestratorPlanTask(env, link);
+  assert.equal(interrupted.ok, false);
+  assert.equal(interrupted.status, 503);
+
+  // The continuation lease can expire and retry; the exact persisted link is
+  // recognized, so the worker does not enqueue or link a second queue record.
+  const recovered = await linkOrchestratorPlanTask(env, link);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.deduplicated, true);
+  assert.deepEqual(persistedLink, {
+    agent_task_id: "agent-task-durable",
+    workflow_run_id: "workflow-durable"
+  });
+  assert.equal(calls.length, 3);
+});
