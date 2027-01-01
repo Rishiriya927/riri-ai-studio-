@@ -98,3 +98,27 @@ test("atomic claim refuses an untrusted operation even when the row is pending",
   assert.equal(result.meta.changes, 0);
   assert.equal(writes, 0);
 });
+
+test("atomically reclaims only the observed stale running lease", async () => {
+  const calls = [];
+  const db = { prepare(sql) { return { bind(...args) { return { async run() {
+    calls.push({ sql, args });
+    return { meta: { changes: 1 } };
+  } }; } }; } };
+  const observed = {
+    state: "running", updatedAt: "2027-01-01T12:07:59.000Z",
+    agentTaskId: null, workflowId: null
+  };
+  const result = await claimScheduledContinuationTask(db, {
+    planId: "p1", taskId: "stale-1", task: safeTask, observed,
+    timestamp: "2027-01-01T12:10:00.000Z", nowMs: clock
+  });
+  assert.equal(result.meta.changes, 1);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /state='running'.*updated_at=\\?4.*updated_at<=\\?5/s);
+  assert.match(calls[0].sql, /agent_task_id IS NULL AND workflow_run_id IS NULL/);
+  assert.deepEqual(calls[0].args, [
+    "2027-01-01T12:10:00.000Z", "p1", "stale-1",
+    observed.updatedAt, "2027-01-01T12:08:00.000Z"
+  ]);
+});
