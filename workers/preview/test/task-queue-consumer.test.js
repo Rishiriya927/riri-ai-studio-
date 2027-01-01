@@ -112,7 +112,8 @@ test("reports result persistence failure after a single bounded claim", async ()
     executeAgent: async () => ({
       status: "completed", summary: "Done.",
       evidence: [{ kind: "test", reference: "test-1" }]
-    })
+    }),
+    now: () => new Date("2026-12-23T00:00:00.000Z")
   });
   assert.equal(result.ok, false);
   assert.equal(claims, 2);
@@ -149,7 +150,8 @@ test("executes a bounded set of atomically claimed tasks concurrently", async ()
         status: "completed", summary: "Done " + taskInfo.taskId,
         evidence: [{ kind: "test", reference: "test-" + taskInfo.taskId }]
       };
-    }
+    },
+    now: () => new Date("2026-12-23T00:00:00.000Z")
   });
   assert.equal(result.ok, true);
   assert.equal(result.processedCount, 3);
