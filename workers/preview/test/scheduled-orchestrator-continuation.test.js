@@ -136,5 +136,6 @@ test("preserves the persisted result envelope so verified evidence releases the 
     taskId: "dev", state: "succeeded", result: envelope
   }]);
   assert.deepEqual(results, [{ taskId: "dev", status: "succeeded", result: envelope }]);
-  const { resolveNextOrchestratorWave } = requireWaveResolver;
+  const wave = resolveNextOrchestratorWave({ plan: { tasks: [ { taskId: "dev", agentId: "developer", dependsOn: [] }, { taskId: "github", agentId: "github-ops", dependsOn: ["dev"] } ] }, results });
+  assert.deepEqual(wave.ready.map(task => task.taskId), ["github"]);
 });
