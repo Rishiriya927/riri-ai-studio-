@@ -188,7 +188,8 @@ test("partial queue failure can resume without duplicating the already queued ro
   const first = await enqueueReadyPlanTasks(args);
   assert.equal(first.ok, false);
   assert.equal(first.queued.length, 1);
-  assert.equal(first.queued[0].taskId, "queue-partial-plan-9:root-a");
+  assert.equal(first.queued[0].taskId, "root-a");
+  assert.equal(first.queued[0].taskIdInQueue, "queue-partial-plan-9:root-a");
   assert.equal(persisted.size, 1);
 
   const second = await enqueueReadyPlanTasks(args);
