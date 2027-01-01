@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runScheduledOrchestratorContinuation } from "../src/agents/scheduled-orchestrator-continuation.js";
+import { runScheduledOrchestratorContinuation, isScheduledContinuationTaskClaimable } from "../src/agents/scheduled-orchestrator-continuation.js";
 
 function env({ enabled = false, owner = true, dbFails = false } = {}) {
   const calls = [];
@@ -39,4 +39,33 @@ test("continuation enforces a bounded plan scan", async () => {
   const result = await runScheduledOrchestratorContinuation(env({ enabled: true }), { maxPlans: 3 });
   assert.equal(result.state, "blocked");
   assert.equal(result.error, "continuation_configuration_invalid");
+});
+
+const clock = Date.parse("2027-01-01T12:10:00.000Z");
+const safeTask = { agentId: "developer", operationId: "inspect_repository", requiresApproval: false };
+test("reclaims a stale unlinked running task after its lease expires", () => {
+  assert.equal(isScheduledContinuationTaskClaimable(safeTask, {
+    state: "running", updatedAt: "2027-01-01T12:07:59.000Z", agentTaskId: null, workflowId: null
+  }, clock), true);
+});
+test("does not reclaim a fresh unlinked running task", () => {
+  assert.equal(isScheduledContinuationTaskClaimable(safeTask, {
+    state: "running", updatedAt: "2027-01-01T12:08:01.000Z", agentTaskId: null, workflowId: null
+  }, clock), false);
+});
+test("does not reclaim a task already linked to a queue task or workflow", () => {
+  assert.equal(isScheduledContinuationTaskClaimable(safeTask, {
+    state: "running", updatedAt: "2027-01-01T11:00:00.000Z", agentTaskId: "task-1", workflowId: null
+  }, clock), false);
+});
+test("never claims an approval-required operation", () => {
+  const approvalTask = { agentId: "developer", operationId: "draft_patch", requiresApproval: true };
+  assert.equal(isScheduledContinuationTaskClaimable(approvalTask, {
+    state: "pending", updatedAt: "2027-01-01T12:00:00.000Z", agentTaskId: null, workflowId: null
+  }, clock), false);
+});
+test("never claims an untrusted operation", () => {
+  assert.equal(isScheduledContinuationTaskClaimable({
+    agentId: "developer", operationId: "deploy_production", requiresApproval: false
+  }, { state: "pending", agentTaskId: null, workflowId: null }, clock), false);
 });
