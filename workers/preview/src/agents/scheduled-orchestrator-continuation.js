@@ -8,6 +8,17 @@ const PROJECT_ID = "riri-6";
 const MAX_PLANS_PER_TICK = 2;
 const LEASE_MS = 2 * 60 * 1000;
 
+export function buildOrchestratorWaveResults(tasks) {
+  if (!Array.isArray(tasks)) return [];
+  return tasks
+    .filter(task => task.result && ["succeeded", "failed", "blocked", "cancelled", "running"].includes(task.state))
+    .map(task => ({
+      taskId: task.taskId,
+      status: task.state === "running" ? task.result.status : task.state,
+      result: task.result
+    }));
+}
+
 export function isScheduledContinuationTaskClaimable(task, row, nowMs) {
   if (!task || !row || !Number.isFinite(nowMs)) return false;
   const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
@@ -72,11 +83,7 @@ export async function runScheduledOrchestratorContinuation(env, {
         planId: item.id, ownerId: env.OWNER_ID, projectId: PROJECT_ID
       });
       if (!stored.ok) continue;
-      const results = stored.tasks
-        .filter(task => task.result && ["succeeded", "failed", "blocked", "cancelled", "running"].includes(task.state))
-        // Keep the full persisted envelope: the wave resolver reads the
-        // validated agent result at envelope.result and requires its evidence.
-        .map(task => ({ taskId: task.taskId, status: task.state === "running" ? task.result.status : task.state, result: task.result }));
+      const results = buildOrchestratorWaveResults(stored.tasks);
       const wave = resolveNextOrchestratorWave({ plan: stored.plan, results });
       if (!wave.ok) { blockedCount++; continue; }
       blockedCount += wave.blocked.length;
