@@ -157,3 +157,47 @@ test("retry reuses the same deterministic idempotency key after a queue failure"
   assert.equal(second.queued[0].taskIdInQueue, "queue-task-7");
   assert.deepEqual(keys, ["retry-plan-7:inspect-once", "retry-plan-7:inspect-once"]);
 });
+
+test("partial queue failure can resume without duplicating the already queued root task", async () => {
+  const attempts = new Map();
+  const persisted = new Map();
+  const retryPlan = {
+    summary: "Two independent read-only roots",
+    tasks: [
+      { taskId: "root-a", agentId: "developer", operationId: "inspect_repository", objective: "Inspect A." },
+      { taskId: "root-b", agentId: "github-ops", operationId: "read_branch", objective: "Inspect B." }
+    ]
+  };
+  const enqueueTask = async task => {
+    attempts.set(task.idempotencyKey, (attempts.get(task.idempotencyKey) ?? 0) + 1);
+    const existing = persisted.get(task.idempotencyKey);
+    if (existing) return { ok: true, ...existing, deduplicated: true };
+    if (task.idempotencyKey.endsWith(":root-b") && attempts.get(task.idempotencyKey) === 1) {
+      return { ok: false, status: 503, error: "temporary_queue_failure" };
+    }
+    const record = {
+      taskId: "queue-" + task.idempotencyKey,
+      workflowId: "workflow-" + task.idempotencyKey
+    };
+    persisted.set(task.idempotencyKey, record);
+    return { ok: true, ...record };
+  };
+  const args = {
+    plan: retryPlan, projectId: "riri-6", idempotencyKey: "partial-plan-9", enqueueTask
+  };
+  const first = await enqueueReadyPlanTasks(args);
+  assert.equal(first.ok, false);
+  assert.equal(first.queued.length, 1);
+  assert.equal(first.queued[0].taskId, "queue-partial-plan-9:root-a");
+  assert.equal(persisted.size, 1);
+
+  const second = await enqueueReadyPlanTasks(args);
+  assert.equal(second.ok, true);
+  assert.equal(second.queued.length, 2);
+  assert.equal(second.queued[0].deduplicated, true);
+  assert.equal(second.queued[0].taskIdInQueue, "queue-partial-plan-9:root-a");
+  assert.equal(second.queued[1].taskIdInQueue, "queue-partial-plan-9:root-b");
+  assert.equal(attempts.get("partial-plan-9:root-a"), 2);
+  assert.equal(attempts.get("partial-plan-9:root-b"), 2);
+  assert.equal(persisted.size, 2);
+});
