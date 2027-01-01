@@ -26,7 +26,7 @@ export async function runScheduledOrchestratorContinuation(env, {
   if (env?.AGENT_PLAN_CONTINUATION_ENABLED !== "true") {
     return { ok: true, state: "disabled", reason: "plan_continuation_not_enabled", advanced: 0 };
   }
-  if (!env?.AGENT_SCHEDULED_EXECUTION_ENABLED || env.AGENT_READONLY_EXECUTION_ENABLED !== "true") {
+  if (env?.AGENT_SCHEDULED_EXECUTION_ENABLED !== "true" || env.AGENT_READONLY_EXECUTION_ENABLED !== "true") {
     return { ok: true, state: "disabled", reason: "scheduled_readonly_execution_required", advanced: 0 };
   }
   if (!env?.RIRI6_DB || typeof env.OWNER_ID !== "string" || !env.OWNER_ID.trim() ||
@@ -56,23 +56,30 @@ export async function runScheduledOrchestratorContinuation(env, {
       if (!wave.ok) { blockedCount++; continue; }
       blockedCount += wave.blocked.length;
       const storedById = new Map(stored.tasks.map(task => [task.taskId, task]));
-      const ready = wave.ready.filter(task => {
+      const claimable = wave.ready.filter(task => {
         const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
         const row = storedById.get(task.taskId);
+        const staleUnlinked = row?.state === "running" && !row.agentTaskId && !row.workflowId &&
+          Number.isFinite(Date.parse(row.updatedAt)) && Date.parse(row.updatedAt) <= now().getTime() - LEASE_MS;
         return policy && policy.requiresApproval === false &&
-          row?.state === "pending" && !row.agentTaskId && !row.workflowId;
+          ((row?.state === "pending" && !row.agentTaskId && !row.workflowId) || staleUnlinked);
       });
-      if (!ready.length) continue;
+      if (!claimable.length) continue;
       const timestamp = now().toISOString();
-      const claims = [];
+      const ready = [];
       let claimConflict = false;
-      for (const task of ready) {
+      for (const task of claimable) {
         const observed = storedById.get(task.taskId);
-        const claim = await env.RIRI6_DB.prepare(
-          "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND updated_at=?4 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
-        ).bind(timestamp, item.id, task.taskId, observed.updatedAt).run();
+        const claim = observed.state === "pending"
+          ? await env.RIRI6_DB.prepare(
+              "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='pending' AND updated_at=?4 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
+            ).bind(timestamp, item.id, task.taskId, observed.updatedAt).run()
+          : await env.RIRI6_DB.prepare(
+              "UPDATE orchestrator_plan_tasks SET state='running', updated_at=?1 WHERE plan_id=?2 AND plan_task_id=?3 AND state='running' AND updated_at=?4 AND updated_at<=?5 AND agent_task_id IS NULL AND workflow_run_id IS NULL"
+            ).bind(timestamp, item.id, task.taskId, observed.updatedAt,
+              new Date(now().getTime() - LEASE_MS).toISOString()).run();
         if ((claim?.meta?.changes ?? 0) !== 1) { claimConflict = true; break; }
-        claims.push(task.taskId);
+        ready.push(task);
       }
       if (claimConflict) continue;
       const nextPlan = { summary: stored.plan.summary, tasks: ready.map(task => ({ ...task, dependsOn: [] })) };
