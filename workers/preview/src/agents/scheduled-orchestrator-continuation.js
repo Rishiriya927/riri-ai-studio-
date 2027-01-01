@@ -8,6 +8,16 @@ const PROJECT_ID = "riri-6";
 const MAX_PLANS_PER_TICK = 2;
 const LEASE_MS = 2 * 60 * 1000;
 
+export function isScheduledContinuationTaskClaimable(task, row, nowMs) {
+  if (!task || !row || !Number.isFinite(nowMs)) return false;
+  const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
+  if (!policy || policy.requiresApproval !== false || task.requiresApproval === true) return false;
+  if (row.agentTaskId || row.workflowId) return false;
+  if (row.state === "pending") return true;
+  if (row.state !== "running" || !Number.isFinite(Date.parse(row.updatedAt))) return false;
+  return Date.parse(row.updatedAt) <= nowMs - LEASE_MS;
+}
+
 async function ownerHasProject(db, ownerId) {
   const row = await db.prepare(
     "SELECT 1 AS allowed FROM project_owners WHERE project_id=?1 AND owner_id=?2 AND role='owner' LIMIT 1"
@@ -56,14 +66,8 @@ export async function runScheduledOrchestratorContinuation(env, {
       if (!wave.ok) { blockedCount++; continue; }
       blockedCount += wave.blocked.length;
       const storedById = new Map(stored.tasks.map(task => [task.taskId, task]));
-      const claimable = wave.ready.filter(task => {
-        const policy = trustedOperationPolicyForAgent(task.agentId, task.operationId);
-        const row = storedById.get(task.taskId);
-        const staleUnlinked = row?.state === "running" && !row.agentTaskId && !row.workflowId &&
-          Number.isFinite(Date.parse(row.updatedAt)) && Date.parse(row.updatedAt) <= now().getTime() - LEASE_MS;
-        return policy && policy.requiresApproval === false &&
-          ((row?.state === "pending" && !row.agentTaskId && !row.workflowId) || staleUnlinked);
-      });
+      const claimable = wave.ready.filter(task =>
+        isScheduledContinuationTaskClaimable(task, storedById.get(task.taskId), now().getTime()));
       if (!claimable.length) continue;
       const timestamp = now().toISOString();
       const ready = [];
