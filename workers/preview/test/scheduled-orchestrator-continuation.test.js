@@ -80,7 +80,7 @@ test("atomic claim permits only one concurrent claimant", async () => {
   } }; } }; } };
   const observed = { state: "pending", updatedAt, agentTaskId: null, workflowId: null };
   const claims = await Promise.all([
-    claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", observed, timestamp: "2027-01-01T12:01:00.000Z", nowMs: clock }),
+    claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", task: safeTask, observed, timestamp: "2027-01-01T12:01:00.000Z", nowMs: clock }),
     claimScheduledContinuationTask(db, { planId: "p1", taskId: "t1", observed, timestamp: "2027-01-01T12:01:01.000Z", nowMs: clock })
   ]);
   assert.deepEqual(claims.map(x => x.meta.changes).sort(), [0, 1]);
