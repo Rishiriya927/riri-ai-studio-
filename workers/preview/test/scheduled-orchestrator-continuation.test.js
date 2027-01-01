@@ -139,3 +139,84 @@ test("preserves the persisted result envelope so verified evidence releases the 
   const wave = resolveNextOrchestratorWave({ plan: { tasks: [ { taskId: "dev", agentId: "developer", dependsOn: [] }, { taskId: "github", agentId: "github-ops", dependsOn: ["dev"] } ] }, results });
   assert.deepEqual(wave.ready.map(task => task.taskId), ["github"]);
 });
+
+
+test("scheduled continuation queues the next evidence-verified dependency wave exactly once", async () => {
+  const plan = {
+    summary: "Continue the verified development workflow",
+    tasks: [
+      { taskId: "dev-1", agentId: "developer", operationId: "inspect_repository", objective: "Inspect the repository", dependsOn: [] },
+      { taskId: "dev-2", agentId: "developer", operationId: "inspect_repository", objective: "Inspect the next dependency", dependsOn: ["dev-1"] }
+    ]
+  };
+  const envelope = {
+    schemaVersion: 1,
+    status: "completed",
+    taskStatus: "succeeded",
+    result: { status: "completed", evidence: [{ kind: "test", reference: "verified-ci-run" }] }
+  };
+  const storedRows = [
+    {
+      plan_task_id: "dev-1", agent_id: "developer", operation_id: "inspect_repository",
+      depends_on_json: "[]", input_json: "{}", agent_task_id: "agent-task-1",
+      workflow_run_id: "workflow-1", state: "succeeded",
+      result_json: JSON.stringify(envelope), updated_at: "2027-01-01T12:00:00.000Z"
+    },
+    {
+      plan_task_id: "dev-2", agent_id: "developer", operation_id: "inspect_repository",
+      depends_on_json: "[\"dev-1\"]", input_json: "{\"scope\":\"next-wave\"}",
+      agent_task_id: null, workflow_run_id: null, state: "pending",
+      result_json: null, updated_at: "2027-01-01T12:01:00.000Z"
+    }
+  ];
+  const calls = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async first() {
+              calls.push({ kind: "first", sql, args });
+              if (sql.includes("project_owners")) return { allowed: 1 };
+              if (sql.includes("SELECT id, plan_json")) {
+                return { id: "plan-1", plan_json: JSON.stringify(plan), status: "running", idempotency_key: "plan-key" };
+              }
+              return null;
+            },
+            async all() {
+              calls.push({ kind: "all", sql, args });
+              if (sql.includes("FROM orchestrator_plans")) return { results: [{ id: "plan-1" }] };
+              if (sql.includes("FROM orchestrator_plan_tasks")) return { results: storedRows };
+              return { results: [] };
+            },
+            async run() {
+              calls.push({ kind: "run", sql, args });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+    }
+  };
+  const enqueued = [];
+  const result = await runScheduledOrchestratorContinuation({
+    ...env({ enabled: true }),
+    RIRI6_DB: db
+  }, {
+    now: () => new Date("2027-01-01T12:10:00.000Z"),
+    enqueueTask: async (_env, ownerId, task, authorizeProject) => {
+      assert.equal(ownerId, "owner-1");
+      assert.equal(await authorizeProject(ownerId, "riri-6"), true);
+      enqueued.push(task);
+      return { ok: true, taskId: "agent-task-2", workflowId: "workflow-2" };
+    }
+  });
+
+  assert.deepEqual(result, { ok: true, state: "completed", advanced: 1, queuedCount: 1, blockedCount: 0 });
+  assert.equal(enqueued.length, 1);
+  assert.equal(enqueued[0].taskId, "dev-2");
+  assert.deepEqual(enqueued[0].dependsOn, []);
+  assert.equal(enqueued[0].idempotencyKey, "plan-key:dev-2");
+  assert.ok(calls.some(call => call.kind === "run" && call.sql.includes("UPDATE orchestrator_plan_tasks SET state='running'")));
+  assert.ok(calls.some(call => call.kind === "run" && call.sql.includes("SET agent_task_id=?1")));
+});
