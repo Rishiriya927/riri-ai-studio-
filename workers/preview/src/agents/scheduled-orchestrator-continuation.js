@@ -11,7 +11,7 @@ const LEASE_MS = 2 * 60 * 1000;
 export function buildOrchestratorWaveResults(tasks) {
   if (!Array.isArray(tasks)) return [];
   return tasks
-    .filter(task => task.result && ["succeeded", "failed", "blocked", "cancelled", "running"].includes(task.state))
+    .filter(task => task.result && ["succeeded", "failed", "blocked", "partial", "cancelled", "running"].includes(task.state))
     .map(task => ({
       taskId: task.taskId,
       status: task.state === "running" ? task.result.status : task.state,
