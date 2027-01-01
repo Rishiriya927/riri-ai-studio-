@@ -111,9 +111,23 @@ export async function enqueueAgentTask(env, actorId, task, authorizeProject) {
   } catch {
     // The unique workflow_runs.idempotency_key is the durable deduplication guard.
     const existing = await env.RIRI6_DB.prepare(
-      "SELECT w.id AS workflow_id, w.task_id, t.status, a.id AS approval_id, a.status AS approval_status, a.request_fingerprint, a.expires_at FROM workflow_runs w LEFT JOIN agent_tasks t ON t.id = w.task_id LEFT JOIN approvals a ON a.task_id=t.id AND a.status IN ('pending','approved','rejected','expired') WHERE w.idempotency_key = ?1"
+      "SELECT w.id AS workflow_id, w.project_id AS workflow_project_id, w.input_json, t.id AS task_id, t.project_id AS task_project_id, t.agent_id, t.objective, t.status, a.id AS approval_id, a.status AS approval_status, a.request_fingerprint, a.expires_at FROM workflow_runs w LEFT JOIN agent_tasks t ON t.id = w.task_id LEFT JOIN approvals a ON a.task_id=t.id AND a.status IN ('pending','approved','rejected','expired') WHERE w.idempotency_key = ?1"
     ).bind(task.idempotencyKey).first();
     if (existing) {
+      // An idempotency-key collision is safe only for the exact same immutable
+      // project, agent, objective, and serialized input. Never return another
+      // owner's or another task's queue record as a successful retry.
+      const sameRequest = existing.workflow_project_id === task.projectId &&
+        existing.task_project_id === task.projectId &&
+        existing.agent_id === task.agentId &&
+        existing.objective === objective &&
+        existing.input_json === inputJson &&
+        Boolean(existing.task_id) && Boolean(existing.workflow_id);
+      const sameApprovalState = !awaitingApproval ||
+        (Boolean(existing.approval_id) && existing.request_fingerprint === requestFingerprint);
+      if (!sameRequest || !sameApprovalState) {
+        return { ok: false, status: 409, error: "task_idempotency_conflict" };
+      }
       return {
         ok: true, status: 200, taskId: existing.task_id,
         workflowId: existing.workflow_id, state: existing.status ?? "queued",
